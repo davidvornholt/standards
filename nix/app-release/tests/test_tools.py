@@ -304,6 +304,8 @@ class CliTest(unittest.TestCase):
             self.assertEqual(self.run_cli(["reconcile"], root)[0], ExitCode.REJECTED)
             self.assertEqual(self.run_cli(["deploy", "shop"], root)[0], ExitCode.REJECTED)
             self.assertEqual(self.run_cli(["prepare", "shop"], root)[0], ExitCode.REJECTED)
+            # An ExecCondition that exits 1 skips the container; an error must fail it.
+            self.assertEqual(self.run_cli(["ready", "shop", "web", "blue"], root)[0], 255)
             code, output = self.run_cli(["prepare", "shop", "web", "purple"], root)
             self.assertEqual(code, ExitCode.REJECTED)
             self.assertIn("unknown slot 'purple'", output)

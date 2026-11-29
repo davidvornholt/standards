@@ -113,9 +113,18 @@ def _prepare(environment: Environment, arguments: list[str], out: Output) -> int
     return ExitCode.OK
 
 
+CONDITION_ERROR = 255
+"""systemd fails a unit whose ExecCondition exits 255, and skips it on 1 to 254."""
+
+
 def _ready(environment: Environment, arguments: list[str], out: Output) -> int:
-    ctx, app_name, slot = _container(environment, arguments, out)
-    if waits_for_first_release(ctx, app_name, slot):
+    try:
+        ctx, app_name, slot = _container(environment, arguments, out)
+        waits = waits_for_first_release(ctx, app_name, slot)
+    except Exception as error:  # noqa: BLE001 - any error must fail the unit, not skip it
+        out.line(f"error: {error}")
+        return CONDITION_ERROR
+    if waits:
         out.line(f"{app_name} waits for its first release, which brings its image")
         return ExitCode.FAILED
     return ExitCode.OK

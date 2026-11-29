@@ -108,10 +108,16 @@ def receive(  # noqa: PLR0913 - the stream and its limits, which tests lower
     blobs = blobs_dir(delivery)
     blobs.mkdir(mode=0o700, parents=True)
     count = 0
+    total = 0
     try:
         with tarfile.open(fileobj=source, mode="r|") as archive:
             for member in archive:
-                if not member.isfile() or BLOB_NAME.fullmatch(member.name) is None:
+                # A sparse member expands to more than the stream holds.
+                if (
+                    not member.isfile()
+                    or member.issparse()
+                    or BLOB_NAME.fullmatch(member.name) is None
+                ):
                     message = (
                         f"the image stream holds {member.name[:80]!r}; expected only "
                         "regular files named by the hex of their sha256 digest"
@@ -120,12 +126,19 @@ def receive(  # noqa: PLR0913 - the stream and its limits, which tests lower
                 if count >= blob_limit:
                     message = f"the image stream holds more than {blob_limit} blobs"
                     raise RejectedError(message)
+                total += member.size
+                if total > limit:
+                    message = "the image stream is larger than its limit"
+                    raise RejectedError(message)
                 content = archive.extractfile(member)
                 if content is None:
                     message = f"cannot read blob {member.name[:12]} from the image stream"
                     raise RejectedError(message)
                 _store(content, blobs, member.name)
                 count += 1
+            # Read past the end of the archive, so the limit covers every byte sent.
+            while source.read(CHUNK_BYTES):
+                pass
     except tarfile.TarError as error:
         message = f"the image stream is not a valid tar archive: {error}"
         raise RejectedError(message) from None

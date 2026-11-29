@@ -96,7 +96,6 @@ describe('a delivered release', () => {
 });
 
 describe('a host that names another token endpoint', () => {
-  // The stdin of every token request of a delivered release from repository.
   const tokenRequestInputs = (options: {
     readonly repository: string;
     readonly registryRealm?: string;

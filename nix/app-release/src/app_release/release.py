@@ -36,7 +36,9 @@ class Target:
     old_image_id: str | None
     """The image the app runs now, for recreate apps that may have to be restored."""
     first: bool = False
-    """The app's first release on this host: nothing runs yet that could be restored."""
+    """The app's first release on this host, so a failure leaves it without image tags."""
+    stopped: bool = False
+    """Nothing runs that could be drained or restored: a first release or a stopped app."""
 
 
 @dataclass(frozen=True)
@@ -106,7 +108,8 @@ def _target(
             current=current,
             previous=app_state.previous,
             restart=definition_changed or down,
-            old_image_id=running.id if running is not None else None,
+            old_image_id=running.id if running is not None and not down else None,
+            stopped=down,
         )
     if running is None and app.blue_green:
         running = _running_image(ctx, app, app_state)
@@ -150,7 +153,7 @@ def _ensure_old_images(ctx: Context, state: State, targets: list[Target]) -> lis
     resolved = []
     for target in targets:
         app = target.app
-        if not target.restart or app.blue_green or target.old_image_id is not None or target.first:
+        if not target.restart or app.blue_green or target.stopped or target.old_image_id:
             resolved.append(target)
             continue
         digest = state.apps[app.name].current.digest
@@ -328,6 +331,7 @@ def _first_release(
         restart=True,
         old_image_id=None,
         first=True,
+        stopped=True,
     )
     return state.with_app(app.name, app_state), target
 
@@ -378,18 +382,31 @@ def release(
         ctx.store.save(new_state)
         _finish(ctx, state, targets, [])
         return Outcome("unchanged", f"nothing to restart; recorded {_summary(targets)}", new_state)
-    new_state = _apply(
-        ctx,
-        state,
-        targets,
-        claims=claims,
-        operation="release",
-        result="released",
-        highest_run_id=highest,
-        migrate=True,
-        stored=stored,
-    )
+    try:
+        new_state = _apply(
+            ctx,
+            state,
+            targets,
+            claims=claims,
+            operation="release",
+            result="released",
+            highest_run_id=highest,
+            migrate=True,
+            stored=stored,
+        )
+    except AppReleaseError:
+        _untag_first(ctx, targets)
+        raise
     return Outcome("released", f"released {_summary(targets)}", new_state)
+
+
+def _untag_first(ctx: Context, targets: list[Target]) -> None:
+    """Remove the tags a failed first release set, so no container starts its image later."""
+    for target in targets:
+        if target.first:
+            for container in target.app.units:
+                # Best effort: rmi of a tag the release never set only fails.
+                ctx.images.remove(target.app.local_tag(container))
 
 
 def _rollback_image(ctx: Context, app: AppConfig, digest: str) -> Image:

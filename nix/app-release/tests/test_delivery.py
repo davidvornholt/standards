@@ -125,6 +125,20 @@ class ReceiveTest(unittest.TestCase):
             receive(fd, b"", self.delivery, blob_limit=2)
         self.assertEqual(len(list(blobs_dir(self.delivery).iterdir())), 2)
 
+    def test_the_limit_covers_sparse_members_and_bytes_after_the_archive(self) -> None:
+        name, content = next(iter(named(b"x" * 2048).items()))
+        with self.assertRaisesRegex(RejectedError, "larger than its limit"):
+            # tarfile pads an archive to 10 KiB; the pipe holds 64 KiB.
+            self.receive(blob_tar({name: content}) + b"\0" * 32768, limit=12288)
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w", format=tarfile.GNU_FORMAT) as archive:
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.type = tarfile.GNUTYPE_SPARSE
+            archive.addfile(info, io.BytesIO(content))
+        with self.assertRaisesRegex(RejectedError, "expected only regular files"):
+            self.receive(buffer.getvalue())
+
     def test_a_stalled_stream_is_rejected(self) -> None:
         data = blob_tar(named(b"layer"))
         read_end, write_end = os.pipe()
@@ -307,6 +321,9 @@ class DeliveredReleaseTest(DeliveredTestCase):
         self.assertEqual(self.state().apps, {})
         self.assertNotIn("podman-jobs.service", self.world.running)
         self.assertNotIn("podman-web-green.service", self.world.running)
+        # No boot-time dependency may start the failed release's image later.
+        self.assertTrue(waits_for_first_release(self.world.context(), "jobs", None))
+        self.assertTrue(waits_for_first_release(self.world.context(), "web", "green"))
 
     def test_a_release_of_the_current_digests_starts_apps_that_are_down(self) -> None:
         for unit in ("podman-web-blue.service", "podman-jobs.service"):
@@ -323,6 +340,8 @@ class DeliveredReleaseTest(DeliveredTestCase):
         self.assertEqual(self.world.running["podman-jobs.service"], self.v1["jobs"].id)
         self.assertEqual(self.world.running["podman-web-green.service"], self.v1["web"].id)
         self.assertNotIn("worker: same image", self.world.output())
+        # The stopped recreate app has nothing to drain.
+        self.assertEqual(self.command_calls(PRE_STOP), [])
 
     def test_a_manifest_larger_than_its_limit_is_rejected(self) -> None:
         v2 = self.publish(2, SHA_B)
