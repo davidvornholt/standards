@@ -45,7 +45,7 @@ Every new host imports the baseline in `modules/base.nix`, and diverging from it
 - Root's authorized keys are only the CI deploy keys. People log in as an admin user in `wheel` and `podman`.
 - The firewall opens only TCP 22, 80, and 443. Only Caddy publishes services, and every further port is a decision recorded in the host repo.
 - Containers run on Podman, with DNS enabled on the default network.
-- A `podman-image-prune` oneshot at idle priority runs `podman image prune --all --force --filter until=168h` from a daily timer with `Persistent = true` and `RandomizedDelaySec = "30m"`. Every Podman host needs it, even when other collectors run. The filter goes by image creation time, not last use, so a rollback may pull a retired image again, and hosts must keep registry access.
+- A `podman-image-prune` oneshot at idle priority runs `podman image prune --all --force --filter until=168h` from a daily timer with `Persistent = true` and `RandomizedDelaySec = "30m"`. Every Podman host needs it, even when other collectors run. The filter goes by image creation time, not last use, so a rollback may pull a retired image again. A host with an app-release unit whose images are [delivered](app-release.md#image-delivery) runs the module's `app-release-image-prune` instead, which keeps the images app-release owns, because it cannot pull them again.
 - A PostgreSQL host runs an hourly `pg_dump --format=custom` timer into a `postgres`-owned directory, with retention.
 - A GitHub Actions runner host uses `services.github-runners.<name>` with a SOPS-provided token, systemd CPU and memory caps, and `programs.nix-ld.enable = true` with `NIX_LD` and `NIX_LD_LIBRARY_PATH` in the runner environment, because prebuilt actions binaries need a dynamic loader.
 
@@ -111,7 +111,7 @@ A `recreate` app, a changed third-party container, and a Caddy restart interrupt
 
 ## Private registry access
 
-Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot.
+Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot. So a host gets private images from the workflows that read them, over SSH, and holds no registry credential: app-release units use [`imageDelivery = "ssh"`](app-release.md#image-delivery), and [PR previews](pr-previews.md#workflows) stream their archives. Pulling private images on the host takes a decision recorded in the host repo, with this wiring:
 
 - A host that pulls private images keeps one classic GitHub PAT with only the `read:packages` scope at `registry.github_token` in its SOPS host target.
 - The PAT reads every private package its owner can read. The host repo either names a dedicated package-reader identity limited to the host's packages or records that it accepts this account-wide reach.

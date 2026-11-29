@@ -80,12 +80,14 @@ def unit_json(
     *,
     migration: dict[str, str] | None = None,
     drain_seconds: int = 10,
+    image_delivery: str = "pull",
 ) -> dict[str, object]:
     return {
         "version": 1,
         "unit": "shop",
         "repository": "owner/shop",
         "ref": "refs/heads/main",
+        "imageDelivery": image_delivery,
         "registryAuthFile": None,
         "serviceDependencies": [],
         "migration": migration,
@@ -140,6 +142,10 @@ class World:
         self.local: dict[str, Image] = {}
         self.names: dict[str, str] = {}
         self.extra_containers: dict[str, int] = {}
+        self.created: dict[str, int] = {}
+        # Images an OCI layout's blobs hold, by the name the layout gives them.
+        self.loadable: dict[str, Image] = {}
+        self.load_error: str | None = None
         self.states: dict[str, str] = {}
         self.running: dict[str, str] = {}
         self.unhealthy: set[str] = set()
@@ -245,6 +251,20 @@ class World:
             repository = reference.rsplit(":", 1)[0]
             self.names[f"{repository}@{image.digest}"] = image.id
 
+    def load(self, layout: Path, name: str) -> None:
+        self.calls.append(("load", name))
+        if not (layout / "index.json").is_file():
+            message = f"{layout}: no index.json"
+            raise PodmanError(message)
+        image = self.loadable.get(name)
+        if image is None or self.load_error is not None:
+            message = self.load_error or f"{name}: not in the layout"
+            raise PodmanError(message)
+        self.local[image.id] = image
+        self.names[name] = image.id
+        repository = name.rsplit(":", 1)[0]
+        self.names[f"{repository}@{image.digest}"] = image.id
+
     def tag(self, image_id: str, name: str) -> None:
         if image_id not in self.local:
             message = f"{image_id}: image not known"
@@ -270,6 +290,7 @@ class World:
                     names=tuple(names),
                     repo_digests=tuple(name for name in names if "@" in name),
                     containers=in_use + self.extra_containers.get(image_id, 0),
+                    created=self.created.get(image_id, 0),
                 )
             )
         return summaries

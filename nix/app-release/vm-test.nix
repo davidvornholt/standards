@@ -1,16 +1,19 @@
 # NixOS VM test of the app-release module and CLI on one host: a local
-# registry, Caddy, sshd with the forced command, and one unit with a
-# blue-green web app, a port-less blue-green worker and a recreate app.
+# registry, Caddy, sshd with the forced command, one unit with a blue-green web
+# app, a port-less blue-green worker and a recreate app, and one unit whose
+# releases deliver the image of its blue-green api app over SSH.
 { pkgs }:
 let
   inherit (pkgs) lib;
 
   sshKeys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
   registry = "localhost:5000";
-  apps = [
+  # web, worker, and jobs belong to unit shop, api to unit depot.
+  repositories = [
     "web"
     "worker"
     "jobs"
+    "api"
   ];
 
   # One image per release candidate, pushed to every app repository. `v2b`
@@ -46,6 +49,12 @@ let
       version = "v3-broken";
       revision = lib.strings.replicate 40 "3";
       healthy = false;
+    };
+    # No host ever holds v4's site layer, so a release that leaves it out lacks it.
+    v4 = {
+      version = "v4";
+      revision = lib.strings.replicate 40 "4";
+      healthy = true;
     };
   };
 
@@ -101,8 +110,18 @@ let
           skopeo copy --quiet --src-tls-verify=false --dest-tls-verify=false \
             docker://${registry}/owner/${app}:v1 docker://${registry}/owner/${app}:production
         ''
-      ) apps}
+      ) repositories}
     '';
+  };
+
+  # The action's registry reader, which the test runs as the release workflow would.
+  imageBlobs = pkgs.writeShellApplication {
+    name = "image-blobs";
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.jq
+    ];
+    text = builtins.readFile ../../.github/actions/app-release/image-blobs.sh;
   };
 
   mintToken = pkgs.writers.writePython3Bin "mint-token" {
@@ -149,12 +168,17 @@ in
       };
 
       environment.systemPackages = [
+        imageBlobs
         loadGenerator
         mintToken
         pkgs.skopeo
       ];
       environment.etc."app-release-test/ssh-key" = {
         source = sshKeys.snakeOilEd25519PrivateKey;
+        mode = "0600";
+      };
+      environment.etc."app-release-test/depot-ssh-key" = {
+        source = sshKeys.snakeOilPrivateKey;
         mode = "0600";
       };
 
@@ -271,6 +295,24 @@ in
                 timeoutSeconds = 15;
               };
               preStopCommand = ''echo "pre-stop $APP_RELEASE_APP $APP_RELEASE_CONTAINER" >>/run/pre-stop.log'';
+            };
+          };
+        };
+        units.depot = {
+          repository = "owner/depot";
+          sshKeys = [ sshKeys.snakeOilPublicKey ];
+          imageDelivery = "ssh";
+          drainSeconds = 1;
+          apps.api = {
+            imageRepository = "${registry}/owner/api";
+            containerPort = 3000;
+            slotPorts = {
+              blue = 8201;
+              green = 8202;
+            };
+            health = {
+              path = "/health";
+              timeoutSeconds = 15;
             };
           };
         };

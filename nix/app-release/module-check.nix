@@ -62,6 +62,17 @@ let
       ];
     }
     {
+      name = "delivered unit with a registry login";
+      units.shop = unit { web = worker; } // {
+        imageDelivery = "ssh";
+        registryAuthFile = "/run/auth.json";
+      };
+      errors = [ ];
+      unitErrors = [
+        "services.appRelease.units.shop: a unit with imageDelivery = \"ssh\" never pulls, so it takes no registryAuthFile."
+      ];
+    }
+    {
       name = "reconcile service overlaps a refresh service";
       units = {
         shop = unit { web = worker; };
@@ -99,7 +110,8 @@ let
     let
       evaluated = evaluate case.units { };
       errors = failedAssertions evaluated;
-      expected = map (message: "services.appRelease: ${message}.") case.errors;
+      expected =
+        map (message: "services.appRelease: ${message}.") case.errors ++ case.unitErrors or [ ];
     in
     lib.assertMsg (errors == expected) (
       "app-release module assertions (${case.name}): expected ${builtins.toJSON expected}, got ${builtins.toJSON errors}"
@@ -183,5 +195,30 @@ let
       ]
       && !services.shop-migrate.restartIfChanged
     ) "app-release module: generated container or migration units are missing their activation settings";
+  # A delivered unit keeps its previous release for rollbacks, which podman image prune
+  # --all would remove, so the module brings its own prune and refuses the usual one.
+  delivered = {
+    shop = unit { web = worker; } // {
+      imageDelivery = "ssh";
+    };
+  };
+  prunes =
+    let
+      evaluated = evaluate delivered { };
+      errors = failedAssertions (
+        evaluate delivered { podman-image-prune.script = "podman image prune --all --force"; }
+      );
+      expected = [
+        "services.appRelease: units with imageDelivery = \"ssh\" keep their previous release on the host for rollbacks, and the podman-image-prune service would remove it. Remove that service; the module runs app-release-image-prune instead."
+      ];
+      services = evaluated.config.systemd.services;
+    in
+    lib.assertMsg (
+      failedAssertions evaluated == [ ]
+      && lib.hasSuffix "/bin/app-release prune" services.app-release-image-prune.serviceConfig.ExecStart
+      && evaluated.config.systemd.timers.app-release-image-prune.timerConfig.OnCalendar == "daily"
+      && !((evaluate migratingUnits { }).config.systemd.services ? app-release-image-prune)
+      && errors == expected
+    ) "app-release module: delivered units must bring app-release-image-prune and refuse podman-image-prune, got ${builtins.toJSON errors}";
 in
-builtins.all check cases && undefinedMigration && workerNotify && generated
+builtins.all check cases && undefinedMigration && workerNotify && generated && prunes

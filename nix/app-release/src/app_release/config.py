@@ -10,6 +10,7 @@ from app_release.errors import FailedError
 
 Slot = Literal["blue", "green"]
 SLOTS: tuple[Slot, Slot] = ("blue", "green")
+ImageDelivery = Literal["pull", "ssh"]
 NAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]*")
 LOCAL_IMAGE_PREFIX = "localhost/app-release"
 
@@ -99,6 +100,8 @@ class UnitConfig:
     name: str
     repository: str
     ref: str
+    image_delivery: ImageDelivery
+    """`ssh`: releases bring their images over the SSH connection, and the host never pulls."""
     registry_auth_file: str | None
     service_dependencies: tuple[str, ...]
     migration: Migration | None
@@ -106,6 +109,10 @@ class UnitConfig:
     refresh_unit: str
     oidc: Oidc
     apps: dict[str, AppConfig]
+
+    @property
+    def delivered(self) -> bool:
+        return self.image_delivery == "ssh"
 
     @property
     def recreate_order(self) -> list[AppConfig]:
@@ -230,6 +237,10 @@ def parse_unit(value: object) -> UnitConfig:
     if not isinstance(dependencies, list) or not all(isinstance(d, str) for d in dependencies):
         message = f"{name}.serviceDependencies must be a list of strings"
         raise ConfigError(message)
+    image_delivery = data.get("imageDelivery")
+    if image_delivery not in ("pull", "ssh"):
+        message = f"{name}.imageDelivery must be pull or ssh"
+        raise ConfigError(message)
     apps_data = _object(data.get("apps"), f"{name}.apps")
     apps = {app: _parse_app(app, apps_data[app], name) for app in sorted(apps_data)}
     if not apps:
@@ -242,6 +253,7 @@ def parse_unit(value: object) -> UnitConfig:
         name=name,
         repository=_string(data, "repository", name),
         ref=_string(data, "ref", name),
+        image_delivery=image_delivery,
         registry_auth_file=_optional_string(data, "registryAuthFile", name),
         service_dependencies=tuple(cast("list[str]", dependencies)),
         migration=migration,

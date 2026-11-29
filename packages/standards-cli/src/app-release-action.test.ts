@@ -4,6 +4,7 @@
 
 import { describe, expect, it } from 'bun:test';
 import process from 'node:process';
+import { resultLine } from './app-release-action-registry-support';
 import {
   AGE_KEY,
   type AppReleaseRun,
@@ -17,7 +18,6 @@ import {
   OIDC_TOKEN,
   REGISTRY_TOKEN,
   REQUEST_TOKEN,
-  resultLine,
   SSH_PRIVATE_KEY,
   sharedRun,
 } from './app-release-action-test-support';
@@ -81,13 +81,17 @@ const released = sharedRun(() =>
 );
 
 describe('a release', () => {
-  it('calls the host over strict SSH with the token on stdin', () => {
+  it('reads the status, then calls the host over strict SSH with a fresh token on stdin', () => {
     const run = released();
 
     expect(run.result.status).toBe(0);
-    const [ssh] = run.calls('ssh');
+    const [status, ssh] = run.calls('ssh');
+    expect(status?.args).toEqual(expectedSshArgs(run, 'status'));
+    expect(status?.stdin).toBe(`${OIDC_TOKEN}\n`);
     expect(ssh?.args).toEqual(expectedSshArgs(run, `release web@${DIGEST_A}`));
     expect(ssh?.stdin).toBe(`${OIDC_TOKEN}\n`);
+    expect(ssh?.files.blobs).toBeUndefined();
+    expect(run.calls('curl')).toHaveLength(3);
     expect(ssh?.files.key).toBe(SSH_PRIVATE_KEY);
     expect(ssh?.files['key-mode']).toBe('600\n');
     expect(ssh?.files['known-hosts']).toBe(`${KNOWN_HOST}\n`);
@@ -130,14 +134,20 @@ describe('a release', () => {
       expect(call.files['docker-config']).toBe(`${run.workDir}/docker`);
     }
   });
+});
 
+describe('the credentials of a release', () => {
   it('never prints the OIDC token, age key, registry token, or SSH key', () => {
     const run = released();
 
     const tokenLines = run.log
       .split('\n')
       .filter((line) => line.includes(OIDC_TOKEN));
-    expect(tokenLines).toEqual([`::add-mask::${OIDC_TOKEN}`]);
+    // One token for the status call and one for the release.
+    expect(tokenLines).toEqual([
+      `::add-mask::${OIDC_TOKEN}`,
+      `::add-mask::${OIDC_TOKEN}`,
+    ]);
     const keyLines = SSH_PRIVATE_KEY.split('\n').filter(Boolean);
     for (const line of keyLines) {
       expect(run.log).toContain(`::add-mask::${line}\n`);
@@ -211,7 +221,7 @@ describe('a multi-app unit with its own key path', () => {
     const run = multiApp();
 
     expect(run.result.status).toBe(0);
-    expect(run.calls('ssh')[0]?.args.at(-1)).toBe(
+    expect(run.calls('ssh').at(-1)?.args.at(-1)).toBe(
       `release web@${DIGEST_A} worker@${DIGEST_B}`,
     );
     expect(run.output).toContain(
@@ -240,7 +250,9 @@ describe('a multi-app unit with its own key path', () => {
       '--extract',
       '["ci"]["app_release"]["translationbench_ssh_private_key"]',
     ]);
-    expect(run.calls('ssh')[0]?.files.key).toBe(SSH_PRIVATE_KEY);
+    for (const call of run.calls('ssh')) {
+      expect(call.files.key).toBe(SSH_PRIVATE_KEY);
+    }
   });
 });
 
@@ -302,7 +314,8 @@ describe('rollback and status', () => {
     });
 
     expect(run.result.status).toBe(0);
-    const [ssh] = run.calls('ssh');
+    const [ssh, ...others] = run.calls('ssh');
+    expect(others).toEqual([]);
     expect(ssh?.args).toEqual(expectedSshArgs(run, 'rollback'));
     expect(ssh?.stdin).toBe(`${OIDC_TOKEN}\n`);
     expect(run.calls('docker').at(-1)?.args).toEqual(
@@ -320,7 +333,9 @@ describe('rollback and status', () => {
     });
 
     expect(run.result.status).toBe(0);
-    expect(run.calls('ssh')[0]?.args.at(-1)).toBe('status');
+    expect(run.calls('ssh').map((call) => call.args.at(-1))).toEqual([
+      'status',
+    ]);
     expect(run.output).toStartWith('result=status\n');
     expect(run.calls('docker')).toEqual([]);
   });

@@ -1,7 +1,9 @@
 """The release and rollback operations."""
 
 from dataclasses import dataclass, replace
+from pathlib import Path
 
+from app_release import delivery
 from app_release.config import AppConfig, Slot, other_slot
 from app_release.context import Claims, Context
 from app_release.errors import AppReleaseError, FailedError, RejectedError
@@ -14,6 +16,7 @@ from app_release.steps import (
     draining_message,
     ensure_image,
     idle_busy,
+    local_image,
     retire,
     start_dependencies,
 )
@@ -31,6 +34,8 @@ class Target:
     """Start the app again: its image or its configured definition changed."""
     old_image_id: str | None
     """The image the app runs now, for recreate apps that may have to be restored."""
+    first: bool = False
+    """The app's first release on this host: nothing runs yet that could be restored."""
 
 
 @dataclass(frozen=True)
@@ -58,10 +63,22 @@ def require_state(ctx: Context) -> State:
     return state
 
 
+def _release_state(ctx: Context) -> State:
+    """The state a release starts from.
+
+    A unit whose releases deliver their images cannot bootstrap from `:production`, so its
+    first release starts the apps that have no state yet.
+    """
+    if not ctx.unit.delivered:
+        return require_state(ctx)
+    state = ctx.store.load()
+    return state if state is not None else State(highest_run_id=0, apps={})
+
+
 def _running_image(ctx: Context, app: AppConfig, app_state: AppState) -> Image | None:
     image = ctx.images.inspect(app.active_tag(app_state.slot))
     if image is None:
-        image = ctx.images.inspect(f"{app.image_repository}@{app_state.current.digest}")
+        image = local_image(ctx, app, app_state.current.digest)
     return image
 
 
@@ -127,12 +144,19 @@ def _ensure_old_images(ctx: Context, state: State, targets: list[Target]) -> lis
     """Recreate apps that restart need their running image to fall back to."""
     resolved = []
     for target in targets:
-        if target.restart and not target.app.blue_green and target.old_image_id is None:
-            digest = state.apps[target.app.name].current.digest
-            old = ensure_image(ctx, target.app, digest)
-            resolved.append(replace(target, old_image_id=old.id))
-        else:
+        app = target.app
+        if not target.restart or app.blue_green or target.old_image_id is not None or target.first:
             resolved.append(target)
+            continue
+        digest = state.apps[app.name].current.digest
+        if not ctx.unit.delivered:
+            resolved.append(replace(target, old_image_id=ensure_image(ctx, app, digest).id))
+            continue
+        old = local_image(ctx, app, digest)
+        if old is None:
+            # Podman keeps an image while a container uses it, so nothing runs it either.
+            ctx.out.warn(f"{app.name}: its current image {digest} is gone; nothing to restore")
+        resolved.append(replace(target, old_image_id=old.id if old is not None else None))
     return resolved
 
 
@@ -243,7 +267,7 @@ def _apply(  # noqa: PLR0913 - the operation's inputs, passed by keyword
         if blue_green:
             transaction.start_idle_slots(blue_green)
         for target in recreate:
-            transaction.restart_recreate(target.app, target.image, target.old_image_id or "")
+            transaction.restart_recreate(target.app, target.image, target.old_image_id)
         transaction.switch([(app, slot) for app, slot, _ in blue_green])
         new_state = _next_state(state, targets, highest_run_id=highest_run_id, entry=entry)
         transaction.commit(new_state, state)
@@ -275,8 +299,33 @@ def _summary(targets: list[Target]) -> str:
     return ", ".join(f"{target.app.name}@{target.current.digest}" for target in targets)
 
 
-def release(ctx: Context, claims: Claims, digests: dict[str, str]) -> Outcome:
-    state = require_state(ctx)
+def _first_release(
+    ctx: Context, state: State, app: AppConfig, image: Image, record: Release
+) -> tuple[State, Target]:
+    """Start an app of a delivered unit that has no state yet in its idle slot."""
+    ctx.out.line(f"{app.name}: first release on this host")
+    app_state = AppState(
+        slot="blue" if app.blue_green else None,
+        definition_hash=None,
+        current=record,
+        previous=None,
+    )
+    target = Target(
+        app=app,
+        image=image,
+        current=record,
+        previous=None,
+        restart=True,
+        old_image_id=None,
+        first=True,
+    )
+    return state.with_app(app.name, app_state), target
+
+
+def release(
+    ctx: Context, claims: Claims, digests: dict[str, str], delivered: Path | None = None
+) -> Outcome:
+    state = _release_state(ctx)
     if claims.run_id < state.highest_run_id:
         message = (
             f"run {claims.run_id} is older than run {state.highest_run_id}, "
@@ -285,6 +334,8 @@ def release(ctx: Context, claims: Claims, digests: dict[str, str]) -> Outcome:
         ctx.out.line(message)
         return Outcome("superseded", message, state)
     start_dependencies(ctx)
+    if ctx.unit.delivered:
+        delivery.load(ctx, delivered, digests)
     images = {
         name: ensure_image(ctx, ctx.unit.apps[name], digest) for name, digest in digests.items()
     }
@@ -299,12 +350,15 @@ def release(ctx: Context, claims: Claims, digests: dict[str, str]) -> Outcome:
     targets = []
     for name in sorted(digests):
         app = ctx.unit.apps[name]
-        app_state = state.apps[name]
         image = images[name]
+        new_record = Release(image.digest, image.revision, claims.run_id, now)
+        app_state = state.apps.get(name)
+        if app_state is None:
+            state, target = _first_release(ctx, state, app, image, new_record)
+            targets.append(target)
+            continue
         same = image.digest == app_state.current.digest
-        record = (
-            app_state.current if same else Release(image.digest, image.revision, claims.run_id, now)
-        )
+        record = app_state.current if same else new_record
         targets.append(_target(ctx, app, app_state, image, current=record))
     highest = max(state.highest_run_id, claims.run_id)
     if not any(target.restart for target in targets):
@@ -326,6 +380,19 @@ def release(ctx: Context, claims: Claims, digests: dict[str, str]) -> Outcome:
     return Outcome("released", f"released {_summary(targets)}", new_state)
 
 
+def _rollback_image(ctx: Context, app: AppConfig, digest: str) -> Image:
+    if not ctx.unit.delivered:
+        return ensure_image(ctx, app, digest)
+    image = local_image(ctx, app, digest)
+    if image is None:
+        message = (
+            f"{app.name}: the previous image {digest} is no longer on the host, so unit "
+            f"{ctx.unit.name} cannot roll back; release that version again instead"
+        )
+        raise FailedError(message)
+    return image
+
+
 def rollback(ctx: Context, claims: Claims) -> Outcome:
     state = require_state(ctx)
     missing = sorted(name for name in ctx.unit.apps if state.apps[name].previous is None)
@@ -340,7 +407,7 @@ def rollback(ctx: Context, claims: Claims) -> Outcome:
         previous = app_state.previous
         if previous is None:
             continue
-        image = ensure_image(ctx, app, previous.digest)
+        image = _rollback_image(ctx, app, previous.digest)
         target = _target(ctx, app, app_state, image, current=previous)
         # A rollback always swaps current and previous, also when nothing restarts.
         targets.append(replace(target, previous=app_state.current))

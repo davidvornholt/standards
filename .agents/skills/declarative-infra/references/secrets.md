@@ -64,7 +64,7 @@ Each machine creates its own `standards-broker` bootstrap token. Cloudflare allo
 
 ## Hand rotation
 
-A host's private-GHCR `registry.github_token` rotates through the sequence in [Private registry access](bootstrap.md#private-registry-access).
+A host that pulls private GHCR images rotates its `registry.github_token` through the sequence in [Private registry access](bootstrap.md#private-registry-access).
 
 GitHub App keys also rotate by hand, in this order:
 

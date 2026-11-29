@@ -2,7 +2,7 @@ name: App release
 description: Release, roll back, or report the apps of an app-release unit on its host, then move the production tags
 
 # The calling job needs `permissions: { contents: read, id-token: write,
-# packages: write }` and a checkout that contains secrets/ci.yaml, whose
+# packages: write }` (with tag-production false, packages: read is enough) and a checkout that contains secrets/ci.yaml, whose
 # ssh-key-path (by default ci.app_release.ssh_private_key) holds the unit's SSH
 # key. Serialize every job that calls this action for one unit with
 # `concurrency: { group: app-release-<unit>, cancel-in-progress: false, queue: max }`.
@@ -48,7 +48,7 @@ inputs:
     required: false
     default: 'true'
   registry-token:
-    description: Token that can push tags to the GHCR repositories of the unit
+    description: Token that can read the unit's images and push tags to their GHCR repositories; a unit with imageDelivery = "ssh" gets its images from the action, which reads them with this token
     required: false
     default: ${{ github.token }}
 

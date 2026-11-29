@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, cast
 
 from app_release.errors import FailedError
@@ -30,12 +31,15 @@ class ImageSummary:
     names: tuple[str, ...]
     repo_digests: tuple[str, ...]
     containers: int
+    created: int | None
+    """Unix time the image was built, which `podman image prune --filter until` compares."""
 
 
 class ImageStore(Protocol):
     def exists(self, reference: str) -> bool: ...
     def inspect(self, reference: str) -> Image | None: ...
     def pull(self, reference: str) -> None: ...
+    def load(self, layout: Path, name: str) -> None: ...
     def tag(self, image_id: str, name: str) -> None: ...
     def untag(self, image_id: str, name: str) -> None: ...
     def images(self) -> list[ImageSummary]: ...
@@ -131,6 +135,19 @@ class Podman:
         if not result.ok:
             raise PodmanError(result.summary())
 
+    def load(self, layout: Path, name: str) -> None:
+        """Store the image an OCI layout names `name` under that name.
+
+        podman verifies every blob it reads against its digest. Layers already in storage
+        are reused without reading them, so the layout may leave them out.
+        """
+        result = self.runner(
+            [self.executable, "pull", "--quiet", f"oci:{layout}:{name}"],
+            timeout=PULL_TIMEOUT_SECONDS,
+        )
+        if not result.ok:
+            raise PodmanError(result.summary())
+
     def tag(self, image_id: str, name: str) -> None:
         result = self.runner([self.executable, "tag", image_id, name])
         if not result.ok:
@@ -160,11 +177,13 @@ class Podman:
             if not isinstance(image_id, str) or image_id in summaries:
                 continue
             containers = data.get("Containers")
+            created = data.get("Created")
             summaries[image_id] = ImageSummary(
                 id=image_id,
                 names=_strings(data.get("Names")),
                 repo_digests=_strings(data.get("RepoDigests")),
                 containers=containers if isinstance(containers, int) else 0,
+                created=created if isinstance(created, int) else None,
             )
         return list(summaries.values())
 

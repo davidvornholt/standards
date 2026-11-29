@@ -2,6 +2,7 @@
 
 import os
 import sys
+import time
 from collections.abc import Callable
 from contextlib import ExitStack
 
@@ -12,6 +13,7 @@ from app_release.environment import LOCK_TIMEOUT_SECONDS, Environment, current_e
 from app_release.errors import AppReleaseError, ExitCode, RejectedError
 from app_release.fsutil import exclusive_lock
 from app_release.output import Output
+from app_release.prune import prune
 from app_release.reconcile import check, gc, prepare, reconcile, refresh
 from app_release.report import safe_payload, status
 
@@ -30,6 +32,9 @@ commands:
   prepare <unit> <app> [<slot>]
                      tag the image a container starts from when the tag is missing; the
                      generated container units run it before they start
+  prune              remove images built over a week ago that no container uses, except
+                     the images app-release owns; replaces podman image prune --all on
+                     hosts whose releases deliver their images
 
 CI calls the host through the SSH forced command app-release-ssh <unit>.
 
@@ -98,6 +103,18 @@ def _prepare(environment: Environment, arguments: list[str], out: Output) -> int
     return ExitCode.OK
 
 
+def _direct(environment: Environment, command: str, rest: list[str], out: Output) -> int | None:
+    """The commands that do not run once per unit; None for the others."""
+    if command == "execute-request" and len(rest) == 1:
+        return executor.main(environment, rest[0])
+    if command == "prepare" and len(rest) in (2, 3):
+        return _prepare(environment, rest, out)
+    if command == "prune" and not rest:
+        prune(environment, out, time.time())
+        return ExitCode.OK
+    return None
+
+
 def run_cli(arguments: list[str], environment_factory: Callable[[], Environment]) -> int:
     out = Output(sys.stdout)
     if not arguments or arguments[0] in ("-h", "--help", "help"):
@@ -106,10 +123,9 @@ def run_cli(arguments: list[str], environment_factory: Callable[[], Environment]
     command, rest = arguments[0], arguments[1:]
     try:
         environment = environment_factory()
-        if command == "execute-request" and len(rest) == 1:
-            return executor.main(environment, rest[0])
-        if command == "prepare" and len(rest) in (2, 3):
-            return _prepare(environment, rest, out)
+        direct = _direct(environment, command, rest, out)
+        if direct is not None:
+            return direct
         if command not in ("reconcile", "refresh", "status", "check", "gc") or len(rest) > 1:
             sys.stderr.write(USAGE)
             return ExitCode.REJECTED

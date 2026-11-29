@@ -49,6 +49,12 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(jobs.health_port(None), 9000)
         self.assertEqual([app.name for app in unit.recreate_order], ["jobs"])
 
+    def test_reads_the_image_delivery(self) -> None:
+        self.assertFalse(parse_unit(shop()).delivered)
+        self.assertTrue(parse_unit({**shop(), "imageDelivery": "ssh"}).delivered)
+        with self.assertRaisesRegex(ConfigError, "imageDelivery"):
+            parse_unit({**shop(), "imageDelivery": "rsync"})
+
     def test_rejects_an_unknown_strategy(self) -> None:
         data = shop()
         apps = data["apps"]

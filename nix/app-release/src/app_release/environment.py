@@ -66,6 +66,10 @@ class Environment:
     def requests_dir(self) -> Path:
         return self.run_dir / "requests"
 
+    def deliveries_dir(self) -> Path:
+        """On disk rather than in /run: a delivery can be gigabytes."""
+        return self.cache_dir / "deliveries"
+
     def jwks_cache(self) -> Path:
         return self.cache_dir / "jwks.json"
 
