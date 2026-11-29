@@ -64,9 +64,7 @@ Each machine creates its own `standards-broker` bootstrap token. Cloudflare allo
 
 ## Hand rotation
 
-A host that pulls private GHCR images rotates its `registry.github_token` through the sequence in [Private registry access](bootstrap.md#private-registry-access).
-
-GitHub App keys also rotate by hand, in this order:
+GitHub App keys rotate by hand, in this order:
 
 1. Create a replacement private key on the App's settings page.
 2. Atomically replace `private_key` in the `github` entry for that `owner` in the broker store (the path login prints, normally `~/.config/standards/broker.yaml`), keeping mode `0600`. Updating the store first keeps later `creds add github` runs from restoring the revoked key.

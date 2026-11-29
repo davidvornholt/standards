@@ -13,7 +13,7 @@ A first-party app releases from its own repository straight onto its host. The h
 - A worker without ports stays blue-green, with a `health.command`. Give a worker with long drains `retireWithoutWaiting` and its own unit, so its drain does not hold the lock for other apps.
 - An app must exit 0 or 143 after SIGTERM. Any other status leaves its retired slot failed.
 - The migration runs before any new version starts, while the old one keeps serving, so migrations must stay compatible with the serving version. Each release runs it, and a host switch never does.
-- Give a unit with private images `imageDelivery = "ssh"`, so the host needs no registry credential, as [Image delivery](#image-delivery) describes. A unit that pulls private images is wired as [Private registry access](bootstrap.md#private-registry-access) describes.
+- Give a unit with private images `imageDelivery = "ssh"`, so the host needs no registry credential, as [Image delivery](#image-delivery) describes.
 - Add the unit's `refreshUnit` to the `restartUnits` of every SOPS secret its apps read, so a rotation restarts them at their current digests.
 
 ### Host deployments

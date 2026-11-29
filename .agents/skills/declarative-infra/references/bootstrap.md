@@ -111,22 +111,12 @@ A `recreate` app, a changed third-party container, and a Caddy restart interrupt
 
 ## Private registry access
 
-Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot. So a host gets private images from the workflows that read them, over SSH, and holds no registry credential: app-release units use [`imageDelivery = "ssh"`](app-release.md#image-delivery), and [PR previews](pr-previews.md#workflows) stream their archives. Pulling private images on the host takes a decision recorded in the host repo, with this wiring:
+Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot. Outside Actions, GHCR accepts only a classic personal access token, which can't be limited to one package and reads every private package its owner can read, including those of organizations. So a host never pulls private images and holds no registry credential. App-release units with private images use [`imageDelivery = "ssh"`](app-release.md#image-delivery), and [PR previews](pr-previews.md#workflows) stream their archives.
 
-- A host that pulls private images keeps one classic GitHub PAT with only the `read:packages` scope at `registry.github_token` in its SOPS host target.
-- The PAT reads every private package its owner can read. The host repo either names a dedicated package-reader identity limited to the host's packages or records that it accepts this account-wide reach.
-- A `podman-ghcr-login` oneshot reads the PAT from stdin, logs in to a `0600` temporary file in the same directory, and renames it to `/run/containers/auth/ghcr-private.json` only after login succeeds. The secret's `restartUnits` include this oneshot.
-- The host also creates the root-owned `0600` file `/run/containers/auth/anonymous.json` containing exactly `{"auths":{}}`.
-- Every pull names its auth file, private or anonymous, so Podman never falls back to ambient Podman or Docker credentials. Container and migration units that pull set `REGISTRY_AUTH_FILE` and pass `--authfile`. App-release containers run local tags and never pull, so an app-release unit sets only `registryAuthFile`, and for private images also lists the login unit in `serviceDependencies`. Public images never depend on the login unit.
+A host pulls only public images, anonymously:
 
-GitHub has no API for classic PATs, so `bun standards creds` does not manage this PAT. Rotate it by hand, in this order:
-
-1. Create a replacement PAT with only `read:packages`.
-2. Re-check which packages its owner can read.
-3. Replace `registry.github_token`.
-4. Deploy, and confirm the login unit rewrote the private auth file.
-5. Force an uncached authenticated pull through that file.
-6. Revoke the old PAT.
+- The host creates the root-owned `0600` file `/run/containers/auth/anonymous.json` containing exactly `{"auths":{}}`.
+- Every pull names that file, so Podman never falls back to ambient Podman or Docker credentials. Container and migration units that pull set `REGISTRY_AUTH_FILE` and pass `--authfile`, and app-release units that pull set `registryAuthFile`.
 
 ## Install and convergence
 
