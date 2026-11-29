@@ -1,11 +1,16 @@
 # Pull request previews
 
-A same-repository PR labeled `pr-preview` gets `https://<pr>.pr.<domain>` with its own container, database, and virtual host, built from the production flake and modules and destroyed when the PR closes.
+A same-repository PR labeled `pr-preview` gets `https://<pr>.pr.<domain>` with its own container, database, and virtual host, built from the host's flake and destroyed when the PR closes.
+
+## Host layout
+
+Previews run on a host dedicated to them or beside production on a shared host. Use a dedicated host when one is available, so previews don't run unreviewed code beside production and a preview deploy doesn't rebuild production. Rules below that start with "On a shared host" exist only to protect production, so a dedicated host leaves them out.
 
 ## Convergence model
 
-- Previews are the one exception to keeping desired state in git. Their only runtime state is the active preview set in host-local `/var/lib/<repo>/pr-previews/active.json`, a JSON array of `{ number, image, headSha, updatedAt }`, plus a `slot` where [identity](#isolation) uses one. Only the forced SSH command changes it, under an exclusive `flock`, and then runs `nixos-rebuild switch` on the production flake. Each switch replays the whole set, so an interrupted deploy heals on the next one.
+- Previews are the one exception to keeping desired state in git. Their only runtime state is the active preview set in host-local `/var/lib/<repo>/pr-previews/active.json`, a JSON array of `{ number, image, headSha, updatedAt }`, plus a `slot` where [identity](#isolation) uses one. Only the forced SSH command changes it, under an exclusive `flock`, and then runs `nixos-rebuild switch` on the host's flake. Each switch replays the whole set, so an interrupted deploy heals on the next one.
 - The flake reads the file path from an environment variable with `builtins.getEnv`, defaults to an empty set, and passes the set through `specialArgs`. `nix flake check` therefore sees no previews. The host rebuild sets the variable and runs with `--impure`.
+- The host's own system deploy therefore builds a system without previews, and its switch drops their virtual hosts. Hold a host lease across that deploy that preview calls wait for, and replay the active set under it before releasing it.
 
 ## Workflows
 
@@ -13,7 +18,7 @@ A same-repository PR labeled `pr-preview` gets `https://<pr>.pr.<domain>` with i
 - Deploy (`workflow_run` on build success) holds secrets, so it checks out the default branch, never the head, and trusts nothing from the build but the artifact and the success of its smoke-test step. It finds the artifact by head SHA, re-validates the metadata against the expected image names, and re-checks that the PR is still open, non-draft, same-repository, labeled, and against the default branch. It refuses a head whose workflow files differ from the default branch's, because the build ran the head's copy of its workflow and the deploy relies on what that workflow did. Then it pushes the digest-pinned images and calls the forced command.
 - `workflow_run.pull_requests` can be empty, so require a PR number instead of assuming `[0]` exists.
 - Deploy secrets live in a `pr-preview` GitHub Environment whose SOPS file holds only the preview deploy SSH key, under an age key distinct from production's.
-- Preview and production deploy jobs share the concurrency group `<repo>-<host>-deploy` with `cancel-in-progress: false`. The host lock covers only preview calls, so this group is what keeps their switches from interleaving.
+- On a shared host, preview and production deploy jobs share the concurrency group `<repo>-<host>-deploy` with `cancel-in-progress: false`. The host lock covers only preview calls, so this group is what keeps their switches from interleaving.
 - Create each secret file with `mktemp` and each artifact directory with `mktemp -d`, using distinct templates, because a shared fixed basename makes the artifact `mkdir` collide with the SSH key file. Keep a contract test over the SSH helper and deploy workflow that rejects reused temp paths.
 
 ## Transfer artifacts
@@ -38,13 +43,11 @@ command="/run/current-system/sw/bin/<repo>-pr-preview-deploy",restrict ssh-ed255
 A deploy runs these steps in order:
 
 1. Take the lock.
-2. Verify that production's active slot tag names the exact digest in its [app-release](app-release.md) state, and that the running image is that image or content-equivalent under [app-release's comparison](https://github.com/davidvornholt/standards/blob/main/nix/app-release/src/app_release/podman.py).
+2. On a shared host, verify that production's active slot tag names the exact digest in its [app-release](app-release.md) state, and that the running image is that image or content-equivalent under [app-release's comparison](https://github.com/davidvornholt/standards/blob/main/nix/app-release/src/app_release/podman.py). Release state, not the flake, picks the production digest, so the rebuild never moves production.
 3. Upsert the preview.
 4. Run `switch`.
 5. Run migrations, then the [sample-data seed](#sign-in-and-sample-data).
 6. Restart the preview container.
-
-Release state, not the flake, picks the production digest, so the rebuild never moves production.
 
 Migrations run as a one-shot container under the preview's UID, against its own database over the host PostgreSQL socket, with `--network=none`. On any failure, remove the preview from state, converge again, and drop its database. Destroy is idempotent: an unknown PR number succeeds.
 
@@ -64,6 +67,16 @@ Also:
 - The preview UID overrides the image's user, so every non-secret runtime file and its directories must be readable and traversable by any unprivileged UID. In the build workflow, smoke-test the image with `--user=<base-uid>:<base-gid>` and the host's read-only root, tmpfs mounts, capabilities, and security options.
 - With Caddy's admin API `off`, set `services.caddy.enableReload = false`, or the reload fails an otherwise healthy activation. Changes then restart Caddy, which is the interruption [Deploy downtime](bootstrap.md#deploy-downtime) accepts.
 
+## Several apps on one host
+
+Several apps can share a dedicated host through one preview engine that each app configures, instead of a copy per app.
+
+- One host-wide state file holds every app's previews, and each entry also carries its `app`.
+- Slots are host-wide, so the [identity rules](#isolation) hold across apps and no two previews share a UID, subnet, or bridge.
+- Previews share one memory pool: a parent slice with `MemoryMax` and a lower `MemoryHigh`, and a slice per preview with its own limit. Each app declares a memory request and a limit for its previews.
+- Under the lock, admit a new preview only while the active previews' memory requests plus the new one's fit the pool, a slot is free, and the preview filesystem has enough free disk. A redeploy keeps its slot and is always admitted. A refusal fails the deploy and names the previews that hold the pool.
+- Each app keeps its own deploy key, whose forced command passes its app to the engine, such as `command="/run/current-system/sw/bin/pr-preview-deploy <app>",restrict`, so one app's key can't deploy or destroy another app's previews.
+
 ## Sign-in and sample data
 
 A preview of an app with sign-in gets working sign-in and starts with sample data, so a reviewer can see the signed-in app. Don't add a preview-only auth bypass to the app instead.
@@ -82,6 +95,8 @@ Destroy the preview when:
 - The PR is closed or merged, loses the label, or becomes a draft. Use `pull_request_target` with a trusted default-branch checkout and a same-repository guard.
 - The build fails, is cancelled, or times out. Not when it is skipped: that means no preview was requested, and a `conclusion != 'success'` guard would fire on every unlabeled PR.
 - Post-deploy `curl --retry` against the public URL fails. The deploy then reports failure.
+
+A daily timer removes preview images that no state entry names and no container uses. On a shared host, it also keeps the digests that production's release state names, the serving one and its rollback target, so cleanup never removes an image production may need.
 
 A successful deploy upserts one PR comment with the URL and state. A failed deploy reports its failure and source without a live URL. A destroy updates an existing comment but never creates one, so cleanup for a PR that never requested a preview posts nothing. The workflow run still reports cleanup failures.
 
