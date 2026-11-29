@@ -25,6 +25,7 @@ If the repository already has an `AGENTS.md`, `init` stops and asks you to move 
 
 - For sync recovery, testing unpublished canonical changes, CodeBuild runners, and the Nix package, see [Operations](docs/operations.md).
 - To decide where a change belongs, use the [standards-sync skill](.agents/skills/standards-sync/SKILL.md).
+- For why the standards lint and format with Biome, and when to replace it, see [Why Biome](docs/why-biome.md).
 
 ## Release the CLI
 
