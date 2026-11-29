@@ -9,11 +9,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest import mock
 
-from app_release.delivery import INCOMPLETE_DELIVERY, blobs_dir, delivered_name, receive
+from app_release.delivery import (
+    CHUNK_BYTES,
+    INCOMPLETE_DELIVERY,
+    blobs_dir,
+    delivered_name,
+    receive,
+)
 from app_release.environment import Environment
-from app_release.errors import ExitCode, FailedError, RejectedError
+from app_release.errors import CriticalError, ExitCode, FailedError, RejectedError
 from app_release.output import Output
-from app_release.podman import Image
+from app_release.podman import Image, PodmanError
 from app_release.prune import PRUNE_AGE_SECONDS, prune
 from app_release.reconcile import check, prepare, reconcile, waits_for_first_release
 from app_release.release import release, rollback
@@ -127,9 +133,14 @@ class ReceiveTest(unittest.TestCase):
 
     def test_the_limit_covers_sparse_members_and_bytes_after_the_archive(self) -> None:
         name, content = next(iter(named(b"x" * 2048).items()))
-        with self.assertRaisesRegex(RejectedError, "larger than its limit"):
-            # tarfile pads an archive to 10 KiB; the pipe holds 64 KiB.
-            self.receive(blob_tar({name: content}) + b"\0" * 32768, limit=12288)
+        # The first buffered read takes CHUNK_BYTES; only reading to the end finds the rest.
+        with tempfile.TemporaryFile() as file:
+            data = blob_tar({name: content})
+            file.write(data + b"\0" * (CHUNK_BYTES + 1 - len(data)))
+            file.seek(0)
+            self.delivery.mkdir()
+            with self.assertRaisesRegex(RejectedError, "larger than its limit"):
+                receive(file.fileno(), b"", self.delivery, limit=CHUNK_BYTES)
         buffer = io.BytesIO()
         with tarfile.open(fileobj=buffer, mode="w", format=tarfile.GNU_FORMAT) as archive:
             info = tarfile.TarInfo(name)
@@ -324,6 +335,30 @@ class DeliveredReleaseTest(DeliveredTestCase):
         # No boot-time dependency may start the failed release's image later.
         self.assertTrue(waits_for_first_release(self.world.context(), "jobs", None))
         self.assertTrue(waits_for_first_release(self.world.context(), "web", "green"))
+
+    def test_a_failed_first_release_keeps_tags_it_did_not_set(self) -> None:
+        self.start_without_state()
+        stale = make_image("stale-web", SHA_A)
+        self.world.local[stale.id] = stale
+        self.world.names["localhost/app-release/web:blue"] = stale.id
+        v2 = self.publish(2, SHA_B)
+        self.world.unhealthy.add(v2["jobs"].id)
+        with self.assertRaisesRegex(FailedError, "jobs: not healthy"):
+            self.release_delivered(v2)
+        self.assertEqual(self.world.names["localhost/app-release/web:blue"], stale.id)
+        self.assertNotIn("localhost/app-release/web:green", self.world.names)
+        self.assertNotIn("localhost/app-release/jobs:current", self.world.names)
+
+    def test_a_tag_that_cannot_be_removed_makes_the_failure_critical(self) -> None:
+        self.start_without_state()
+        v2 = self.publish(2, SHA_B)
+        self.world.unhealthy.add(v2["jobs"].id)
+        error = PodmanError("storage is locked")
+        with (
+            mock.patch.object(self.world, "untag", side_effect=error),
+            self.assertRaisesRegex(CriticalError, "jobs: cannot remove localhost/app-release/jobs"),
+        ):
+            self.release_delivered(v2)
 
     def test_a_release_of_the_current_digests_starts_apps_that_are_down(self) -> None:
         for unit in ("podman-web-blue.service", "podman-jobs.service"):

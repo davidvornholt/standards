@@ -98,6 +98,9 @@ def _local(environment: Environment, operation: str, unit_name: str, out: Output
 def _container(
     environment: Environment, arguments: list[str], out: Output
 ) -> tuple[Context, str, Slot | None]:
+    if len(arguments) not in (2, 3):
+        message = "expected <unit> <app> [<slot>]"
+        raise RejectedError(message)
     unit_name, app_name, *rest = arguments
     slot = rest[0] if rest else None
     if slot is not None and slot not in SLOTS:
@@ -117,9 +120,11 @@ CONDITION_ERROR = 255
 """systemd fails a unit whose ExecCondition exits 255, and skips it on 1 to 254."""
 
 
-def _ready(environment: Environment, arguments: list[str], out: Output) -> int:
+def _ready(
+    environment_factory: Callable[[], Environment], arguments: list[str], out: Output
+) -> int:
     try:
-        ctx, app_name, slot = _container(environment, arguments, out)
+        ctx, app_name, slot = _container(environment_factory(), arguments, out)
         waits = waits_for_first_release(ctx, app_name, slot)
     except Exception as error:  # noqa: BLE001 - any error must fail the unit, not skip it
         out.line(f"error: {error}")
@@ -136,8 +141,6 @@ def _direct(environment: Environment, command: str, rest: list[str], out: Output
         return executor.main(environment, rest[0])
     if command == "prepare" and len(rest) in (2, 3):
         return _prepare(environment, rest, out)
-    if command == "ready" and len(rest) in (2, 3):
-        return _ready(environment, rest, out)
     if command == "prune" and not rest:
         prune(environment, out, time.time())
         return ExitCode.OK
@@ -150,6 +153,8 @@ def run_cli(arguments: list[str], environment_factory: Callable[[], Environment]
         sys.stdout.write(USAGE)
         return ExitCode.OK if arguments else ExitCode.REJECTED
     command, rest = arguments[0], arguments[1:]
+    if command == "ready":
+        return _ready(environment_factory, rest, out)
     try:
         environment = environment_factory()
         direct = _direct(environment, command, rest, out)

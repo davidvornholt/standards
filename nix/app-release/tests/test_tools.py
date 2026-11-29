@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from app_release.cli import run_cli
+from app_release.config import ConfigError
 from app_release.environment import Environment
 from app_release.errors import ExitCode, FailedError, LockTimeoutError
 from app_release.fsutil import atomic_write_text, exclusive_lock
@@ -306,6 +307,14 @@ class CliTest(unittest.TestCase):
             self.assertEqual(self.run_cli(["prepare", "shop"], root)[0], ExitCode.REJECTED)
             # An ExecCondition that exits 1 skips the container; an error must fail it.
             self.assertEqual(self.run_cli(["ready", "shop", "web", "blue"], root)[0], 255)
+            self.assertEqual(self.run_cli(["ready", "shop"], root)[0], 255)
+
+            def unavailable() -> Environment:
+                message = "APP_RELEASE_PODMAN is not set"
+                raise ConfigError(message)
+
+            with mock.patch("sys.stdout", io.StringIO()):
+                self.assertEqual(run_cli(["ready", "shop", "web", "blue"], unavailable), 255)
             code, output = self.run_cli(["prepare", "shop", "web", "purple"], root)
             self.assertEqual(code, ExitCode.REJECTED)
             self.assertIn("unknown slot 'purple'", output)

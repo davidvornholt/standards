@@ -6,7 +6,7 @@ from pathlib import Path
 from app_release import delivery
 from app_release.config import AppConfig, Slot, other_slot
 from app_release.context import Claims, Context
-from app_release.errors import AppReleaseError, FailedError, RejectedError
+from app_release.errors import AppReleaseError, CriticalError, FailedError, RejectedError
 from app_release.podman import Image, PodmanError
 from app_release.state import AppState, HistoryEntry, Release, State
 from app_release.steps import (
@@ -394,19 +394,34 @@ def release(
             migrate=True,
             stored=stored,
         )
-    except AppReleaseError:
-        _untag_first(ctx, targets)
+    except AppReleaseError as error:
+        problems = _untag_first(ctx, targets)
+        if problems:
+            message = f"{error.message}; {'; '.join(problems)}"
+            raise CriticalError(message) from None
         raise
     return Outcome("released", f"released {_summary(targets)}", new_state)
 
 
-def _untag_first(ctx: Context, targets: list[Target]) -> None:
-    """Remove the tags a failed first release set, so no container starts its image later."""
+def _untag_first(ctx: Context, targets: list[Target]) -> list[str]:
+    """Remove the tags of a failed first release's images, so no container starts them later.
+
+    Returns the tags that remain.
+    """
+    problems = []
     for target in targets:
-        if target.first:
-            for container in target.app.units:
-                # Best effort: rmi of a tag the release never set only fails.
-                ctx.images.remove(target.app.local_tag(container))
+        if not target.first:
+            continue
+        for container in target.app.units:
+            tag = target.app.local_tag(container)
+            tagged = ctx.images.inspect(tag)
+            if tagged is None or tagged.id != target.image.id:
+                continue
+            try:
+                ctx.images.untag(target.image.id, tag)
+            except PodmanError as untag_error:
+                problems.append(f"{target.app.name}: cannot remove {tag}: {untag_error.message}")
+    return problems
 
 
 def _rollback_image(ctx: Context, app: AppConfig, digest: str) -> Image:
