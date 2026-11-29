@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
 
+from app_release import delivery
 from app_release.command import Request, parse_command
 from app_release.config import UnitConfig
 from app_release.context import Claims
@@ -33,8 +34,8 @@ UNIT_CHECK_SECONDS = 2.0
 REQUEST_MAX_AGE_SECONDS = 24 * 3600
 
 
-def read_token(fd: int, *, timeout: float = TOKEN_TIMEOUT_SECONDS) -> str:
-    """Read the token: one line on stdin, at most 16 KiB."""
+def read_token(fd: int, *, timeout: float = TOKEN_TIMEOUT_SECONDS) -> tuple[str, bytes]:
+    """Read the token, one line on stdin of at most 16 KiB, and the bytes read after it."""
     deadline = time.monotonic() + timeout
     data = bytearray()
     while b"\n" not in data:
@@ -49,15 +50,18 @@ def read_token(fd: int, *, timeout: float = TOKEN_TIMEOUT_SECONDS) -> str:
         if not chunk:
             break
         data += chunk
-        if len(data) > TOKEN_LIMIT_BYTES + 2:
+        # The image stream of a delivered release may follow the newline in the same read.
+        newline = data.find(b"\n")
+        if (newline if newline >= 0 else len(data)) > TOKEN_LIMIT_BYTES + 1:
             message = "the token on stdin is larger than 16 KiB"
             raise RejectedError(message)
-    line = bytes(data).split(b"\n", 1)[0].rstrip(b"\r")
+    line, _, rest = bytes(data).partition(b"\n")
+    line = line.rstrip(b"\r")
     token = line.decode("ascii", errors="replace")
     if len(line) > TOKEN_LIMIT_BYTES or JWT_PATTERN.fullmatch(token) is None:
-        message = "stdin must hold one OIDC token on a single line"
+        message = "stdin must start with one OIDC token on a single line"
         raise RejectedError(message)
-    return token
+    return token, rest
 
 
 @dataclass(frozen=True)
@@ -99,28 +103,58 @@ class Launcher:
         return result.ok and state not in STOPPED_STATES and state not in ("", "unknown")
 
 
-def _prune_requests(directory: Path, now: float) -> None:
-    if not directory.is_dir():
-        return
-    for entry in directory.iterdir():
-        with contextlib.suppress(OSError):
-            if now - entry.stat().st_mtime > REQUEST_MAX_AGE_SECONDS:
-                shutil.rmtree(entry, ignore_errors=True)
+def _request_name(unit: UnitConfig, claims: Claims) -> str:
+    return f"app-release-{unit.name}-{claims.run_id}-{claims.run_attempt}-{secrets.token_hex(4)}"
 
 
-def _prepare(
-    environment: Environment, unit: UnitConfig, request: Request, claims: Claims
-) -> tuple[str, Path]:
+def _receive(
+    environment: Environment, name: str, fd: int, prefix: bytes, out: Output
+) -> Path | None:
+    """Store the images the release brought; None when its stream was empty."""
+    deliveries = environment.deliveries_dir()
+    deliveries.mkdir(mode=0o700, parents=True, exist_ok=True)
+    delivery.prune_stale(deliveries, REQUEST_MAX_AGE_SECONDS)
+    directory = deliveries / name
+    directory.mkdir(mode=0o700)
+    try:
+        count = delivery.receive(fd, prefix, directory)
+    except OSError as error:
+        delivery.remove(directory)
+        message = f"cannot store the delivered images: {error}"
+        raise FailedError(message) from None
+    except BaseException:
+        delivery.remove(directory)
+        raise
+    if count == 0:
+        delivery.remove(directory)
+        return None
+    out.line(f"received {count} image blobs")
+    return directory
+
+
+def _prepare(  # noqa: PLR0913 - the request's parts, passed by keyword
+    environment: Environment,
+    unit: UnitConfig,
+    request: Request,
+    claims: Claims,
+    *,
+    name: str,
+    delivered: Path | None,
+) -> Path:
     requests = environment.requests_dir()
     requests.mkdir(mode=0o700, parents=True, exist_ok=True)
-    _prune_requests(requests, time.time())
-    name = f"app-release-{unit.name}-{claims.run_id}-{claims.run_attempt}-{secrets.token_hex(4)}"
+    delivery.prune_stale(requests, REQUEST_MAX_AGE_SECONDS)
     directory = requests / name
     directory.mkdir(mode=0o700)
     (directory / OUTPUT_FILE).touch(mode=0o600)
-    body = {"unit": unit.name, "request": request.to_json(), "claims": claims.to_json()}
+    body = {
+        "unit": unit.name,
+        "request": request.to_json(),
+        "claims": claims.to_json(),
+        "delivery": str(delivered) if delivered is not None else None,
+    }
     (directory / REQUEST_FILE).write_text(json.dumps(body) + "\n")
-    return name, directory
+    return directory
 
 
 def stream(
@@ -200,19 +234,39 @@ def ssh_main(
 ) -> int:
     out = Output(stdout)
     unit: UnitConfig | None = None
+    delivered: Path | None = None
     try:
-        unit = environment.load_unit(unit_name)
-        command = environ.get("SSH_ORIGINAL_COMMAND")
-        token = read_token(stdin_fd)
-        request, verified = authorize(environment, unit, command, token, time.time())
-        del token
-    except RejectedError as error:
-        return _reject(out, unit, environment, error)
-    except AppReleaseError as error:
-        if unit is None:
-            return _reject(out, unit, environment, RejectedError(error.message))
-        return _reject(out, unit, environment, error)
-    name, directory = _prepare(environment, unit, request, verified.claims)
+        try:
+            unit = environment.load_unit(unit_name)
+            command = environ.get("SSH_ORIGINAL_COMMAND")
+            token, rest = read_token(stdin_fd)
+            request, verified = authorize(environment, unit, command, token, time.time())
+            del token
+            name = _request_name(unit, verified.claims)
+            if request.operation == "release" and unit.delivered:
+                delivered = _receive(environment, name, stdin_fd, rest, out)
+        except RejectedError as error:
+            return _reject(out, unit, environment, error)
+        except AppReleaseError as error:
+            if unit is None:
+                return _reject(out, unit, environment, RejectedError(error.message))
+            return _reject(out, unit, environment, error)
+        return _launch(environment, unit, request, verified.claims, name, delivered, stdout)
+    finally:
+        delivery.remove(delivered)
+
+
+def _launch(  # noqa: PLR0913 - the authorized request's parts
+    environment: Environment,
+    unit: UnitConfig,
+    request: Request,
+    claims: Claims,
+    name: str,
+    delivered: Path | None,
+    stdout: TextIO,
+) -> int:
+    out = Output(stdout)
+    directory = _prepare(environment, unit, request, claims, name=name, delivered=delivered)
     launcher = Launcher(environment)
     error_message = launcher.start(name, directory)
     if error_message is not None:

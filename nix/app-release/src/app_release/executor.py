@@ -7,6 +7,7 @@ from pathlib import Path
 from types import FrameType
 from typing import TextIO, cast
 
+from app_release import delivery
 from app_release.command import parse_request
 from app_release.config import ConfigError, UnitConfig
 from app_release.context import Claims, Context
@@ -52,11 +53,22 @@ def _claims(value: object) -> Claims:
     )
 
 
-def _run(ctx: Context, operation: str, claims: Claims, digests: dict[str, str]) -> int:
+def _delivery(value: object) -> Path | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value:
+        message = "the request's delivery is malformed"
+        raise ConfigError(message)
+    return Path(value)
+
+
+def _run(
+    ctx: Context, operation: str, claims: Claims, digests: dict[str, str], delivered: Path | None
+) -> int:
     out = ctx.out
     try:
         if operation == "release":
-            outcome = release(ctx, claims, digests)
+            outcome = release(ctx, claims, digests, delivered)
         elif operation == "rollback":
             outcome = rollback(ctx, claims)
         else:
@@ -99,6 +111,7 @@ def _execute(environment: Environment, directory: Path, out: Output) -> int:
         unit = environment.load_unit(str(data.get("unit")))
         request = parse_request(data.get("request"))
         claims = _claims(data.get("claims"))
+        delivered = _delivery(data.get("delivery"))
     except (AppReleaseError, OSError, ValueError) as error:
         message = f"cannot read the request: {error}"
         out.line(f"error: {message}")
@@ -116,11 +129,13 @@ def _execute(environment: Environment, directory: Path, out: Output) -> int:
             LOCK_TIMEOUT_SECONDS,
             lambda: out.line(f"waiting for another operation on unit {unit.name} to finish"),
         ):
-            return _run(ctx, request.operation, claims, request.digests)
+            return _run(ctx, request.operation, claims, request.digests, delivered)
     except AppReleaseError as error:
         out.line(f"error: {error.message}")
         out.result(safe_payload(unit, ctx.store, "failed", error.message))
         return error.exit_code
+    finally:
+        delivery.remove(delivered)
 
 
 def main(environment: Environment, directory: str) -> int:

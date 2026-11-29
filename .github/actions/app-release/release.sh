@@ -6,7 +6,9 @@
 # GitHub OIDC token from stdin, streams progress, ends with one
 # `APP_RELEASE_RESULT <json>` line, and exits 0 (done), 1 (failed, previous
 # version serving), 2 (rejected), 3 (failed, previous version not restored), or
-# 4 (lock wait timed out).
+# 4 (lock wait timed out). A release for a unit with imageDelivery = "ssh"
+# reads the images from the registry with image-blobs.sh and streams them to the
+# host after the token.
 # shellcheck disable=SC2016 # Markdown backticks in printf formats and $unit in the jq program are literal on purpose.
 set -euo pipefail
 set +x
@@ -27,8 +29,8 @@ registry_token=${APP_RELEASE_REGISTRY_TOKEN-}
 release_api_token=${APP_RELEASE_GITHUB_TOKEN-}
 export -n release_api_token
 # Credentials reach only the one process that needs each of them: the age key
-# reaches sops through its environment, and the registry token reaches docker
-# login on stdin. The workflow token reaches only the GitHub release API on
+# reaches sops through its environment, and the registry token reaches
+# image-blobs.sh and docker login on stdin. The workflow token reaches only the GitHub release API on
 # curl stdin. No unrelated child process inherits these credentials.
 unset APP_RELEASE_AGE_KEY APP_RELEASE_REGISTRY_TOKEN APP_RELEASE_GITHUB_TOKEN
 
@@ -208,37 +210,140 @@ fi
 unset key key_line
 printf '%s\n' "$known_host" >"$known_hosts_file"
 
-# The bearer header goes through stdin so the request token stays out of argv.
-if ! oidc_response=$(curl -fsS -H @- "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience}" <<<"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}"); then
-  fail "Requesting the GitHub OIDC token failed"
-fi
-token=$(jq -r '.value | strings' <<<"$oidc_response" 2>/dev/null) || token=""
-unset oidc_response
-if [ "${#token}" -gt "$max_token_bytes" ] || ! [[ $token =~ $jwt_pattern ]]; then
-  fail "The GitHub OIDC token response did not contain a JWT"
-fi
-workflow_command add-mask "$token"
+# Sets token to a fresh GitHub OIDC token. The host accepts each token once, so
+# every call to the host needs its own. The bearer header goes through stdin so
+# the request token stays out of argv.
+request_token() {
+  local oidc_response
+  if ! oidc_response=$(curl -fsS -H @- "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${audience}" <<<"Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}"); then
+    fail "Requesting the GitHub OIDC token failed"
+  fi
+  token=$(jq -r '.value | strings' <<<"$oidc_response" 2>/dev/null) || token=""
+  if [ "${#token}" -gt "$max_token_bytes" ] || ! [[ $token =~ $jwt_pattern ]]; then
+    fail "The GitHub OIDC token response did not contain a JWT"
+  fi
+  workflow_command add-mask "$token"
+}
 
+# Runs one remote command with a fresh token on stdin, followed by the tar
+# stream of the blobs in $blobs when that names a directory, and writes the
+# host's output to $1 and, unless $3 is quiet, to the log. Sets ssh_status.
+call_host() {
+  local log=$1 remote=$2 names=()
+  request_token
+  if [ -n "$blobs" ]; then
+    mapfile -t names < <(find "$blobs" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | sort)
+  fi
+  set +e
+  {
+    printf '%s\n' "$token"
+    if [ "${#names[@]}" -gt 0 ]; then
+      tar -C "$blobs" -cf - -- "${names[@]}"
+    fi
+  } | ssh -F none -T \
+    -o BatchMode=yes \
+    -o IdentitiesOnly=yes \
+    -o IdentityAgent=none \
+    -o StrictHostKeyChecking=yes \
+    -o "UserKnownHostsFile=$known_hosts_file" \
+    -o GlobalKnownHostsFile=/dev/null \
+    -o CheckHostIP=no \
+    -o UpdateHostKeys=no \
+    -o ServerAliveInterval=15 \
+    -o ServerAliveCountMax=8 \
+    -o ConnectTimeout=15 \
+    -i "$key_file" \
+    "root@$host" "$remote" | if [ "${3-}" = quiet ]; then cat >"$log"; else tee "$log"; fi
+  ssh_status=${PIPESTATUS[1]}
+  set -e
+  unset token
+}
+
+# The message of the last APP_RELEASE_RESULT line in $1, or nothing.
+host_message() {
+  jq -nrR 'last(inputs | select(startswith("APP_RELEASE_RESULT "))) | ltrimstr("APP_RELEASE_RESULT ") | fromjson | .message | strings' <"$1" 2>/dev/null || true
+}
+
+image_blobs="$(dirname -- "${BASH_SOURCE[0]}")/image-blobs.sh"
+blobs=""
 log_file="$work/host-output"
+
+# A unit with imageDelivery = "ssh" never pulls, so its release brings the
+# images. Its status tells which, and which images the host already holds.
+# Their layers are left out of the stream; should the host have lost one, it
+# fails with an "incomplete delivery" message, and the release runs once more
+# with every layer.
+if [ "$command" = release ]; then
+  status_file="$work/status-output"
+  echo "Reading the status of unit $unit on root@$host"
+  call_host "$status_file" status quiet
+  if [ "$ssh_status" -ne 0 ]; then
+    message=$(host_message "$status_file")
+    annotate 'App release failed' "Reading the status of unit $unit before the release failed with exit code $ssh_status, so nothing was released.${message:+ Host message: $message}"
+    exit "$ssh_status"
+  fi
+  # Prints the delivery mode, then one line per app repository and one per
+  # image the host holds: the current and previous image of each live app.
+  delivery_report='
+    def digest: type == "string" and test("^sha256:[0-9a-f]{64}$");
+    last(inputs | select(startswith("APP_RELEASE_RESULT ")))
+    | ltrimstr("APP_RELEASE_RESULT ") | rtrimstr("\r")
+    | (try fromjson catch null)
+    | select(type == "object" and .unit == $unit and .result == "status")
+    | (.imageDelivery // "pull"),
+      ((.repositories // {}) | to_entries[] | select(.value | type == "string")
+        | "repository\t\(.key)\t\(.value)"),
+      ((.apps // {}) | to_entries[] | .value | select(.repository | type == "string")
+        | .repository as $repository | .digest, .previousDigest | select(digest)
+        | "held\t\($repository)@\(.)")
+  '
+  delivery=$(jq -nrR --arg unit "$unit" "$delivery_report" <"$status_file" 2>/dev/null) || delivery=""
+  if [ -z "$delivery" ]; then
+    fail "The host returned no valid status for unit $unit, so the release did not start."
+  fi
+  mode=""
+  declare -A repositories=()
+  held=()
+  while IFS=$'\t' read -r kind first second; do
+    case "$kind" in
+      repository) repositories[$first]=$second ;;
+      held) held+=("$first") ;;
+      *) mode=$kind ;;
+    esac
+  done <<<"$delivery"
+  if [ "$mode" = ssh ]; then
+    references=()
+    for app in "${!requested[@]}"; do
+      if [ -z "${repositories[$app]-}" ]; then
+        fail "Unit $unit on $host has no app $app."
+      fi
+      references+=("${repositories[$app]}@${requested[$app]}")
+    done
+    blobs="$work/blobs"
+    skip="$work/held-layers"
+    : >"$skip"
+    if [ "${#held[@]}" -gt 0 ] && ! bash "$image_blobs" layers "${held[@]}" <<<"$registry_token" >"$skip"; then
+      echo "Cannot list the layers the host holds; the release brings every layer."
+      : >"$skip"
+    fi
+    echo "Reading ${#references[@]} images from the registry"
+    if ! bash "$image_blobs" fetch "$blobs" "$skip" "${references[@]}" <<<"$registry_token"; then
+      fail "Reading the released images from the registry failed, so the release did not start; the job needs packages: read for private images."
+    fi
+  elif [ "$mode" != pull ]; then
+    fail "The host reported image delivery '$mode' for unit $unit, which this action does not know."
+  fi
+fi
+
 echo "Running '$remote_command' for unit $unit on root@$host"
-set +e
-ssh -F none -T \
-  -o BatchMode=yes \
-  -o IdentitiesOnly=yes \
-  -o IdentityAgent=none \
-  -o StrictHostKeyChecking=yes \
-  -o "UserKnownHostsFile=$known_hosts_file" \
-  -o GlobalKnownHostsFile=/dev/null \
-  -o CheckHostIP=no \
-  -o UpdateHostKeys=no \
-  -o ServerAliveInterval=15 \
-  -o ServerAliveCountMax=8 \
-  -o ConnectTimeout=15 \
-  -i "$key_file" \
-  "root@$host" "$remote_command" <<<"$token" | tee "$log_file"
-ssh_status=${PIPESTATUS[0]}
-set -e
-unset token
+call_host "$log_file" "$remote_command"
+if [ -n "$blobs" ] && [ "$ssh_status" -eq 1 ] && [[ $(host_message "$log_file") == "incomplete delivery"* ]]; then
+  echo "The host lacks a layer the release left out; releasing again with every layer"
+  if ! bash "$image_blobs" fetch "$blobs" /dev/null "${references[@]}" <<<"$registry_token"; then
+    fail "Reading every layer of the released images from the registry failed, so the release did not run again."
+  fi
+  call_host "$log_file" "$remote_command"
+fi
 rm -f -- "$key_file"
 
 # One jq pass takes the last APP_RELEASE_RESULT line, validates it, and prints

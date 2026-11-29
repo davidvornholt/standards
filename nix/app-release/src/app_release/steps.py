@@ -64,10 +64,23 @@ def pull(ctx: Context, reference: str) -> None:
             return
 
 
+def local_image(ctx: Context, app: AppConfig, digest: str) -> Image | None:
+    return ctx.images.inspect(f"{app.image_repository}@{digest}")
+
+
 def ensure_image(ctx: Context, app: AppConfig, digest: str) -> Image:
-    """The local image for `<imageRepository>@<digest>`, pulled if missing."""
+    """The local image for `<imageRepository>@<digest>`, pulled if missing.
+
+    A unit whose releases deliver their images never pulls, so its image must be local.
+    """
     reference = f"{app.image_repository}@{digest}"
     if not ctx.images.exists(reference):
+        if ctx.unit.delivered:
+            message = (
+                f"{app.name}: {reference} is not on the host, and unit {ctx.unit.name} gets "
+                "images only with a release; release that version again"
+            )
+            raise FailedError(message)
         ctx.out.line(f"{app.name}: pulling {reference}")
         pull(ctx, reference)
     image = ctx.images.inspect(reference)
@@ -199,7 +212,7 @@ class Transaction:
 
     ctx: Context
     started: list[tuple[AppConfig, Slot]] = field(default_factory=list)
-    recreated: list[tuple[AppConfig, str]] = field(default_factory=list)
+    recreated: list[tuple[AppConfig, str | None]] = field(default_factory=list)
     upstreams: list[tuple[Path, str | None]] = field(default_factory=list)
     previous_state: State | None = None
 
@@ -261,10 +274,14 @@ class Transaction:
         self.started = [(app, slot) for app, slot in self.started if app.name not in failures]
         return failures
 
-    def restart_recreate(self, app: AppConfig, image: Image, old_image_id: str) -> None:
-        """Run preStopCommand, then restart a recreate app on `image` and wait until healthy."""
+    def restart_recreate(self, app: AppConfig, image: Image, old_image_id: str | None) -> None:
+        """Run preStopCommand, then restart a recreate app on `image` and wait until healthy.
+
+        Without an old image, as on an app's first release, nothing runs that could stop or
+        be restored.
+        """
         ctx = self.ctx
-        error = run_pre_stop(ctx, app)
+        error = run_pre_stop(ctx, app) if old_image_id is not None else None
         if error is not None:
             raise StepError(error)
         ctx.images.tag(image.id, app.local_tag("current"))
@@ -297,8 +314,12 @@ class Transaction:
                 raise StepError(message) from None
             ctx.out.line(f"{app.name}: switched traffic to slot {slot}")
 
-    def _revert_recreate(self, app: AppConfig, old_image_id: str) -> str | None:
+    def _revert_recreate(self, app: AppConfig, old_image_id: str | None) -> str | None:
         ctx = self.ctx
+        if old_image_id is None:
+            ctx.out.line(f"{app.name}: no previous version to restore; stopping it")
+            error = ctx.services.stop(app.unit(None), block=True)
+            return f"{app.name}: cannot stop {app.unit(None)}: {error}" if error else None
         ctx.out.line(f"{app.name}: restoring the previous version")
         try:
             ctx.images.tag(old_image_id, app.local_tag("current"))

@@ -92,6 +92,7 @@ let
         inherit (unit)
           repository
           ref
+          imageDelivery
           registryAuthFile
           serviceDependencies
           migration
@@ -135,7 +136,10 @@ let
         imageRepository = mkOption {
           type = types.str;
           example = "ghcr.io/davidvornholt/wordhold";
-          description = "Registry repository the app's images are pulled from, without tag or digest.";
+          description = ''
+            Registry repository of the app's images, without tag or digest. Pull units pull
+            from it; delivered images are stored under its name.
+          '';
         };
         strategy = mkOption {
           type = types.enum [
@@ -284,10 +288,26 @@ let
           default = [ ];
           description = "Public SSH keys allowed to call this unit through the forced command.";
         };
+        imageDelivery = mkOption {
+          type = types.enum [
+            "pull"
+            "ssh"
+          ];
+          default = "pull";
+          description = ''
+            `pull`: the host pulls each released digest from `imageRepository`, and its first
+            reconcile bootstraps from `:production`.
+            `ssh`: each release brings its images over the SSH connection, and the host
+            verifies them against the released digests and never pulls, so it needs no
+            registry credentials. Apps wait for their first release instead of bootstrapping,
+            rollbacks use the previous release's images kept on the host, and the module
+            replaces `podman image prune --all` with `app-release prune`.
+          '';
+        };
         registryAuthFile = mkOption {
           type = types.nullOr types.str;
           default = null;
-          description = "Passed to `podman pull --authfile`.";
+          description = "Passed to `podman pull --authfile`. Pull units only.";
         };
         serviceDependencies = mkOption {
           type = types.listOf types.str;
@@ -570,6 +590,10 @@ let
         assertion = unit.apps != { };
         message = "${where}: a unit needs at least one app.";
       }
+      {
+        assertion = unit.imageDelivery == "pull" || unit.registryAuthFile == null;
+        message = "${where}: a unit with imageDelivery = \"ssh\" never pulls, so it takes no registryAuthFile.";
+      }
     ];
 
   blueGreenContainers = lib.concatMap (
@@ -610,31 +634,39 @@ let
   containerServices = lib.concatMap (
     {
       unitName,
+      unit,
       appName,
       app,
       ...
     }:
-    lib.mapAttrsToList (slot: containerName: {
-      name = "podman-${containerName}";
-      value = lib.mkMerge [
-        {
-          restartIfChanged = false;
-          serviceConfig = {
-            # A unit that starts the container before the reconcile does, for example on
-            # the host's first activation, would otherwise find no image tag and fail.
-            ExecStartPre = [
-              "${package}/bin/app-release prepare ${unitName} ${appName}${
-                lib.optionalString (isBlueGreen app) " ${slot}"
-              }"
-            ];
-            # Stopping a container sends SIGTERM, after which runtimes such as Bun exit
-            # with 143. Every retired slot would otherwise stay failed.
-            SuccessExitStatus = [ "143" ];
-          };
-        }
-        app.serviceConfig
-      ];
-    }) (appContainers appName app)
+    lib.mapAttrsToList (
+      slot: containerName:
+      let
+        container = "${unitName} ${appName}${lib.optionalString (isBlueGreen app) " ${slot}"}";
+      in
+      {
+        name = "podman-${containerName}";
+        value = lib.mkMerge [
+          {
+            restartIfChanged = false;
+            serviceConfig = {
+              # Before its first release a delivered app has no image, so a unit that wants
+              # the container leaves it inactive instead of failing the host switch.
+              ExecCondition = lib.optional (
+                unit.imageDelivery == "ssh"
+              ) "${package}/bin/app-release ready ${container}";
+              # A unit that starts the container before the reconcile does, for example on
+              # the host's first activation, would otherwise find no image tag and fail.
+              ExecStartPre = [ "${package}/bin/app-release prepare ${container}" ];
+              # Stopping a container sends SIGTERM, after which runtimes such as Bun exit
+              # with 143. Every retired slot would otherwise stay failed.
+              SuccessExitStatus = [ "143" ];
+            };
+          }
+          app.serviceConfig
+        ];
+      }
+    ) (appContainers appName app)
   ) allApps;
 
   # Releases run the migration service, so a host switch never should. Starting it during
@@ -686,6 +718,36 @@ let
       ]
     ) cfg.units
   );
+
+  delivers = lib.any (unit: unit.imageDelivery == "ssh") (builtins.attrValues cfg.units);
+
+  # The usual prune removes every image no container uses, also the previous release a
+  # rollback of a delivered unit needs.
+  pruneAssertions = lib.optionals delivers [
+    {
+      assertion = !(config.systemd.services ? podman-image-prune);
+      message = "services.appRelease: units with imageDelivery = \"ssh\" keep their previous release on the host for rollbacks, and the podman-image-prune service would remove it. Remove that service; the module runs app-release-image-prune instead.";
+    }
+    {
+      assertion =
+        !config.virtualisation.podman.autoPrune.enable
+        || !(lib.any (flag: flag == "--all" || flag == "-a") config.virtualisation.podman.autoPrune.flags);
+      message = "services.appRelease: units with imageDelivery = \"ssh\" keep their previous release on the host for rollbacks, and virtualisation.podman.autoPrune with --all would remove it. Drop the flag or autoPrune; the module runs app-release-image-prune.";
+    }
+  ];
+
+  pruneServices = lib.optional delivers {
+    name = "app-release-image-prune";
+    value = {
+      description = "Remove unused container images older than seven days, except app-release's";
+      serviceConfig = {
+        Type = "oneshot";
+        Nice = 19;
+        IOSchedulingClass = "idle";
+        ExecStart = "${package}/bin/app-release prune";
+      };
+    };
+  };
 
   tmpfileRules = lib.foldl' lib.recursiveUpdate { } (
     [
@@ -772,6 +834,7 @@ in
       }
     ]
     ++ ownershipAssertions
+    ++ pruneAssertions
     ++ lib.concatMap appAssertions allApps
     ++ lib.concatLists (lib.mapAttrsToList unitAssertions cfg.units);
 
@@ -789,9 +852,20 @@ in
     );
 
     systemd.services = lib.mkMerge [
-      (builtins.listToAttrs (containerServices ++ unitServices))
+      (builtins.listToAttrs (containerServices ++ unitServices ++ pruneServices))
       (builtins.listToAttrs migrationServices)
     ];
+
+    systemd.timers = lib.mkIf delivers {
+      app-release-image-prune = {
+        wantedBy = [ "timers.target" ];
+        timerConfig = {
+          OnCalendar = "daily";
+          Persistent = true;
+          RandomizedDelaySec = "30m";
+        };
+      };
+    };
 
     systemd.tmpfiles.settings."10-app-release" = tmpfileRules;
 

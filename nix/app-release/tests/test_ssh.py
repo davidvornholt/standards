@@ -35,14 +35,14 @@ def pipe_with(data: bytes, *, close: bool = True) -> int:
 
 class ReadTokenTest(unittest.TestCase):
     def test_reads_one_line(self) -> None:
-        fd = pipe_with(b"aaa.bbb.ccc\n")
+        fd = pipe_with(b"aaa.bbb.ccc\nimages")
         self.addCleanup(os.close, fd)
-        self.assertEqual(read_token(fd), "aaa.bbb.ccc")
+        self.assertEqual(read_token(fd), ("aaa.bbb.ccc", b"images"))
 
     def test_accepts_a_token_without_newline(self) -> None:
         fd = pipe_with(b"aaa.bbb.ccc")
         self.addCleanup(os.close, fd)
-        self.assertEqual(read_token(fd), "aaa.bbb.ccc")
+        self.assertEqual(read_token(fd), ("aaa.bbb.ccc", b""))
 
     def test_rejects_garbage(self) -> None:
         fd = pipe_with(b"not a token\n")
@@ -55,6 +55,14 @@ class ReadTokenTest(unittest.TestCase):
         self.addCleanup(os.close, fd)
         with self.assertRaises(RejectedError):
             read_token(fd)
+
+    def test_a_token_of_the_largest_size_keeps_the_stream_after_it(self) -> None:
+        token = "a" * (16 * 1024 - 4) + ".b.c"
+        # A file, not a pipe, so writing more than a small pipe buffer cannot block.
+        with tempfile.TemporaryFile() as file:
+            file.write(token.encode() + b"\n" + b"x" * 4096)
+            file.seek(0)
+            self.assertEqual(read_token(file.fileno()), (token, b"x" * 4095))
 
     def test_times_out_without_input(self) -> None:
         read_end, write_end = os.pipe()
@@ -134,7 +142,9 @@ class FakeSystem:
         return Completed(1, "", f"unexpected command {argv[0]}")
 
 
-class SshTest(unittest.TestCase):
+class SshTestCase(unittest.TestCase):
+    """A host with one pull unit and the forced command's environment."""
+
     key: rsa.RSAPrivateKey
 
     @classmethod
@@ -219,6 +229,8 @@ class SshTest(unittest.TestCase):
         parsed: dict[str, object] = json.loads(line.removeprefix(RESULT_PREFIX))
         return parsed
 
+
+class SshTest(SshTestCase):
     def test_status_runs_in_a_transient_unit_and_streams_its_output(self) -> None:
         token = self.token()
         code, output = self.call("status", token)
@@ -275,9 +287,7 @@ class SshTest(unittest.TestCase):
                     clock = FakeClock()
 
                     with (
-                        mock.patch(
-                            "app_release.ssh._prepare", return_value=("test-unit", directory)
-                        ),
+                        mock.patch("app_release.ssh._prepare", return_value=directory),
                         mock.patch("app_release.ssh.Launcher.start", return_value=None),
                         mock.patch("app_release.ssh.Launcher.running", return_value=False),
                         mock.patch(

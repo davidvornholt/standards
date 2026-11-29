@@ -9,7 +9,10 @@ STATUS_HISTORY = 10
 
 
 def payload(unit: UnitConfig, result: str, state: State | None, message: str) -> dict[str, object]:
-    """The result line's payload; `apps` describes what is live."""
+    """The result line's payload; `apps` describes what is live.
+
+    `imageDelivery` and `repositories` tell the action which images a release must bring.
+    """
     apps: dict[str, object] = {}
     for name in sorted(unit.apps):
         app_state = state.apps.get(name) if state is not None else None
@@ -21,7 +24,14 @@ def payload(unit: UnitConfig, result: str, state: State | None, message: str) ->
             "previousDigest": app_state.previous.digest if app_state.previous else None,
             "slot": app_state.slot,
         }
-    return {"unit": unit.name, "result": result, "apps": apps, "message": message}
+    return {
+        "unit": unit.name,
+        "result": result,
+        "apps": apps,
+        "message": message,
+        "imageDelivery": unit.image_delivery,
+        "repositories": {name: unit.apps[name].image_repository for name in sorted(unit.apps)},
+    }
 
 
 def safe_payload(

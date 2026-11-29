@@ -13,6 +13,7 @@ from app_release.steps import (
     Transaction,
     collect_garbage,
     ensure_image,
+    local_image,
     pull,
     retire,
     run_pre_stop,
@@ -51,15 +52,21 @@ def _bootstrap_app(ctx: Context, app: AppConfig) -> AppState:
 
 
 def _load(ctx: Context) -> State:
-    """The stored state, bootstrapped and aligned with the configured apps."""
+    """The stored state, bootstrapped and aligned with the configured apps.
+
+    Apps of a unit whose releases deliver their images wait for their first release instead.
+    """
     stored = ctx.store.load()
     state = stored if stored is not None else State(highest_run_id=0, apps={})
     bootstrapped = {}
     for name in sorted(set(ctx.unit.apps) - set(state.apps)):
-        bootstrapped[name] = _bootstrap_app(ctx, ctx.unit.apps[name])
+        if not ctx.unit.delivered:
+            bootstrapped[name] = _bootstrap_app(ctx, ctx.unit.apps[name])
     apps: dict[str, AppState] = {}
     for name, app in ctx.unit.apps.items():
-        app_state = bootstrapped.get(name) or state.apps[name]
+        app_state = bootstrapped.get(name) or state.apps.get(name)
+        if app_state is None:
+            continue
         if app.blue_green and app_state.slot is None:
             app_state = replace(app_state, slot="blue")
         elif not app.blue_green and app_state.slot is not None:
@@ -79,9 +86,38 @@ def _load(ctx: Context) -> State:
                 apps={name: app.current.digest for name, app in bootstrapped.items()},
             )
         )
-    if new_state != stored:
+    if new_state != stored and (stored is not None or new_state.apps):
         ctx.store.save(new_state)
     return new_state
+
+
+def _runnable(ctx: Context, state: State) -> Context:
+    """The context of the apps the reconcile can run.
+
+    The apps of a unit whose releases deliver their images stay down without failing the
+    host activation until a release brings them an image: before their first release, and
+    when their current image is gone, as after the host's container storage was replaced.
+    """
+    if not ctx.unit.delivered:
+        return ctx
+    waiting = set()
+    for name in sorted(ctx.unit.apps):
+        app = ctx.unit.apps[name]
+        app_state = state.apps.get(name)
+        if app_state is None:
+            ctx.out.warn(f"{name}: waits for its first release; until then it stays down")
+        elif local_image(ctx, app, app_state.current.digest) is None:
+            ctx.out.warn(
+                f"{name}: its current image {app_state.current.digest} is not on the host; "
+                "it stays down until a release brings an image"
+            )
+        else:
+            continue
+        waiting.add(name)
+    if not waiting:
+        return ctx
+    apps = {name: app for name, app in ctx.unit.apps.items() if name not in waiting}
+    return replace(ctx, unit=replace(ctx.unit, apps=apps))
 
 
 def _enforce(ctx: Context, state: State, *, force: bool) -> tuple[State, set[str], set[str]]:
@@ -489,10 +525,11 @@ def reconcile(ctx: Context, *, force: bool = False) -> State:
     _reset_failed_idle_workers(ctx)
     start_dependencies(ctx)
     state = _load(ctx)
-    state, running, stale = _enforce(ctx, state, force=force)
-    state = _refresh(ctx, state, running, stale, force=force)
-    state = _recover(ctx, state, running)
-    _clean_up(ctx, state)
+    runnable = _runnable(ctx, state)
+    state, running, stale = _enforce(runnable, state, force=force)
+    state = _refresh(runnable, state, running, stale, force=force)
+    state = _recover(runnable, state, running)
+    _clean_up(runnable, state)
     collect_garbage(ctx)
     return state
 
@@ -523,6 +560,9 @@ def check(ctx: Context) -> None:
     for name in sorted(ctx.unit.apps):
         app = ctx.unit.apps[name]
         app_state = state.apps.get(name) if state is not None else None
+        if app_state is None and ctx.unit.delivered:
+            ctx.out.warn(f"{name}: waits for its first release")
+            continue
         if app_state is None or app.blue_green != (app_state.slot is not None):
             problems.append(f"{name}: not reconciled yet")
             continue
@@ -534,6 +574,27 @@ def check(ctx: Context) -> None:
         raise FailedError(message)
 
 
+def _container_app(ctx: Context, app_name: str, slot: Slot | None) -> AppConfig:
+    app = ctx.unit.apps.get(app_name)
+    if app is None or app.blue_green != (slot is not None):
+        message = f"unit {ctx.unit.name} has no container for app {app_name!r} in slot {slot}"
+        raise RejectedError(message)
+    return app
+
+
+def waits_for_first_release(ctx: Context, app_name: str, slot: Slot | None) -> bool:
+    """Whether a delivered app's container has no image because the app was never released.
+
+    The first release tags the image before it starts the container, so this turns false
+    then.
+    """
+    app = _container_app(ctx, app_name, slot)
+    if not ctx.unit.delivered or ctx.images.exists(app.active_tag(slot)):
+        return False
+    stored = ctx.store.load()
+    return stored is None or app_name not in stored.apps
+
+
 def prepare(ctx: Context, app_name: str, slot: Slot | None) -> None:
     """Tag the image a container unit starts from when that tag is missing.
 
@@ -541,12 +602,10 @@ def prepare(ctx: Context, app_name: str, slot: Slot | None) -> None:
     another unit that starts it before the reconcile does (on a host's first activation, for
     example) finds its image instead of failing. Releases and the reconcile tag images
     before they start units, so this only fills a missing tag of the active slot: with the
-    image the state records, or with `:production` before the first reconcile.
+    image the state records, or with `:production` before the first reconcile. An app whose
+    releases deliver its image has none to start from before its first release.
     """
-    app = ctx.unit.apps.get(app_name)
-    if app is None or app.blue_green != (slot is not None):
-        message = f"unit {ctx.unit.name} has no container for app {app_name!r} in slot {slot}"
-        raise RejectedError(message)
+    app = _container_app(ctx, app_name, slot)
     tag = app.active_tag(slot)
     if ctx.images.exists(tag):
         return
@@ -559,6 +618,9 @@ def prepare(ctx: Context, app_name: str, slot: Slot | None) -> None:
         active = None
     if slot != active:
         return
+    if app_state is None and ctx.unit.delivered:
+        message = f"{app.name} waits for its first release, which brings its image"
+        raise FailedError(message)
     start_dependencies(ctx)
     image = (
         _production_image(ctx, app)

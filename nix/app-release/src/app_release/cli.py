@@ -2,17 +2,19 @@
 
 import os
 import sys
+import time
 from collections.abc import Callable
 from contextlib import ExitStack
 
 from app_release import executor, ssh
-from app_release.config import NAME_PATTERN, SLOTS, UnitConfig, configured_units
+from app_release.config import NAME_PATTERN, SLOTS, Slot, UnitConfig, configured_units
 from app_release.context import Context
 from app_release.environment import LOCK_TIMEOUT_SECONDS, Environment, current_environment
 from app_release.errors import AppReleaseError, ExitCode, RejectedError
 from app_release.fsutil import exclusive_lock
 from app_release.output import Output
-from app_release.reconcile import check, gc, prepare, reconcile, refresh
+from app_release.prune import prune
+from app_release.reconcile import check, gc, prepare, reconcile, refresh, waits_for_first_release
 from app_release.report import safe_payload, status
 
 USAGE = """usage: app-release <command> [<unit>]
@@ -30,6 +32,13 @@ commands:
   prepare <unit> <app> [<slot>]
                      tag the image a container starts from when the tag is missing; the
                      generated container units run it before they start
+  ready <unit> <app> [<slot>]
+                     exit 1 when the container of an app whose releases deliver its image
+                     has none because the app was never released, else 0; the container
+                     units of such apps run it as ExecCondition, so they stay inactive
+  prune              remove images built over a week ago that no container uses, except
+                     the images app-release owns; replaces podman image prune --all on
+                     hosts whose releases deliver their images
 
 CI calls the host through the SSH forced command app-release-ssh <unit>.
 
@@ -86,16 +95,56 @@ def _local(environment: Environment, operation: str, unit_name: str, out: Output
             return ExitCode.OK
 
 
-def _prepare(environment: Environment, arguments: list[str], out: Output) -> int:
+def _container(
+    environment: Environment, arguments: list[str], out: Output
+) -> tuple[Context, str, Slot | None]:
+    if len(arguments) not in (2, 3):
+        message = "expected <unit> <app> [<slot>]"
+        raise RejectedError(message)
     unit_name, app_name, *rest = arguments
     slot = rest[0] if rest else None
     if slot is not None and slot not in SLOTS:
         message = f"unknown slot {slot!r}; expected one of {', '.join(SLOTS)}"
         raise RejectedError(message)
     unit = environment.load_unit(unit_name)
+    return environment.context(unit, out), app_name, slot
+
+
+def _prepare(environment: Environment, arguments: list[str], out: Output) -> int:
     # No lock: releases and the reconcile hold it while they start these units.
-    prepare(environment.context(unit, out), app_name, slot)
+    prepare(*_container(environment, arguments, out))
     return ExitCode.OK
+
+
+CONDITION_ERROR = 255
+"""systemd fails a unit whose ExecCondition exits 255, and skips it on 1 to 254."""
+
+
+def _ready(
+    environment_factory: Callable[[], Environment], arguments: list[str], out: Output
+) -> int:
+    try:
+        ctx, app_name, slot = _container(environment_factory(), arguments, out)
+        waits = waits_for_first_release(ctx, app_name, slot)
+    except Exception as error:  # noqa: BLE001 - any error must fail the unit, not skip it
+        out.line(f"error: {error}")
+        return CONDITION_ERROR
+    if waits:
+        out.line(f"{app_name} waits for its first release, which brings its image")
+        return ExitCode.FAILED
+    return ExitCode.OK
+
+
+def _direct(environment: Environment, command: str, rest: list[str], out: Output) -> int | None:
+    """The commands that do not run once per unit; None for the others."""
+    if command == "execute-request" and len(rest) == 1:
+        return executor.main(environment, rest[0])
+    if command == "prepare" and len(rest) in (2, 3):
+        return _prepare(environment, rest, out)
+    if command == "prune" and not rest:
+        prune(environment, out, time.time())
+        return ExitCode.OK
+    return None
 
 
 def run_cli(arguments: list[str], environment_factory: Callable[[], Environment]) -> int:
@@ -104,12 +153,13 @@ def run_cli(arguments: list[str], environment_factory: Callable[[], Environment]
         sys.stdout.write(USAGE)
         return ExitCode.OK if arguments else ExitCode.REJECTED
     command, rest = arguments[0], arguments[1:]
+    if command == "ready":
+        return _ready(environment_factory, rest, out)
     try:
         environment = environment_factory()
-        if command == "execute-request" and len(rest) == 1:
-            return executor.main(environment, rest[0])
-        if command == "prepare" and len(rest) in (2, 3):
-            return _prepare(environment, rest, out)
+        direct = _direct(environment, command, rest, out)
+        if direct is not None:
+            return direct
         if command not in ("reconcile", "refresh", "status", "check", "gc") or len(rest) > 1:
             sys.stderr.write(USAGE)
             return ExitCode.REJECTED

@@ -950,7 +950,7 @@ jobs:
             git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" &&
             changed=$(git diff --name-only "$BASE_SHA" HEAD --); then
             status=0
-            grep -Eq '^(flake\.(nix|lock)|nix/app-release/.+|\.github/workflows/standards\.yml)$' <<<"$changed" || status=$?
+            grep -Eq '^(flake\.(nix|lock)|nix/app-release/.+|\.github/actions/app-release/image-blobs\.sh|\.github/workflows/standards\.yml)$' <<<"$changed" || status=$?
             if [ "$status" -eq 1 ]; then
               selected=false
             fi

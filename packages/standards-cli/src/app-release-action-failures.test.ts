@@ -4,13 +4,13 @@
 
 import { describe, expect, it } from 'bun:test';
 import process from 'node:process';
+import { resultLine } from './app-release-action-registry-support';
 import {
   createAppReleaseRunner,
   DIGEST_A,
   DIGEST_B,
   HOST,
   liveApp,
-  resultLine,
 } from './app-release-action-test-support';
 
 const runAction = createAppReleaseRunner(process.env);

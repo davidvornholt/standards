@@ -1,20 +1,28 @@
 // PATH-shim harness for the canonical app-release action's release.sh. Stubs
-// stand in for uname, curl, sha256sum, the downloaded sops binary, ssh, and
-// docker, and record every call, so suites can drive each host outcome and
-// assert what reached which process without network access or a real runner.
+// stand in for the tools it calls and record every call, so suites can drive
+// each host outcome and assert what reached which process without network
+// access or a real runner.
 
 import { spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import {
+  REGISTRY_BEARER,
+  statusOutput,
+  writeRegistry,
+} from './app-release-action-registry-support';
+import {
+  installStubs,
+  readCalls,
+  type StubCall,
+} from './app-release-action-stubs';
 import { ACTUAL_UPSTREAM, type RunResult, write } from './cli-test-support';
 
 export const APP_RELEASE_ACTION_DIR = join(
@@ -24,7 +32,6 @@ export const APP_RELEASE_ACTION_DIR = join(
 export const APP_RELEASE_ACTION = join(APP_RELEASE_ACTION_DIR, 'action.yml');
 export const APP_RELEASE_SCRIPT = join(APP_RELEASE_ACTION_DIR, 'release.sh');
 
-const EXECUTABLE_MODE = 0o755;
 const DIGEST_HEX_LENGTH = 64;
 
 export const OIDC_TOKEN =
@@ -58,8 +65,26 @@ export type AppReleaseInputs = {
   readonly registryToken: string;
 };
 
+export type HostCall = {
+  readonly output: string;
+  readonly status?: number;
+};
+
 export type AppReleaseOptions = {
   readonly inputs?: Partial<AppReleaseInputs>;
+  // What the status call before a release returns; by default a unit that
+  // pulls its images.
+  readonly statusCall?: HostCall;
+  // The host calls after the status call of a release, in order; by default
+  // one call answered by sshOutput and sshStatus.
+  readonly hostCalls?: ReadonlyArray<HostCall>;
+  // Blobs of the fake registries, by repository path such as example/web,
+  // each a manifest or blob keyed by its digest.
+  readonly registry?: Readonly<
+    Record<string, Readonly<Record<string, string>>>
+  >;
+  // The token realm every fake registry's challenge names instead of its own.
+  readonly registryRealm?: string;
   readonly withoutOidc?: boolean;
   readonly createSecretFile?: boolean;
   readonly oidcResponse?: string;
@@ -69,12 +94,6 @@ export type AppReleaseOptions = {
   readonly sshOutput?: string;
   readonly sshStatus?: number;
   readonly dockerFailOn?: 'login' | 'imagetools' | '';
-};
-
-export type StubCall = {
-  readonly args: ReadonlyArray<string>;
-  readonly stdin: string;
-  readonly files: Readonly<Record<string, string>>;
 };
 
 export type AppReleaseRun = {
@@ -100,134 +119,6 @@ const DEFAULT_INPUTS: AppReleaseInputs = {
   registryToken: REGISTRY_TOKEN,
 };
 
-// Every stub stores its argv (NUL-separated), stdin, and any extra captured
-// files as <tool>.<call number>.<name> in the calls directory. The stubs use
-// shell builtins only, so a scenario costs few processes on a loaded runner.
-const recordCall = (tool: string): ReadonlyArray<string> => [
-  'index=0',
-  `while [ -e "$CALLS/${tool}.$index.args" ]; do index=$((index + 1)); done`,
-  `call="$CALLS/${tool}.$index"`,
-  'printf "%s\\0" "$@" >"$call.args"',
-];
-const RECORD_STDIN = [
-  'stdin=""',
-  'IFS= read -r -d "" stdin || true',
-  'printf "%s" "$stdin" >"$call.stdin"',
-];
-// Prints a file without starting cat.
-const PRINT_FILE =
-  'print_file() { local content=""; IFS= read -r -d "" content <"$1" || true; printf "%s" "$content"; }';
-
-const STUBS: Readonly<Record<string, ReadonlyArray<string>>> = {
-  uname: ['printf "%s\\n" x86_64'],
-  curl: [
-    ...recordCall('curl'),
-    PRINT_FILE,
-    'output=""; previous=""',
-    'for argument; do if [ "$previous" = -sSfLo ]; then output=$argument; fi; previous=$argument; done',
-    'for url; do :; done',
-    'case "$url" in',
-    '  https://github.com/getsops/sops/releases/download/*) print_file "$FAKE_SOPS" >"$output" ;;',
-    '  "$ACTIONS_ID_TOKEN_REQUEST_URL"*)',
-    ...RECORD_STDIN.map((line) => `    ${line}`),
-    '    print_file "$FAKE_DATA/oidc-response"',
-    '    exit "$FAKE_OIDC_STATUS" ;;',
-    '  *) exit 7 ;;',
-    'esac',
-  ],
-  sha256sum: [
-    'read -r digest target',
-    '[[ "$digest" =~ ^[a-f0-9]{64}$ ]] || exit 1',
-    '[ "$target" = "$APP_RELEASE_WORK_DIR/sops" ] || exit 1',
-    'IFS= read -r -d "" actual <"$target" || true',
-    'IFS= read -r -d "" expected <"$FAKE_SOPS" || true',
-    '[ "$actual" = "$expected" ] || exit 1',
-  ],
-  // The argv assertions pin -i and UserKnownHostsFile to these two files.
-  ssh: [
-    ...recordCall('ssh'),
-    ...RECORD_STDIN,
-    PRINT_FILE,
-    'print_file "$APP_RELEASE_WORK_DIR/id" >"$call.key"',
-    'stat -c %a "$APP_RELEASE_WORK_DIR/id" >"$call.key-mode"',
-    'print_file "$APP_RELEASE_WORK_DIR/known_hosts" >"$call.known-hosts"',
-    'export -p >"$call.env"',
-    'print_file "$FAKE_DATA/ssh-output"',
-    'echo "host stderr line" >&2',
-    'exit "$FAKE_SSH_STATUS"',
-  ],
-  docker: [
-    ...recordCall('docker'),
-    'if [ "$1" = login ]; then',
-    ...RECORD_STDIN.map((line) => `  ${line}`),
-    'fi',
-    'export -p >"$call.env"',
-    'printf "%s" "$DOCKER_CONFIG" >"$call.docker-config"',
-    'if [ "$1" = login ] && [ "$FAKE_DOCKER_FAIL_ON" = login ]; then exit 1; fi',
-    'if [ "$1" = buildx ] && [ "$FAKE_DOCKER_FAIL_ON" = imagetools ]; then exit 1; fi',
-  ],
-};
-
-const FAKE_SOPS = [
-  ...recordCall('sops'),
-  PRINT_FILE,
-  'printf "%s" "$SOPS_AGE_KEY" >"$call.age-key"',
-  'if [ "$FAKE_SOPS_STATUS" -ne 0 ]; then exit "$FAKE_SOPS_STATUS"; fi',
-  'print_file "$FAKE_DATA/sops-output"',
-];
-
-const shim = (path: string, body: ReadonlyArray<string>, root: string) => {
-  write(
-    root,
-    path,
-    [
-      '#!/usr/bin/env bash',
-      'set -euo pipefail',
-      `[ -z "\${APP_RELEASE_GITHUB_TOKEN+x}\${release_api_token+x}" ] || exit 97`,
-      ...body,
-      '',
-    ].join('\n'),
-  );
-  chmodSync(join(root, path), EXECUTABLE_MODE);
-};
-
-const CALL_FILE = /^(?<tool>[a-z0-9]+)\.(?<index>\d+)\.(?<name>[a-z-]+)$/u;
-
-// Reads every recorded call up front, so a run stays inspectable after its
-// fixture directory is gone.
-const readCalls = (
-  callsDir: string,
-): ReadonlyMap<string, ReadonlyArray<StubCall>> => {
-  const files = new Map<string, Record<string, string>>();
-  for (const entry of readdirSync(callsDir)) {
-    const groups = CALL_FILE.exec(entry)?.groups;
-    if (groups?.tool === undefined || groups.name === undefined) {
-      throw new Error(`unexpected stub call file ${entry}`);
-    }
-    const key = `${groups.tool}.${groups.index}`;
-    const callFiles = files.get(key) ?? {};
-    callFiles[groups.name] = readFileSync(join(callsDir, entry), 'utf8');
-    files.set(key, callFiles);
-  }
-  const calls = new Map<string, Array<StubCall>>();
-  const keys = [...files.keys()].sort((left, right) =>
-    left.localeCompare(right, 'en', { numeric: true }),
-  );
-  for (const key of keys) {
-    const callFiles = files.get(key) ?? {};
-    const { args = '', stdin = '' } = callFiles;
-    const tool = key.slice(0, key.indexOf('.'));
-    calls.set(tool, [
-      ...(calls.get(tool) ?? []),
-      { args: args.split('\0').slice(0, -1), stdin, files: callFiles },
-    ]);
-  }
-  return calls;
-};
-
-export const resultLine = (result: Record<string, unknown>): string =>
-  `APP_RELEASE_RESULT ${JSON.stringify(result)}\n`;
-
 export const liveApp = (
   digest: string,
   previousDigest: string | null,
@@ -243,6 +134,24 @@ type Fixture = {
   readonly summaryPath: string;
   readonly workDir: string;
   readonly workspace: string;
+};
+
+// A release starts with a status call; each call reads its output and exit
+// status from fake-data/ssh-{output,status}.<call number>.
+const writeHostCalls = (root: string, options: AppReleaseOptions) => {
+  const command = options.inputs?.command ?? DEFAULT_INPUTS.command;
+  const hostCalls = [
+    ...(command === 'release'
+      ? [options.statusCall ?? { output: statusOutput() }]
+      : []),
+    ...(options.hostCalls ?? [
+      { output: options.sshOutput ?? '', status: options.sshStatus ?? 0 },
+    ]),
+  ];
+  for (const [index, call] of hostCalls.entries()) {
+    write(root, `fake-data/ssh-output.${index}`, call.output);
+    write(root, `fake-data/ssh-status.${index}`, `${call.status ?? 0}\n`);
+  }
 };
 
 // Fake host, OIDC, and SOPS responses live in files rather than variables, so
@@ -266,10 +175,7 @@ const createFixture = (options: AppReleaseOptions): Fixture => {
   ]) {
     mkdirSync(directory, { recursive: true });
   }
-  for (const [name, body] of Object.entries(STUBS)) {
-    shim(`bin/${name}`, body, root);
-  }
-  shim('fake-sops/sops', FAKE_SOPS, root);
+  installStubs(root);
   if (options.createSecretFile ?? true) {
     write(fixture.workspace, 'secrets/ci.yaml', 'encrypted\n');
   }
@@ -279,7 +185,11 @@ const createFixture = (options: AppReleaseOptions): Fixture => {
     options.oidcResponse ?? JSON.stringify({ count: 1, value: OIDC_TOKEN }),
   );
   write(root, 'fake-data/sops-output', options.sopsOutput ?? SSH_PRIVATE_KEY);
-  write(root, 'fake-data/ssh-output', options.sshOutput ?? '');
+  writeHostCalls(root, options);
+  writeRegistry(root, options.registry ?? {});
+  if (options.registryRealm !== undefined) {
+    write(root, 'fake-data/registry-realm', options.registryRealm);
+  }
   return fixture;
 };
 
@@ -300,7 +210,7 @@ const childEnvironment = (
     FAKE_SOPS: join(fixture.root, 'fake-sops/sops'),
     FAKE_SOPS_STATUS: String(options.sopsStatus ?? 0),
     FAKE_OIDC_STATUS: String(options.oidcStatus ?? 0),
-    FAKE_SSH_STATUS: String(options.sshStatus ?? 0),
+    FAKE_REGISTRY_BEARER: REGISTRY_BEARER,
     FAKE_DOCKER_FAIL_ON: options.dockerFailOn ?? '',
     ACTIONS_ID_TOKEN_REQUEST_URL:
       'https://oidc.example.test/token?api-version=2.0',
