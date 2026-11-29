@@ -95,6 +95,60 @@ describe('a delivered release', () => {
   });
 });
 
+describe('a host that names another token endpoint', () => {
+  // The stdin of every token request of a delivered release from repository.
+  const tokenRequestInputs = (options: {
+    readonly repository: string;
+    readonly registryRealm?: string;
+  }) => {
+    const run = runAction({
+      inputs: { images: `web@${next.digest}\n` },
+      statusCall: {
+        output: statusOutput({
+          imageDelivery: 'ssh',
+          repositories: { web: options.repository },
+          apps: {
+            web: liveApp(live.digest, null, 'green', options.repository),
+          },
+        }),
+      },
+      registry,
+      ...(options.registryRealm === undefined
+        ? {}
+        : { registryRealm: options.registryRealm }),
+      sshOutput: releasedResult,
+    });
+    return {
+      status: run.result.status,
+      inputs: run
+        .calls('curl')
+        .filter((call) => call.args.at(-1)?.endsWith('/token'))
+        .map((call) => call.stdin),
+    };
+  };
+
+  it('gets no registry token for another registry', () => {
+    const { status, inputs } = tokenRequestInputs({
+      repository: 'registry.example.com/example/web',
+    });
+
+    expect(status).toBe(0);
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(inputs.filter((input) => input !== '')).toEqual([]);
+  });
+
+  it('gets no registry token for another realm of ghcr.io', () => {
+    const { status, inputs } = tokenRequestInputs({
+      repository: 'ghcr.io/example/web',
+      registryRealm: 'https://token.example.com/token',
+    });
+
+    expect(status).toBe(0);
+    expect(inputs.length).toBeGreaterThan(0);
+    expect(inputs.filter((input) => input !== '')).toEqual([]);
+  });
+});
+
 describe('an incomplete delivery', () => {
   it('releases once more with every layer', () => {
     const run = runAction({

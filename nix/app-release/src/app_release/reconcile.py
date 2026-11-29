@@ -574,6 +574,27 @@ def check(ctx: Context) -> None:
         raise FailedError(message)
 
 
+def _container_app(ctx: Context, app_name: str, slot: Slot | None) -> AppConfig:
+    app = ctx.unit.apps.get(app_name)
+    if app is None or app.blue_green != (slot is not None):
+        message = f"unit {ctx.unit.name} has no container for app {app_name!r} in slot {slot}"
+        raise RejectedError(message)
+    return app
+
+
+def waits_for_first_release(ctx: Context, app_name: str, slot: Slot | None) -> bool:
+    """Whether a delivered app's container has no image because the app was never released.
+
+    The first release tags the image before it starts the container, so this turns false
+    then.
+    """
+    app = _container_app(ctx, app_name, slot)
+    if not ctx.unit.delivered or ctx.images.exists(app.active_tag(slot)):
+        return False
+    stored = ctx.store.load()
+    return stored is None or app_name not in stored.apps
+
+
 def prepare(ctx: Context, app_name: str, slot: Slot | None) -> None:
     """Tag the image a container unit starts from when that tag is missing.
 
@@ -584,10 +605,7 @@ def prepare(ctx: Context, app_name: str, slot: Slot | None) -> None:
     image the state records, or with `:production` before the first reconcile. An app whose
     releases deliver its image has none to start from before its first release.
     """
-    app = ctx.unit.apps.get(app_name)
-    if app is None or app.blue_green != (slot is not None):
-        message = f"unit {ctx.unit.name} has no container for app {app_name!r} in slot {slot}"
-        raise RejectedError(message)
+    app = _container_app(ctx, app_name, slot)
     tag = app.active_tag(slot)
     if ctx.images.exists(tag):
         return

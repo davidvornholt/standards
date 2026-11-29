@@ -186,7 +186,12 @@ with subtest("a unit that gets its images by delivery waits for its first releas
         "journalctl -u app-release-depot.service | grep -F 'api: waits for its first release'"
     )
     machine.fail(f"test -e {DEPOT_STATE}")
+    # api-early-client requires the container at boot; its condition skips it without failing.
+    machine.wait_for_unit("api-early-client.service")
     assert active_state("podman-api-blue.service") == "inactive"
+    machine.succeed(
+        "journalctl -u podman-api-blue.service | grep -F 'api waits for its first release'"
+    )
     machine.fail(f"podman image exists {API}@{API_DIGESTS['v1']}")
     output = machine.succeed("app-release check depot 2>&1")
     assert "api: waits for its first release" in output, output

@@ -634,31 +634,39 @@ let
   containerServices = lib.concatMap (
     {
       unitName,
+      unit,
       appName,
       app,
       ...
     }:
-    lib.mapAttrsToList (slot: containerName: {
-      name = "podman-${containerName}";
-      value = lib.mkMerge [
-        {
-          restartIfChanged = false;
-          serviceConfig = {
-            # A unit that starts the container before the reconcile does, for example on
-            # the host's first activation, would otherwise find no image tag and fail.
-            ExecStartPre = [
-              "${package}/bin/app-release prepare ${unitName} ${appName}${
-                lib.optionalString (isBlueGreen app) " ${slot}"
-              }"
-            ];
-            # Stopping a container sends SIGTERM, after which runtimes such as Bun exit
-            # with 143. Every retired slot would otherwise stay failed.
-            SuccessExitStatus = [ "143" ];
-          };
-        }
-        app.serviceConfig
-      ];
-    }) (appContainers appName app)
+    lib.mapAttrsToList (
+      slot: containerName:
+      let
+        container = "${unitName} ${appName}${lib.optionalString (isBlueGreen app) " ${slot}"}";
+      in
+      {
+        name = "podman-${containerName}";
+        value = lib.mkMerge [
+          {
+            restartIfChanged = false;
+            serviceConfig = {
+              # Before its first release a delivered app has no image, so a unit that wants
+              # the container leaves it inactive instead of failing the host switch.
+              ExecCondition = lib.optional (
+                unit.imageDelivery == "ssh"
+              ) "${package}/bin/app-release ready ${container}";
+              # A unit that starts the container before the reconcile does, for example on
+              # the host's first activation, would otherwise find no image tag and fail.
+              ExecStartPre = [ "${package}/bin/app-release prepare ${container}" ];
+              # Stopping a container sends SIGTERM, after which runtimes such as Bun exit
+              # with 143. Every retired slot would otherwise stay failed.
+              SuccessExitStatus = [ "143" ];
+            };
+          }
+          app.serviceConfig
+        ];
+      }
+    ) (appContainers appName app)
   ) allApps;
 
   # Releases run the migration service, so a host switch never should. Starting it during

@@ -20,6 +20,7 @@ from app_release.steps import (
     retire,
     start_dependencies,
 )
+from app_release.systemd import STOPPED_STATES
 
 
 @dataclass(frozen=True)
@@ -93,14 +94,18 @@ def _target(
     definition_changed = app.definition_hash != app_state.definition_hash
     running = None if app.blue_green else _running_image(ctx, app, app_state)
     if image.digest == app_state.current.digest:
+        down = ctx.services.active_state(app.unit(app_state.slot)) in STOPPED_STATES
         if definition_changed:
             ctx.out.line(f"{app.name}: same image, changed host definition; restarting it")
+        elif down:
+            # For example after its image was gone and the release brought it again.
+            ctx.out.line(f"{app.name}: same image, but it is not running; starting it")
         return Target(
             app=app,
             image=image,
             current=current,
             previous=app_state.previous,
-            restart=definition_changed,
+            restart=definition_changed or down,
             old_image_id=running.id if running is not None else None,
         )
     if running is None and app.blue_green:
@@ -245,8 +250,13 @@ def _apply(  # noqa: PLR0913 - the operation's inputs, passed by keyword
     result: str,
     highest_run_id: int,
     migrate: bool,
+    stored: State | None = None,
 ) -> State:
-    """DESIGN release steps 5 to 10 for the classified targets."""
+    """DESIGN release steps 5 to 10 for the classified targets.
+
+    `stored` is the state to restore on failure when it differs from `state`, which a first
+    release extends with the apps it starts.
+    """
     _check_draining(ctx, state, targets)
     targets = _ensure_old_images(ctx, state, targets)
     restarting = [target for target in targets if target.restart]
@@ -270,7 +280,7 @@ def _apply(  # noqa: PLR0913 - the operation's inputs, passed by keyword
             transaction.restart_recreate(target.app, target.image, target.old_image_id)
         transaction.switch([(app, slot) for app, slot, _ in blue_green])
         new_state = _next_state(state, targets, highest_run_id=highest_run_id, entry=entry)
-        transaction.commit(new_state, state)
+        transaction.commit(new_state, stored or state)
     except StepError as error:
         raise transaction.fail(error.message) from None
     except AppReleaseError as error:
@@ -333,6 +343,7 @@ def release(
         )
         ctx.out.line(message)
         return Outcome("superseded", message, state)
+    stored = state
     start_dependencies(ctx)
     if ctx.unit.delivered:
         delivery.load(ctx, delivered, digests)
@@ -376,6 +387,7 @@ def release(
         result="released",
         highest_run_id=highest,
         migrate=True,
+        stored=stored,
     )
     return Outcome("released", f"released {_summary(targets)}", new_state)
 
@@ -387,7 +399,8 @@ def _rollback_image(ctx: Context, app: AppConfig, digest: str) -> Image:
     if image is None:
         message = (
             f"{app.name}: the previous image {digest} is no longer on the host, so unit "
-            f"{ctx.unit.name} cannot roll back; release that version again instead"
+            f"{ctx.unit.name} cannot roll back; revert the change on the default branch and "
+            "release the new commit instead"
         )
         raise FailedError(message)
     return image

@@ -35,7 +35,7 @@ The only mutation channel is a key in root's `authorized_keys`:
 command="/run/current-system/sw/bin/<repo>-pr-preview-deploy",restrict ssh-ed25519 ...
 ```
 
-- `SSH_ORIGINAL_COMMAND` is exactly `deploy <pr-number> <app-image> <migration-image> <head-sha>` or `destroy <pr-number>`, with PR numbers in `1..999999`, 40-hex SHAs, and images of the form `<allowed-name>@sha256:<64-hex>`, where the digest is the image ID that the archive on stdin must load. Reject anything else, and remove a loaded image whose ID differs.
+- `SSH_ORIGINAL_COMMAND` is exactly `deploy <pr-number> <app-image> <migration-image> <head-sha>` or `destroy <pr-number>`, with PR numbers in `1..999999`, 40-hex SHAs, and images given as the `sha256:<64-hex>` IDs of the images in the archive on stdin. Reject anything else. The command loads the archive, removes a loaded image whose ID differs, and runs each image under a local name built from its ID.
 - Package it with `pkgs.writeShellApplication` in a module that asserts previews are enabled and at least one key is authorized.
 - The rebuild evaluates the flake from the deployed system, so every store path the command reads later, such as the flake source, image manifest, and validator, must be in the command's own closure. Embed paths with their string context through `pkgs.replaceVars`, `pkgs.writeText`, or the package's `text`. Never `toString` a path first, or `nix gc` can delete it. `system.extraDependencies` is no substitute, because it can keep a different realization than the one the command names.
 - Add a flake check that every store path the command names, including sourced helper packages, is in its closure.

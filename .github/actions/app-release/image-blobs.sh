@@ -16,6 +16,8 @@
 # trades it for each repository's pull token through the registry's bearer
 # challenge, as the password of GITHUB_ACTOR like docker login, and passes
 # every credential to curl on stdin or in a private header file, never in argv.
+# The repositories come from the host's status, so the token goes only to
+# GHCR's own token endpoint; other registries get anonymous requests.
 # localhost registries are reached over plain HTTP.
 set -euo pipefail
 set +x
@@ -47,7 +49,7 @@ resolve() {
     localhost | localhost:* | 127.0.0.1 | 127.0.0.1:*) base="http://$registry" ;;
     *) base="https://$registry" ;;
   esac
-  auth="$private/${registry//[^a-z0-9]/_}_${repository//[^a-z0-9]/_}"
+  auth="$private/$(printf '%s/%s' "$registry" "$repository" | sha256sum | cut -c1-64)"
   if [ ! -e "$auth" ]; then
     login "$base/v2/$repository/manifests/sha256:$hex"
   fi
@@ -73,7 +75,7 @@ login() {
   fi
   local query=(--data-urlencode "service=$service" --data-urlencode "scope=${scope:-repository:$repository:pull}")
   local response
-  if [ -n "$registry_token" ]; then
+  if [ -n "$registry_token" ] && [ "$registry" = ghcr.io ] && [ "$realm" = https://ghcr.io/token ]; then
     response=$(printf 'Authorization: Basic %s\n' "$(printf '%s:%s' "${GITHUB_ACTOR:-app-release}" "$registry_token" | base64 -w0)" |
       curl -fsS --retry 3 -G -H @- "${query[@]}" "$realm") || die "$registry refused a pull token for $repository"
   else

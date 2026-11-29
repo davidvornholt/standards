@@ -7,14 +7,14 @@ from collections.abc import Callable
 from contextlib import ExitStack
 
 from app_release import executor, ssh
-from app_release.config import NAME_PATTERN, SLOTS, UnitConfig, configured_units
+from app_release.config import NAME_PATTERN, SLOTS, Slot, UnitConfig, configured_units
 from app_release.context import Context
 from app_release.environment import LOCK_TIMEOUT_SECONDS, Environment, current_environment
 from app_release.errors import AppReleaseError, ExitCode, RejectedError
 from app_release.fsutil import exclusive_lock
 from app_release.output import Output
 from app_release.prune import prune
-from app_release.reconcile import check, gc, prepare, reconcile, refresh
+from app_release.reconcile import check, gc, prepare, reconcile, refresh, waits_for_first_release
 from app_release.report import safe_payload, status
 
 USAGE = """usage: app-release <command> [<unit>]
@@ -32,6 +32,10 @@ commands:
   prepare <unit> <app> [<slot>]
                      tag the image a container starts from when the tag is missing; the
                      generated container units run it before they start
+  ready <unit> <app> [<slot>]
+                     exit 1 when the container of an app whose releases deliver its image
+                     has none because the app was never released, else 0; the container
+                     units of such apps run it as ExecCondition, so they stay inactive
   prune              remove images built over a week ago that no container uses, except
                      the images app-release owns; replaces podman image prune --all on
                      hosts whose releases deliver their images
@@ -91,15 +95,29 @@ def _local(environment: Environment, operation: str, unit_name: str, out: Output
             return ExitCode.OK
 
 
-def _prepare(environment: Environment, arguments: list[str], out: Output) -> int:
+def _container(
+    environment: Environment, arguments: list[str], out: Output
+) -> tuple[Context, str, Slot | None]:
     unit_name, app_name, *rest = arguments
     slot = rest[0] if rest else None
     if slot is not None and slot not in SLOTS:
         message = f"unknown slot {slot!r}; expected one of {', '.join(SLOTS)}"
         raise RejectedError(message)
     unit = environment.load_unit(unit_name)
+    return environment.context(unit, out), app_name, slot
+
+
+def _prepare(environment: Environment, arguments: list[str], out: Output) -> int:
     # No lock: releases and the reconcile hold it while they start these units.
-    prepare(environment.context(unit, out), app_name, slot)
+    prepare(*_container(environment, arguments, out))
+    return ExitCode.OK
+
+
+def _ready(environment: Environment, arguments: list[str], out: Output) -> int:
+    ctx, app_name, slot = _container(environment, arguments, out)
+    if waits_for_first_release(ctx, app_name, slot):
+        out.line(f"{app_name} waits for its first release, which brings its image")
+        return ExitCode.FAILED
     return ExitCode.OK
 
 
@@ -109,6 +127,8 @@ def _direct(environment: Environment, command: str, rest: list[str], out: Output
         return executor.main(environment, rest[0])
     if command == "prepare" and len(rest) in (2, 3):
         return _prepare(environment, rest, out)
+    if command == "ready" and len(rest) in (2, 3):
+        return _ready(environment, rest, out)
     if command == "prune" and not rest:
         prune(environment, out, time.time())
         return ExitCode.OK

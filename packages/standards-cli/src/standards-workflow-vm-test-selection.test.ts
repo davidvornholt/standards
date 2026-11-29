@@ -100,6 +100,16 @@ describe('Nix job app-release VM test selection', () => {
     ['an identical tree', 'false', () => undefined],
     ['the VM test source', 'true', edit('nix/app-release/vm-test.py')],
     ['a new app-release file', 'true', edit('nix/app-release/src/new.py')],
+    [
+      'the registry reader the VM test runs',
+      'true',
+      edit('.github/actions/app-release/image-blobs.sh'),
+    ],
+    [
+      'another app-release action file',
+      'false',
+      edit('.github/actions/app-release/release.sh'),
+    ],
     ['the flake', 'true', edit('flake.nix')],
     ['the nixpkgs pin', 'true', edit('flake.lock')],
     ['this workflow', 'true', edit('.github/workflows/standards.yml')],

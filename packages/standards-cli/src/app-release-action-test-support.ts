@@ -78,11 +78,13 @@ export type AppReleaseOptions = {
   // The host calls after the status call of a release, in order; by default
   // one call answered by sshOutput and sshStatus.
   readonly hostCalls?: ReadonlyArray<HostCall>;
-  // Blobs of the fake ghcr.io registry, by repository path such as
-  // example/web, each a manifest or blob keyed by its digest.
+  // Blobs of the fake registries, by repository path such as example/web,
+  // each a manifest or blob keyed by its digest.
   readonly registry?: Readonly<
     Record<string, Readonly<Record<string, string>>>
   >;
+  // The token realm every fake registry's challenge names instead of its own.
+  readonly registryRealm?: string;
   readonly withoutOidc?: boolean;
   readonly createSecretFile?: boolean;
   readonly oidcResponse?: string;
@@ -185,6 +187,9 @@ const createFixture = (options: AppReleaseOptions): Fixture => {
   write(root, 'fake-data/sops-output', options.sopsOutput ?? SSH_PRIVATE_KEY);
   writeHostCalls(root, options);
   writeRegistry(root, options.registry ?? {});
+  if (options.registryRealm !== undefined) {
+    write(root, 'fake-data/registry-realm', options.registryRealm);
+  }
   return fixture;
 };
 

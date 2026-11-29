@@ -56,6 +56,12 @@ class ReadTokenTest(unittest.TestCase):
         with self.assertRaises(RejectedError):
             read_token(fd)
 
+    def test_a_token_of_the_largest_size_keeps_the_stream_after_it(self) -> None:
+        token = "a" * (16 * 1024 - 4) + ".b.c"
+        fd = pipe_with(token.encode() + b"\n" + b"x" * 4096)
+        self.addCleanup(os.close, fd)
+        self.assertEqual(read_token(fd), (token, b"x" * 4095))
+
     def test_times_out_without_input(self) -> None:
         read_end, write_end = os.pipe()
         self.addCleanup(os.close, read_end)

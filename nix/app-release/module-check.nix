@@ -194,9 +194,11 @@ let
         "podman-jobs"
       ]
       && !services.shop-migrate.restartIfChanged
+      && services.podman-web-blue.serviceConfig.ExecCondition == [ ]
     ) "app-release module: generated container or migration units are missing their activation settings";
   # A delivered unit keeps its previous release for rollbacks, which podman image prune
-  # --all would remove, so the module brings its own prune and refuses the usual one.
+  # --all would remove, so the module brings its own prune and refuses the usual one. Its
+  # containers skip starting before the first release brings their image.
   delivered = {
     shop = unit { web = worker; } // {
       imageDelivery = "ssh";
@@ -219,6 +221,10 @@ let
       && evaluated.config.systemd.timers.app-release-image-prune.timerConfig.OnCalendar == "daily"
       && !((evaluate migratingUnits { }).config.systemd.services ? app-release-image-prune)
       && errors == expected
-    ) "app-release module: delivered units must bring app-release-image-prune and refuse podman-image-prune, got ${builtins.toJSON errors}";
+      && builtins.all (lib.hasSuffix "/bin/app-release ready shop web blue") (
+        lib.toList services.podman-web-blue.serviceConfig.ExecCondition
+      )
+      && services.podman-web-blue.serviceConfig.ExecCondition != [ ]
+    ) "app-release module: delivered units must bring app-release-image-prune, refuse podman-image-prune, and condition their containers, got ${builtins.toJSON errors}";
 in
 builtins.all check cases && undefinedMigration && workerNotify && generated && prunes

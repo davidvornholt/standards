@@ -6,6 +6,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest import mock
 
 from app_release.delivery import INCOMPLETE_DELIVERY, blobs_dir, delivered_name, receive
@@ -14,14 +15,18 @@ from app_release.errors import ExitCode, FailedError, RejectedError
 from app_release.output import Output
 from app_release.podman import Image
 from app_release.prune import PRUNE_AGE_SECONDS, prune
-from app_release.reconcile import check, prepare, reconcile
+from app_release.reconcile import check, prepare, reconcile, waits_for_first_release
 from app_release.release import release, rollback
 from app_release.runner import Completed
 from app_release.ssh import ssh_main
+from app_release.state import State
 from tests.base import MIGRATION, HostTestCase
-from tests.fakes import PRE_STOP, SHA_B, app_json, claims, make_image, unit_json
+from tests.fakes import PRE_STOP, SHA_A, SHA_B, app_json, claims, make_image, unit_json
 from tests.test_ssh import SshTestCase, pipe_with
 from tests.test_tools import Recorder
+
+if TYPE_CHECKING:
+    from app_release.config import Slot
 
 OCI_MANIFEST = "application/vnd.oci.image.manifest.v1+json"
 
@@ -47,13 +52,12 @@ class ReceiveTest(unittest.TestCase):
         self.root = Path(directory.name)
         self.delivery = self.root / "delivery"
 
-    def receive(self, data: bytes, prefix_bytes: int = 0, **options: float) -> int:
+    def receive(self, data: bytes, prefix_bytes: int = 0, limit: int = 1024**3) -> int:
         """Receive `data` into a new delivery directory, `self.delivery`."""
         self.delivery = Path(tempfile.mkdtemp(dir=self.root))
         fd = pipe_with(data[prefix_bytes:])
         self.addCleanup(os.close, fd)
-        limit = int(options.pop("limit", 1024**3))
-        return receive(fd, data[:prefix_bytes], self.delivery, limit=limit, **options)
+        return receive(fd, data[:prefix_bytes], self.delivery, limit=limit)
 
     def test_stores_blobs_that_match_their_digest(self) -> None:
         blobs = named(b"manifest", b"config")
@@ -102,6 +106,24 @@ class ReceiveTest(unittest.TestCase):
             self.receive(blob_tar(named(b"x" * 2048)), limit=1024)
         with self.assertRaisesRegex(RejectedError, "not a valid tar archive"):
             self.receive(b"not a tar archive" * 100)
+
+    def test_the_limits_count_tar_headers_and_blobs(self) -> None:
+        name, content = next(iter(named(b"layer").items()))
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as archive:
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.pax_headers = {"comment": "x" * 4096}
+            archive.addfile(info, io.BytesIO(content))
+        with self.assertRaisesRegex(RejectedError, "larger than its limit"):
+            self.receive(buffer.getvalue(), limit=3072)
+        fd = pipe_with(blob_tar(named(b"one", b"two", b"three")))
+        self.addCleanup(os.close, fd)
+        self.delivery = self.root / "counted"
+        self.delivery.mkdir()
+        with self.assertRaisesRegex(RejectedError, "more than 2 blobs"):
+            receive(fd, b"", self.delivery, blob_limit=2)
+        self.assertEqual(len(list(blobs_dir(self.delivery).iterdir())), 2)
 
     def test_a_stalled_stream_is_rejected(self) -> None:
         data = blob_tar(named(b"layer"))
@@ -263,6 +285,55 @@ class DeliveredReleaseTest(DeliveredTestCase):
         self.assertNotIn("podman-jobs.service", self.world.running)
         self.assertNotIn("podman-web-green.service", self.world.running)
 
+    def test_a_first_release_whose_commit_fails_leaves_no_app_live(self) -> None:
+        self.start_without_state()
+        v2 = self.publish(2, SHA_B)
+        real_save = self.world.store.save
+        failed = False
+
+        def save_then_fail(state: State) -> None:
+            nonlocal failed
+            real_save(state)
+            if not failed:
+                failed = True
+                message = "simulated failure after the rename"
+                raise OSError(message)
+
+        with (
+            mock.patch.object(self.world.store, "save", side_effect=save_then_fail),
+            self.assertRaises(FailedError),
+        ):
+            self.release_delivered(v2)
+        self.assertEqual(self.state().apps, {})
+        self.assertNotIn("podman-jobs.service", self.world.running)
+        self.assertNotIn("podman-web-green.service", self.world.running)
+
+    def test_a_release_of_the_current_digests_starts_apps_that_are_down(self) -> None:
+        for unit in ("podman-web-blue.service", "podman-jobs.service"):
+            self.world.states[unit] = "failed"
+            self.world.running.pop(unit)
+        self.outcome = release(
+            self.world.context(),
+            claims(100, sha=SHA_A),
+            {name: image.digest for name, image in self.v1.items()},
+            self.deliver(self.v1),
+        )
+        self.assertEqual(self.outcome.result, "released")
+        self.assertIn("web: same image, but it is not running", self.world.output())
+        self.assertEqual(self.world.running["podman-jobs.service"], self.v1["jobs"].id)
+        self.assertEqual(self.world.running["podman-web-green.service"], self.v1["web"].id)
+        self.assertNotIn("worker: same image", self.world.output())
+
+    def test_a_manifest_larger_than_its_limit_is_rejected(self) -> None:
+        v2 = self.publish(2, SHA_B)
+        delivery = self.deliver(v2)
+        manifest = blobs_dir(delivery) / v2["web"].digest.removeprefix("sha256:")
+        manifest.write_bytes(b" " * (4 * 1024**2 + 1))
+        with self.assertRaisesRegex(RejectedError, "larger than 4 MiB"):
+            release(
+                self.world.context(), claims(100), {n: i.digest for n, i in v2.items()}, delivery
+            )
+
     def test_a_restart_whose_old_image_is_gone_has_nothing_to_restore(self) -> None:
         self.world.names = {
             name: image_id
@@ -320,6 +391,21 @@ class DeliveredReconcileTest(DeliveredTestCase):
         self.assertIn("jobs: its current image", self.world.output())
         self.assertEqual(self.state().apps["jobs"], before.apps["jobs"])
         self.assertEqual(self.pulls(), [])
+
+    def test_containers_wait_for_the_first_release_and_then_start(self) -> None:
+        self.assertFalse(waits_for_first_release(self.world.context(), "web", "blue"))
+        self.start_without_state()
+        self.assertTrue(waits_for_first_release(self.world.context(), "web", "blue"))
+        self.assertTrue(waits_for_first_release(self.world.context(), "jobs", None))
+        v2 = self.publish(2, SHA_B)
+        self.release_delivered(v2)
+        containers: tuple[tuple[str, Slot | None], ...] = (
+            ("web", "blue"),
+            ("web", "green"),
+            ("jobs", None),
+        )
+        for app, slot in containers:
+            self.assertFalse(waits_for_first_release(self.world.context(), app, slot))
 
     def test_prepare_and_check_before_the_first_release(self) -> None:
         self.start_without_state()

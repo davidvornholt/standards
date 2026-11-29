@@ -1,7 +1,7 @@
 // The PATH stubs of the app-release action harness for uname, curl, sha256sum,
 // the downloaded sops binary, ssh, and docker, and the reader of the calls they
-// record. The curl stub also serves a fake ghcr.io registry for image-blobs.sh
-// from $FAKE_DATA/registry/<repository>/<digest>.
+// record. The curl stub also serves fake registries for image-blobs.sh from
+// $FAKE_DATA/registry/<repository>/<digest>.
 
 import { chmodSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -35,8 +35,10 @@ const PRINT_FILE =
 
 const STUBS: Readonly<Record<string, ReadonlyArray<string>>> = {
   uname: ['printf "%s\\n" x86_64'],
-  // Serves the sops download, OIDC, and a fake ghcr.io registry whose
+  // Serves the sops download, OIDC, and fake registries on any host whose
   // manifests and blobs are files in $FAKE_DATA/registry/<repository>/<digest>.
+  // Their challenge names https://<host>/token unless $FAKE_DATA/registry-realm
+  // names another realm.
   curl: [
     ...recordCall('curl'),
     PRINT_FILE,
@@ -53,14 +55,17 @@ const STUBS: Readonly<Record<string, ReadonlyArray<string>>> = {
     ...RECORD_STDIN.map((line) => `    ${line}`),
     '    print_file "$FAKE_DATA/oidc-response"',
     '    exit "$FAKE_OIDC_STATUS" ;;',
-    '  https://ghcr.io/token)',
+    '  https://*/token)',
     ...RECORD_STDIN.map((line) => `    ${line}`),
     '    printf "%s" "{\\"token\\":\\"$FAKE_REGISTRY_BEARER\\"}" ;;',
-    '  https://ghcr.io/v2/*)',
-    "    repository=$(printf '%s' \"$url\" | sed -E 's#^https://ghcr.io/v2/(.*)/(manifests|blobs)/[^/]*$#\\1#')",
+    '  https://*/v2/*)',
+    "    host=$(printf '%s' \"$url\" | sed -E 's#^https://([^/]+)/.*$#\\1#')",
+    "    repository=$(printf '%s' \"$url\" | sed -E 's#^https://[^/]+/v2/(.*)/(manifests|blobs)/[^/]*$#\\1#')",
+    '    realm="https://$host/token"',
+    '    if [ -f "$FAKE_DATA/registry-realm" ]; then realm=$(print_file "$FAKE_DATA/registry-realm"); fi',
     '    digest=$(basename "$url")',
     '    if [ "$head" = true ]; then',
-    '      printf "%s\\r\\n" "HTTP/2 401" "www-authenticate: Bearer realm=\\"https://ghcr.io/token\\",service=\\"ghcr.io\\",scope=\\"repository:$repository:pull\\"" >"$headers"',
+    '      printf "%s\\r\\n" "HTTP/2 401" "www-authenticate: Bearer realm=\\"$realm\\",service=\\"$host\\",scope=\\"repository:$repository:pull\\"" >"$headers"',
     '      printf "%s" 401',
     '      exit 0',
     '    fi',

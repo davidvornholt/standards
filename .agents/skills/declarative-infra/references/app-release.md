@@ -43,13 +43,13 @@ The app repo calls the synced [action](https://github.com/davidvornholt/standard
 A unit with `imageDelivery = "ssh"` never pulls. Each release brings its images over the SSH connection, so the host holds no registry credential.
 
 - Before a release, the action asks the host for the unit's status. For such a unit, it reads the requested images from the registry with `registry-token`, which needs `packages: read`, and leaves out the layers of the images the host holds: each app's current and previous image.
-- It streams the manifests, configs, and remaining layers after the token. The forced command checks every blob against its digest while it stores it. The release then loads each missing image under `<imageRepository>:sha256-<hex>` and refuses one whose digest or ID differs from the request.
+- The host loads each missing image under `<imageRepository>:sha256-<hex>` and refuses anything that differs from the requested digests.
 - If the host lacks a layer the action left out, the release fails with a message starting `incomplete delivery` before anything changes, and the action sends every layer once more.
 - Each release's garbage collection keeps the current and previous images. The module replaces the baseline `podman-image-prune` with `app-release-image-prune`, which spares every image app-release owns, and asserts that no `podman image prune --all` runs, because it would delete the image a rollback needs and the host cannot pull it again.
 
 ## Rollback
 
-- A `Roll back` workflow runs on `workflow_dispatch` from main, in the same concurrency group, with `command: rollback`. It switches every app of the unit to its previous digest without migrations or revision checks, pulling the previous image again if it is gone. A unit with delivered images fails instead, and releasing that version again is the way back. Running a rollback again returns to the newer version.
+- A `Roll back` workflow runs on `workflow_dispatch` from main, in the same concurrency group, with `command: rollback`. It switches every app of the unit to its previous digest without migrations or revision checks, pulling the previous image again if it is gone. A unit with delivered images fails instead, and the way back is to revert the change on main and release that commit. Running a rollback again returns to the newer version.
 - The database stays migrated, so the previous version must still work with the current schema. Otherwise fix forward.
 - If a rollback succeeds but moving `:production` fails, do not re-run it, because that switches back. Point each tag at its `live-images` entry instead.
 

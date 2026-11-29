@@ -50,7 +50,9 @@ def read_token(fd: int, *, timeout: float = TOKEN_TIMEOUT_SECONDS) -> tuple[str,
         if not chunk:
             break
         data += chunk
-        if len(data) > TOKEN_LIMIT_BYTES + 2:
+        # The image stream of a delivered release may follow the newline in the same read.
+        newline = data.find(b"\n")
+        if (newline if newline >= 0 else len(data)) > TOKEN_LIMIT_BYTES + 1:
             message = "the token on stdin is larger than 16 KiB"
             raise RejectedError(message)
     line, _, rest = bytes(data).partition(b"\n")
@@ -241,7 +243,6 @@ def ssh_main(
             request, verified = authorize(environment, unit, command, token, time.time())
             del token
             name = _request_name(unit, verified.claims)
-            # Only an authorized release may write to the disk.
             if request.operation == "release" and unit.delivered:
                 delivered = _receive(environment, name, stdin_fd, rest, out)
         except RejectedError as error:

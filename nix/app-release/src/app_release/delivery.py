@@ -31,6 +31,9 @@ from app_release.podman import PodmanError
 BLOB_NAME = re.compile(r"[0-9a-f]{64}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 DELIVERY_LIMIT_BYTES = 16 * 1024**3
+"""Counts every byte of the stream, tar headers included."""
+BLOB_LIMIT = 4096
+MANIFEST_LIMIT_BYTES = 4 * 1024**2
 IDLE_TIMEOUT_SECONDS = 120
 CHUNK_BYTES = 1024 * 1024
 SCHEMA_VERSION = 2
@@ -56,11 +59,12 @@ def blobs_dir(delivery: Path) -> Path:
 class _Input(io.RawIOBase):
     """Stdin after the token line: the bytes read with the token, then the descriptor."""
 
-    def __init__(self, fd: int, prefix: bytes, idle_timeout: float) -> None:
+    def __init__(self, fd: int, prefix: bytes, idle_timeout: float, limit: int) -> None:
         super().__init__()
         self.fd = fd
         self.prefix = prefix
         self.idle_timeout = idle_timeout
+        self.remaining = limit
 
     def readable(self) -> bool:
         return True
@@ -68,37 +72,41 @@ class _Input(io.RawIOBase):
     def readinto(self, buffer: Buffer, /) -> int:
         view = memoryview(buffer).cast("B")
         if self.prefix:
-            size = min(len(view), len(self.prefix))
-            view[:size] = self.prefix[:size]
-            self.prefix = self.prefix[size:]
-            return size
-        ready, _, _ = select.select([self.fd], [], [], self.idle_timeout)
-        if not ready:
-            message = f"the image stream stalled for {self.idle_timeout:.0f} s"
+            data = self.prefix[: len(view)]
+            self.prefix = self.prefix[len(data) :]
+        else:
+            ready, _, _ = select.select([self.fd], [], [], self.idle_timeout)
+            if not ready:
+                message = f"the image stream stalled for {self.idle_timeout:.0f} s"
+                raise RejectedError(message)
+            data = os.read(self.fd, len(view))
+        self.remaining -= len(data)
+        if self.remaining < 0:
+            message = "the image stream is larger than its limit"
             raise RejectedError(message)
-        data = os.read(self.fd, len(view))
         view[: len(data)] = data
         return len(data)
 
 
-def receive(
+def receive(  # noqa: PLR0913 - the stream and its limits, which tests lower
     fd: int,
     prefix: bytes,
     delivery: Path,
     *,
     limit: int = DELIVERY_LIMIT_BYTES,
+    blob_limit: int = BLOB_LIMIT,
     idle_timeout: float = IDLE_TIMEOUT_SECONDS,
 ) -> int:
     """Store the blobs of the tar stream on `fd` in `delivery`; returns how many it held.
 
-    Rejects anything but regular files named by a digest whose content matches it.
+    Rejects anything but regular files named by a digest whose content matches it, and
+    streams larger than `limit` bytes or with more than `blob_limit` blobs.
     """
-    source = io.BufferedReader(_Input(fd, prefix, idle_timeout), CHUNK_BYTES)
+    source = io.BufferedReader(_Input(fd, prefix, idle_timeout, limit), CHUNK_BYTES)
     if not source.peek(1):
         return 0
     blobs = blobs_dir(delivery)
     blobs.mkdir(mode=0o700, parents=True)
-    total = 0
     count = 0
     try:
         with tarfile.open(fileobj=source, mode="r|") as archive:
@@ -109,9 +117,8 @@ def receive(
                         "regular files named by the hex of their sha256 digest"
                     )
                     raise RejectedError(message)
-                total += member.size
-                if total > limit:
-                    message = f"the image stream is larger than {limit // 1024**3} GiB"
+                if count >= blob_limit:
+                    message = f"the image stream holds more than {blob_limit} blobs"
                     raise RejectedError(message)
                 content = archive.extractfile(member)
                 if content is None:
@@ -180,13 +187,17 @@ def _descriptor_digest(value: object, where: str) -> str:
 def _manifest(blobs: Path, app: AppConfig, digest: str) -> _Manifest:
     path = blobs / digest.removeprefix("sha256:")
     try:
-        raw = path.read_bytes()
+        with path.open("rb") as file:
+            raw = file.read(MANIFEST_LIMIT_BYTES + 1)
     except FileNotFoundError:
         message = (
             f"{app.name}: the host does not have {app.image_repository}@{digest}, and the "
             "release did not bring its manifest"
         )
         raise RejectedError(message) from None
+    if len(raw) > MANIFEST_LIMIT_BYTES:
+        message = f"{app.name}: the manifest {digest} is larger than 4 MiB"
+        raise RejectedError(message)
     try:
         parsed: object = json.loads(raw)
     except (json.JSONDecodeError, UnicodeDecodeError):

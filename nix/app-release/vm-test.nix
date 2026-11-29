@@ -228,6 +228,19 @@ in
         script = "curl -fsS -m 5 --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:9000/health";
       };
 
+      # Like jobs-early-client, but the delivered api has no image before its first release.
+      systemd.services.api-early-client = {
+        description = "Require the api container before its first release";
+        wantedBy = [ "multi-user.target" ];
+        requires = [ "podman-api-blue.service" ];
+        after = [ "podman-api-blue.service" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart = "${pkgs.coreutils}/bin/true";
+        };
+      };
+
       systemd.services.shop-migrate = {
         description = "Run the shop migrations from the candidate image";
         path = [ config.virtualisation.podman.package ];
