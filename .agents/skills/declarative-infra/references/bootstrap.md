@@ -111,7 +111,7 @@ A `recreate` app, a changed third-party container, and a Caddy restart interrupt
 
 ## Private registry access
 
-Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot: GHCR accepts only a classic personal access token outside Actions, and that token reads every private package of its owner. So a host never pulls private images and holds no registry credential. App-release units with private images use [`imageDelivery = "ssh"`](app-release.md#image-delivery), and [PR previews](pr-previews.md#workflows) stream their archives.
+Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot. Outside Actions, GHCR accepts only a classic personal access token, which can't be limited to one package and reads every private package its owner can read, including those of organizations. So a host never pulls private images and holds no registry credential. App-release units with private images use [`imageDelivery = "ssh"`](app-release.md#image-delivery), and [PR previews](pr-previews.md#workflows) stream their archives.
 
 A host pulls only public images, anonymously:
 
