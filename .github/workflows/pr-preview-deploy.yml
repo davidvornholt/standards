@@ -424,9 +424,7 @@ jobs:
 
       # The pull request can close, lose its label, or get a new head while
       # the artifact downloads and validates, so it is checked again right
-      # before the deploy. A pull request that changed deploys nothing here:
-      # its teardown run or the build run of its new head, queued behind this
-      # job, decides the preview.
+      # before the deploy. A pull request that changed deploys nothing here.
       - name: Recheck the pull request
         id: recheck
         if: steps.select.outputs.mode == 'deploy'
