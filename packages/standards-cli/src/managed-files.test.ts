@@ -20,8 +20,12 @@ const manifestPath = join(repositoryRoot, 'sync-standards.json');
 const directiveToken = ['biome', 'ignore'].join('-');
 
 const readCanonicalPaths = async (): Promise<ReadonlyArray<string>> => {
-  const { payloads } = await loadManifest(manifestPath);
-  return [...payloads.core.paths, ...payloads.bun.paths];
+  const { payloads, addons } = await loadManifest(manifestPath);
+  return [
+    ...payloads.core.paths,
+    ...payloads.bun.paths,
+    ...[...addons.values()].flatMap((addon) => addon.paths),
+  ];
 };
 
 describe('managed file contract', () => {

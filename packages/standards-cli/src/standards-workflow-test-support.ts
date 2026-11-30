@@ -30,7 +30,7 @@ const SNAKE_BOUNDARY = /[A-Z]/gu;
 const ENDPOINT_SEPARATOR = /[^A-Za-z0-9]/gu;
 
 // Fixtures are written in camelCase and served in GitHub's snake_case.
-const snakeCase = (value: Json): Json => {
+export const snakeCase = (value: Json): Json => {
   if (Array.isArray(value)) {
     return value.map(snakeCase);
   }

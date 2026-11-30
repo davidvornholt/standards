@@ -1,0 +1,273 @@
+name: PR preview build
+
+# Builds the preview images of a same-repository pull request labeled
+# pr-preview against the default branch, smoke-tests them, and uploads them as
+# an artifact that pr-preview-deploy.yml deploys. It holds no secret and can
+# write nothing, because it runs the pull request's code. It doesn't run the
+# repository's quality gate, which would delay the preview by minutes.
+#
+# The teardown job runs when a pull request stops qualifying for a preview.
+# Its only purpose is to complete a run, whose workflow_run event starts the
+# trusted teardown in pr-preview-deploy.yml. A pull_request_target trigger
+# there would need an Actions event policy in a public repository.
+#
+# Synced from davidvornholt/standards as the pr-preview add-on and configured
+# in .github/pr-preview.json; see the declarative-infra skill's pull request
+# previews reference.
+
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - labeled
+      - unlabeled
+      - converted_to_draft
+      - closed
+      - edited
+
+permissions: {}
+
+# A newer event of a pull request cancels its running build, which is then
+# out of date. Events that can't change the preview, another label or an edit
+# that keeps the base branch, get a group of their own and cancel nothing.
+concurrency:
+  group: >-
+    ${{ (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'pr-preview') ||
+    (github.event.action == 'edited' && github.event.changes.base.ref.from == '')) &&
+    format('pr-preview-build-ignored-{0}', github.run_id) ||
+    format('pr-preview-build-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.action != 'converted_to_draft' &&
+      github.event.action != 'unlabeled' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      contains(github.event.pull_request.labels.*.name, 'pr-preview') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'pr-preview') &&
+      (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-{3}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt, vars.CI_CODEBUILD_PR_PREVIEW_SIZE || 'large') || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    # packages: read lets a private repository's builds read its layer cache.
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PR_PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_PREVIEW_PULL_REQUEST: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Check out the pull request head
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Read the preview configuration
+        id: config
+        uses: ./.github/actions/pr-preview-config
+
+      # The database image pulls and starts in the background while the
+      # images build. Host networking puts it on 127.0.0.1:5432 for the
+      # containers that the smoke test starts with --network host.
+      - name: Start the scratch database
+        if: steps.config.outputs.smoke-postgres == 'true'
+        env:
+          POSTGRES_IMAGE: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'public.ecr.aws/docker/library/postgres:18-alpine' || 'postgres:18-alpine' }}
+        run: |
+          set -euo pipefail
+          nohup docker run --detach --name pr-preview-postgres --network host \
+            --env POSTGRES_USER=app --env POSTGRES_PASSWORD=app --env POSTGRES_DB=app \
+            "$POSTGRES_IMAGE" >"$RUNNER_TEMP/pr-preview-postgres.log" 2>&1 &
+
+      - name: Run the prepare hook
+        if: steps.config.outputs.prepare-script != ''
+        env:
+          PR_PREVIEW_URL: https://${{ github.event.pull_request.number }}.${{ steps.config.outputs.domain }}
+          PREPARE_SCRIPT: ${{ steps.config.outputs.prepare-script }}
+        run: bash "$PREPARE_SCRIPT"
+
+      # CodeBuild pulls BuildKit from Google's Docker Hub mirror, because
+      # Docker Hub rate-limits it and exempts GitHub-hosted runners. The build
+      # writes nothing, so it neither caches the Buildx binary nor uploads
+      # build records to the Actions cache and artifacts.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          cache-binary: false
+          driver-opts: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'image=mirror.gcr.io/moby/buildkit:buildx-stable-1' || '' }}
+
+      - name: Log in to read the layer cache
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build the app image
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
+        with:
+          context: ${{ steps.config.outputs.app-context }}
+          file: ${{ steps.config.outputs.app-dockerfile }}
+          target: ${{ steps.config.outputs.app-target }}
+          platforms: ${{ steps.config.outputs.platform }}
+          cache-from: type=registry,ref=${{ steps.config.outputs.cache }}
+          load: true
+          provenance: false
+          sbom: false
+          tags: pr-preview-app:build
+          labels: |
+            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            ${{ steps.config.outputs.label }}=true
+
+      - name: Build the migration image
+        if: steps.config.outputs.migration == 'true'
+        uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
+        with:
+          context: ${{ steps.config.outputs.migration-context }}
+          file: ${{ steps.config.outputs.migration-dockerfile }}
+          target: ${{ steps.config.outputs.migration-target }}
+          platforms: ${{ steps.config.outputs.platform }}
+          cache-from: type=registry,ref=${{ steps.config.outputs.cache }}
+          load: true
+          provenance: false
+          sbom: false
+          tags: pr-preview-migration:build
+          labels: |
+            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            ${{ steps.config.outputs.label }}=true
+
+      - name: Smoke-test the images
+        env:
+          PR_PREVIEW_APP_IMAGE: pr-preview-app:build
+          PR_PREVIEW_MIGRATION_IMAGE: ${{ steps.config.outputs.migration == 'true' && 'pr-preview-migration:build' || 'pr-preview-app:build' }}
+          PR_PREVIEW_DATABASE_URL: ${{ steps.config.outputs.smoke-postgres == 'true' && 'postgresql://app:app@127.0.0.1:5432/app' || '' }}
+          PR_PREVIEW_URL: https://${{ github.event.pull_request.number }}.${{ steps.config.outputs.domain }}
+          SMOKE_POSTGRES: ${{ steps.config.outputs.smoke-postgres }}
+          SMOKE_SCRIPT: ${{ steps.config.outputs.smoke-script }}
+        run: |
+          set -euo pipefail
+          # The hook runs the pull request's code, which needs no registry.
+          docker logout ghcr.io >/dev/null
+          if [ "$SMOKE_POSTGRES" = true ]; then
+            ready=false
+            for _ in $(seq 1 120); do
+              # Over TCP, because the image's first start runs its init
+              # scripts on a server that listens only on the socket.
+              if docker exec pr-preview-postgres pg_isready --host 127.0.0.1 --username app --dbname app >/dev/null 2>&1; then
+                ready=true
+                break
+              fi
+              sleep 0.5
+            done
+            if [ "$ready" != true ]; then
+              echo "::error::The scratch database didn't become ready within a minute"
+              cat "$RUNNER_TEMP/pr-preview-postgres.log" || true
+              docker logs pr-preview-postgres || true
+              exit 1
+            fi
+          fi
+          if [ ! -f "$SMOKE_SCRIPT" ]; then
+            echo "::error file=.github/pr-preview.json::The smoke script $SMOKE_SCRIPT does not exist"
+            exit 1
+          fi
+          bash "$SMOKE_SCRIPT"
+
+      - name: Package the preview artifact
+        id: package
+        env:
+          MIGRATION: ${{ steps.config.outputs.migration }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$PR_PREVIEW_HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_PREVIEW_PULL_REQUEST" =~ ^[1-9][0-9]{0,5}$ ]]
+          test "$(git rev-parse HEAD)" = "$PR_PREVIEW_HEAD_SHA"
+          images=(pr-preview-app:build)
+          if [ "$MIGRATION" = true ]; then
+            images+=(pr-preview-migration:build)
+          fi
+          artifact=$(mktemp -d "$RUNNER_TEMP/pr-preview-artifact.XXXXXX")
+          # Level 1 compresses several times faster than the default, which
+          # matters more here than a slightly larger archive.
+          docker image save "${images[@]}" | gzip --fast >"$artifact/images.tar.gz"
+          size=$(stat --format '%s' "$artifact/images.tar.gz")
+          if [ "$size" -gt 1610612736 ]; then
+            echo "::error::The compressed preview images take $size bytes, more than the 1.5 GiB a preview host accepts"
+            exit 1
+          fi
+          manifest=$(tar --extract --gzip --to-stdout --file "$artifact/images.tar.gz" manifest.json)
+          # An image's ID is the digest of its config, which the archive
+          # names in its manifest. The host checks the IDs it is given against
+          # the images it loads.
+          image_id() {
+            jq -er --arg tag "$1" '
+              [.[] | select(.RepoTags | index($tag) or index("docker.io/library/" + $tag))]
+              | if length == 1 then .[0].Config else error("the archive must hold \($tag) exactly once") end
+              | capture("^(blobs/sha256/)?(?<hex>[0-9a-f]{64})(\\.json)?$").hex
+              | "sha256:" + .
+            ' <<<"$manifest"
+          }
+          app=$(image_id pr-preview-app:build)
+          migration=$app
+          if [ "$MIGRATION" = true ]; then
+            migration=$(image_id pr-preview-migration:build)
+          fi
+          jq -n \
+            --arg app "$app" \
+            --arg headSha "$PR_PREVIEW_HEAD_SHA" \
+            --arg migration "$migration" \
+            --argjson pullRequest "$PR_PREVIEW_PULL_REQUEST" \
+            --arg repository "$REPOSITORY" \
+            '{version: 1, repository: $repository, pullRequest: $pullRequest, headSha: $headSha, images: {app: $app, migration: $migration}}' \
+            >"$artifact/metadata.json"
+          echo "path=$artifact" >>"$GITHUB_OUTPUT"
+
+      - name: Upload the preview artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-preview-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.package.outputs.path }}/images.tar.gz
+            ${{ steps.package.outputs.path }}/metadata.json
+          if-no-files-found: error
+          # The deploy deletes the artifact once the preview is live; the
+          # retention only bounds an artifact that no deploy consumed.
+          retention-days: 1
+          compression-level: 0
+
+  teardown:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (!github.event.pull_request.draft || github.event.action == 'converted_to_draft') &&
+      (
+        (github.event.action == 'unlabeled' && github.event.label.name == 'pr-preview') ||
+        (github.event.action != 'unlabeled' && contains(github.event.pull_request.labels.*.name, 'pr-preview'))
+      ) &&
+      (
+        (github.event.action == 'edited' && github.event.changes.base.ref.from == github.event.repository.default_branch) ||
+        (
+          (github.event.action == 'closed' || github.event.action == 'converted_to_draft' || github.event.action == 'unlabeled') &&
+          github.event.pull_request.base.ref == github.event.repository.default_branch
+        )
+      )
+    runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - name: Request the preview teardown
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: echo "Pull request $PR_NUMBER no longer qualifies for a preview, so PR preview deploy removes it."

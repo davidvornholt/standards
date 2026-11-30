@@ -84,12 +84,16 @@ type ManifestPayloads = Record<
   { readonly paths: ReadonlyArray<string> }
 >;
 
-// Every managed path of a manifest, core first.
+// Every managed path of a manifest: core, then Bun, then the add-ons.
 export const manifestPaths = (manifestPath: string): ReadonlyArray<string> => {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
     readonly payloads: ManifestPayloads;
+    readonly addons?: ManifestPayloads;
   };
-  return Object.values(manifest.payloads).flatMap((payload) => payload.paths);
+  return [
+    ...Object.values(manifest.payloads),
+    ...Object.values(manifest.addons ?? {}),
+  ].flatMap((part) => part.paths);
 };
 
 export const runProcess = (

@@ -63,12 +63,14 @@ import {
   ownedByPayload,
   readManifestUpstream,
   readSourceAgents,
+  unsyncedAddons,
   withPayloadPlan,
 } from './sync-payload';
 import {
   inspectSyncPolicy,
   readSyncPolicy,
   type SyncPayload,
+  selectedAddons,
   selectedPayload,
   selectedSyncRef,
 } from './sync-policy';
@@ -654,10 +656,16 @@ const runInit = async (
   manifest: Manifest,
   src: Source,
   consumer: string,
-  payload: SyncPayload,
+  {
+    payload,
+    addons,
+  }: {
+    readonly payload: SyncPayload;
+    readonly addons: ReadonlyArray<string>;
+  },
 ): Promise<void> =>
   withPayloadPlan(
-    { manifest, srcDir: src.dir, payload, consumer },
+    { manifest, srcDir: src.dir, payload, addons, consumer },
     async ({ seeds, upstream }) => {
       // Seeds are written before the mirror, so both halves of the payload must
       // clear their preconditions here for `init` to refuse before writing anything.
@@ -711,10 +719,15 @@ const runSync = async (
   {
     dryRun,
     payload,
-  }: { readonly dryRun: boolean; readonly payload: SyncPayload },
+    addons,
+  }: {
+    readonly dryRun: boolean;
+    readonly payload: SyncPayload;
+    readonly addons: ReadonlyArray<string>;
+  },
 ): Promise<void> =>
   withPayloadPlan(
-    { manifest, srcDir: src.dir, payload, consumer },
+    { manifest, srcDir: src.dir, payload, addons, consumer },
     async ({ upstream }) => {
       const lock = await readLock(consumer);
       const result = await mirror({
@@ -779,6 +792,37 @@ const unsyncedPayloadProblem = async (
     : `${selects} sync-standards.lock still holds ${bunFiles.length} Bun payload file(s): ${bunFiles.slice(0, PATH_SAMPLE).join(', ')}; run \`standards sync\` to remove them`;
 };
 
+// A changed add-on selection takes effect only through a sync, so `check`
+// fails until the lock holds exactly the selected add-ons. An unreadable policy
+// is doctor's to report.
+const unsyncedAddonProblem = async (
+  consumer: string,
+  locked: ReadonlyArray<string>,
+): Promise<string | null> => {
+  const policy = await readSyncPolicy(consumer).catch(() => null);
+  if (policy === null) {
+    return null;
+  }
+  const addons = selectedAddons(policy);
+  try {
+    const manifest = await loadManifest(join(consumer, 'sync-standards.json'));
+    const { missing, extra } = unsyncedAddons(manifest, addons, locked);
+    const changes = [
+      ...missing.map((name) => `add the selected add-on ${name}`),
+      ...extra.map((name) => `remove the unselected add-on ${name}`),
+    ];
+    return changes.length === 0
+      ? null
+      : `standards: sync-standards.lock doesn't match the add-ons sync-standards.local.json selects; run \`standards sync\` to ${changes.join(' and ')}`;
+  } catch (error) {
+    if (addons.length === 0) {
+      return null;
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    return `standards: sync-standards.local.json selects add-ons, but sync-standards.json can't show their files (${reason}); run \`standards sync\``;
+  }
+};
+
 // Offline drift detection: every locked file must still match its hash. Catches
 // local edits or deletions of canonical files. Does NOT detect upstream moving
 // on. Mirror preconditions reject those ancestor conflicts before any writes.
@@ -794,6 +838,10 @@ const runCheck = async (consumer: string): Promise<boolean> => {
     assertSafeRelativePath(rel, 'sync-standards.lock file');
   }
   const payloadProblem = await unsyncedPayloadProblem(
+    consumer,
+    Object.keys(lock.files),
+  );
+  const addonProblem = await unsyncedAddonProblem(
     consumer,
     Object.keys(lock.files),
   );
@@ -843,6 +891,9 @@ const runCheck = async (consumer: string): Promise<boolean> => {
   if (payloadProblem !== null) {
     console.error(payloadProblem);
   }
+  if (addonProblem !== null) {
+    console.error(addonProblem);
+  }
   if (problems.length === 0) {
     console.log(
       `standards: ${Object.keys(lock.files).length} canonical path(s) match the last synced state`,
@@ -851,7 +902,8 @@ const runCheck = async (consumer: string): Promise<boolean> => {
   return (
     problems.length === 0 &&
     directiveFiles.length === 0 &&
-    payloadProblem === null
+    payloadProblem === null &&
+    addonProblem === null
   );
 };
 
@@ -1305,7 +1357,10 @@ const runInitCommand = async (
     const manifest = await loadManifest(
       join(source.dir, 'sync-standards.json'),
     );
-    await runInit(manifest, source, consumer, selectedPayload(policy));
+    await runInit(manifest, source, consumer, {
+      payload: selectedPayload(policy),
+      addons: selectedAddons(policy),
+    });
   } finally {
     source.cleanup();
   }
@@ -1328,6 +1383,7 @@ const runSyncCommand = async (
     await runSync(manifest, source, consumer, {
       dryRun,
       payload: selectedPayload(policy),
+      addons: selectedAddons(policy),
     });
   } finally {
     source.cleanup();

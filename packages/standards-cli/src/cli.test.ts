@@ -183,6 +183,16 @@ const INVALID_POLICY_CASES = [
     '{ "branch": "stable" }',
     'contains unsupported field(s): branch',
   ],
+  [
+    'a string addons',
+    '{ "addons": "pr-preview" }',
+    '"addons" must be an array of unique add-on names',
+  ],
+  [
+    'a repeated add-on',
+    '{ "addons": ["pr-preview", "pr-preview"] }',
+    '"addons" must be an array of unique add-on names',
+  ],
 ] as const;
 
 const DEPENDABOT = '.github/dependabot.yml';
@@ -902,7 +912,7 @@ const canonicalWorkflowPaths = (
 // This merge-time ratchet keeps configurable routing on the exact compatible
 // canonical jobs. It catches accidental workflow drift after review; it does
 // not authorize a request before CodeBuild starts a runner for the queued job.
-const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 25;
+const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 35;
 const QUALITY_JOB_NAME = 'quality';
 const CODEBUILD_JOB_TIMEOUT_MINUTES = 30;
 const LOOKUP_JOB_TIMEOUT_MINUTES = 5;
@@ -915,6 +925,11 @@ const QUALITY_RUNNER = githubExpression(
   "vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-{3}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt, vars.CI_CODEBUILD_QUALITY_SIZE || 'medium') || 'ubuntu-latest'",
 );
 const QUALITY_TIMEOUT_MINUTES = 30;
+// Preview images build on a large runner by default, because the build
+// decides how soon a preview is ready.
+const PR_PREVIEW_BUILD_RUNNER = githubExpression(
+  "vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-{3}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt, vars.CI_CODEBUILD_PR_PREVIEW_SIZE || 'large') || 'ubuntu-latest'",
+);
 const DOCKER_HUB_POSTGRES_IMAGE = 'postgres:18-alpine';
 const PUBLIC_ECR_POSTGRES_IMAGE =
   'public.ecr.aws/docker/library/postgres:18-alpine';
@@ -924,6 +939,22 @@ const QUALITY_POSTGRES_IMAGE = githubExpression(
   `vars.CI_CODEBUILD_PROJECT != '' && '${PUBLIC_ECR_POSTGRES_IMAGE}' || '${DOCKER_HUB_POSTGRES_IMAGE}'`,
 );
 const CONFIGURABLE_RUNNER_CONTRACTS = {
+  '.github/workflows/pr-preview-build.yml:build': {
+    runner: PR_PREVIEW_BUILD_RUNNER,
+    timeoutMinutes: CODEBUILD_JOB_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/pr-preview-build.yml:teardown': {
+    runner: CODEBUILD_RUNNER,
+    timeoutMinutes: LOOKUP_JOB_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/pr-preview-deploy.yml:preview': {
+    runner: CODEBUILD_RUNNER,
+    timeoutMinutes: CODEBUILD_JOB_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/pr-preview-deploy.yml:reconcile': {
+    runner: CODEBUILD_RUNNER,
+    timeoutMinutes: CODEBUILD_JOB_TIMEOUT_MINUTES,
+  },
   '.github/workflows/standards-auto-merge.yml:dependabot': {
     runner: CODEBUILD_RUNNER,
     timeoutMinutes: AUTO_MERGE_JOB_TIMEOUT_MINUTES,
@@ -2336,6 +2367,8 @@ describe('canonical standards workflow security boundaries', () => {
       'The production workflow inventory no longer matches this list. If you added a workflow, add its path to the expected list below. If a path went missing, the shared workflow-file predicate stopped matching it and the workflow has fallen out of these security checks — restore the predicate instead of editing the list.',
     ).toEqual([
       '.github/workflows/bun-upgrade.yml',
+      '.github/workflows/pr-preview-build.yml',
+      '.github/workflows/pr-preview-deploy.yml',
       '.github/workflows/publish-standards-cli.yml',
       '.github/workflows/standards-auto-merge.yml',
       '.github/workflows/standards-sync.yml',
@@ -3471,6 +3504,8 @@ describe('canonical workflow runner merge-time ratchets', () => {
       workflowPaths,
     } = inspectCanonicalWorkflowRunnerBoundaries(ACTUAL_UPSTREAM);
     expect(workflowPaths.toSorted()).toEqual([
+      '.github/workflows/pr-preview-build.yml',
+      '.github/workflows/pr-preview-deploy.yml',
       '.github/workflows/standards-auto-merge.yml',
       '.github/workflows/standards-sync.yml',
       '.github/workflows/standards.yml',
@@ -3752,9 +3787,9 @@ describe('standards sync workflow policy', () => {
     );
   });
 
-  it('emits a validated scheduled-run opt-out and pin', () => {
+  it('emits a validated scheduled-run opt-out and pin next to add-ons', () => {
     const { result, output } = runPolicyPreflight(
-      '{ "autoSync": false, "ref": "v0.7.0" }\n',
+      '{ "addons": ["pr-preview"], "autoSync": false, "ref": "v0.7.0" }\n',
     );
 
     expect(result.status).toBe(0);
@@ -3784,6 +3819,9 @@ describe('standards sync workflow policy', () => {
     ['an unknown payload', '{ "payload": "rust" }'],
     ['a non-string payload', '{ "payload": 1 }'],
     ['an unsupported field', '{ "branch": "stable" }'],
+    ['a string addons', '{ "addons": "pr-preview" }'],
+    ['an invalid add-on name', '{ "addons": ["PR preview"] }'],
+    ['a repeated add-on', '{ "addons": ["pr-preview", "pr-preview"] }'],
   ])('fails closed for %s', (_label, policy) => {
     const { result, output } = runPolicyPreflight(policy);
     expect(result.status).toBe(1);

@@ -22,11 +22,16 @@ const payload = (
   seeds,
   paths,
 });
-const manifestWith = (payloads: Record<string, unknown>): unknown => ({
+const manifestWith = (
+  payloads: Record<string, unknown>,
+  addons?: unknown,
+): unknown => ({
   upstream: 'github:davidvornholt/standards',
   seedDir: 'template',
   payloads,
+  ...(addons === undefined ? {} : { addons }),
 });
+const bothPayloads = { core: payload([], []), bun: payload([], []) };
 
 describe('sync manifest', () => {
   it('accepts the whole seed directory as a seed', () => {
@@ -34,6 +39,18 @@ describe('sync manifest', () => {
       manifestWith({ core: payload([], []), bun: payload([], ['.']) }),
     );
     expect(manifest.payloads.bun.seeds).toEqual(['.']);
+  });
+
+  it('reads add-ons and treats a missing addons key as none', () => {
+    expect(parseManifest(manifestWith(bothPayloads)).addons.size).toBe(0);
+    const manifest = parseManifest(
+      manifestWith(bothPayloads, {
+        'pr-preview': { paths: ['.github/workflows/pr-preview-build.yml'] },
+      }),
+    );
+    expect(manifest.addons.get('pr-preview')?.paths).toEqual([
+      '.github/workflows/pr-preview-build.yml',
+    ]);
   });
 
   it.each([
@@ -63,6 +80,42 @@ describe('sync manifest', () => {
         bun: payload(['justfile'], []),
       }),
       'managed paths must be unique across payloads',
+    ],
+    [
+      'a path in a payload and an add-on',
+      manifestWith(
+        { core: payload(['justfile'], []), bun: payload([], []) },
+        { extra: { paths: ['justfile'] } },
+      ),
+      'managed paths must be unique across payloads and add-ons',
+    ],
+    [
+      'an add-on path inside a payload path',
+      manifestWith(
+        { core: payload(['.github/actions'], []), bun: payload([], []) },
+        { extra: { paths: ['.github/actions/extra'] } },
+      ),
+      'managed path ".github/actions/extra" is inside managed path ".github/actions"',
+    ],
+    [
+      'an add-on with an invalid name',
+      manifestWith(bothPayloads, { 'PR preview': { paths: ['a'] } }),
+      'must have a lowercase hyphenated name',
+    ],
+    [
+      'an add-on with an unknown field',
+      manifestWith(bothPayloads, { extra: { paths: ['a'], seeds: [] } }),
+      'has unsupported field(s): seeds',
+    ],
+    [
+      'an add-on without paths',
+      manifestWith(bothPayloads, { extra: { paths: [] } }),
+      'must manage at least one path',
+    ],
+    [
+      'an add-on that manages AGENTS.md',
+      manifestWith(bothPayloads, { extra: { paths: ['AGENTS.md'] } }),
+      'must manage at least one path and not AGENTS.md',
     ],
     [
       'the repository root as a managed path',

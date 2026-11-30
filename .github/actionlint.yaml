@@ -6,3 +6,8 @@ paths:
       # https://github.com/rhysd/actionlint/issues/657
       # The release behavior tests independently require queue:max here.
       - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/pr-preview-deploy.yml:
+    ignore:
+      # The same actionlint gap as above. The pr-preview add-on tests
+      # independently require queue:max here.
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'

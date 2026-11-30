@@ -1,0 +1,186 @@
+name: Read the pull request preview configuration
+description: Validate .github/pr-preview.json and output its values
+
+# Synced from davidvornholt/standards as part of the pr-preview add-on. The
+# declarative-infra skill's pull request previews reference describes each
+# field. Every value this action outputs is a single line that matches a
+# narrow pattern, so the workflows can pass it to a shell or a command line.
+
+outputs:
+  domain:
+    description: Preview domain; a pull request's preview is https://<number>.<domain>
+    value: ${{ steps.read.outputs.domain }}
+  health-path:
+    description: Path that answers once a deployed preview is healthy
+    value: ${{ steps.read.outputs.health-path }}
+  host:
+    description: DNS name of the preview host
+    value: ${{ steps.read.outputs.host }}
+  host-user:
+    description: SSH user whose forced command runs the previews
+    value: ${{ steps.read.outputs.host-user }}
+  host-public-key:
+    description: The host's SSH public key, as <key-type> <base64-key>
+    value: ${{ steps.read.outputs.host-public-key }}
+  deploy-key-file:
+    description: SOPS file that holds the preview deploy key
+    value: ${{ steps.read.outputs.deploy-key-file }}
+  deploy-key-path:
+    description: Dotted path of the deploy key inside that file
+    value: ${{ steps.read.outputs.deploy-key-path }}
+  deploy-key-fingerprint:
+    description: SHA256 fingerprint the deploy key must have
+    value: ${{ steps.read.outputs.deploy-key-fingerprint }}
+  platform:
+    description: Platform of the preview images, linux/amd64 or linux/arm64
+    value: ${{ steps.read.outputs.platform }}
+  label:
+    description: OCI label that marks an image as a preview build
+    value: ${{ steps.read.outputs.label }}
+  cache:
+    description: Registry layer cache that the builds read
+    value: ${{ steps.read.outputs.cache }}
+  app-dockerfile:
+    description: Dockerfile of the app image
+    value: ${{ steps.read.outputs.app-dockerfile }}
+  app-context:
+    description: Build context of the app image
+    value: ${{ steps.read.outputs.app-context }}
+  app-target:
+    description: Build target of the app image, or empty for the last stage
+    value: ${{ steps.read.outputs.app-target }}
+  migration:
+    description: true when migrations run from their own image
+    value: ${{ steps.read.outputs.migration }}
+  migration-dockerfile:
+    description: Dockerfile of the migration image, if any
+    value: ${{ steps.read.outputs.migration-dockerfile }}
+  migration-context:
+    description: Build context of the migration image, if any
+    value: ${{ steps.read.outputs.migration-context }}
+  migration-target:
+    description: Build target of the migration image, if any
+    value: ${{ steps.read.outputs.migration-target }}
+  smoke-script:
+    description: Bash script that smoke-tests the built images
+    value: ${{ steps.read.outputs.smoke-script }}
+  smoke-postgres:
+    description: true when the smoke test gets a scratch PostgreSQL database
+    value: ${{ steps.read.outputs.smoke-postgres }}
+  prepare-script:
+    description: Bash script that runs before the images build, or empty
+    value: ${{ steps.read.outputs.prepare-script }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read and validate the preview configuration
+      id: read
+      shell: bash
+      run: |
+        set -euo pipefail
+        config=.github/pr-preview.json
+        if [ ! -f "$config" ] || [ -L "$config" ]; then
+          echo "::error file=$config::$config must be a regular file; the declarative-infra skill's pull request previews reference describes it"
+          exit 1
+        fi
+        # jq would validate each of several documents in turn, and none at all
+        # in an empty file.
+        if ! documents=$(jq -s length "$config" 2>/dev/null); then
+          echo "::error file=$config::$config is not valid JSON"
+          exit 1
+        fi
+        if [ "$documents" != 1 ]; then
+          echo "::error file=$config::$config must hold exactly one JSON document"
+          exit 1
+        fi
+        # Prints one "error <message>" line per problem, or one "<output>=<value>"
+        # line per output when there is none.
+        if ! result=$(jq -r '
+          def matches($pattern): type == "string" and test($pattern);
+          def path_like: matches("^[A-Za-z0-9._][A-Za-z0-9._/-]*$")
+            and (split("/") | all(. != "" and . != ".."));
+          def host_name: matches("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$");
+          def object_or_empty: if type == "object" then . else {} end;
+          def keys_problems($name; $required; $optional):
+            if type != "object" then ["\($name) must be an object"]
+            else
+              [($required - keys)[] | "\($name) lacks \"\(.)\""]
+              + [(keys - $required - $optional)[] | "\($name) has the unknown key \"\(.)\""]
+            end;
+          def image_problems($name):
+            keys_problems($name; ["context", "dockerfile"]; ["target"])
+            + (object_or_empty as $image
+              | [
+                  (if $image.dockerfile | path_like then empty else "\($name).dockerfile must be a repository-relative path" end),
+                  (if $image.context | path_like then empty else "\($name).context must be a repository-relative path" end),
+                  (if ($image | has("target") | not) or ($image.target | matches("^[A-Za-z0-9][A-Za-z0-9._-]*$")) then empty else "\($name).target must be a build stage name" end)
+                ]);
+          def problems:
+            if type != "object" then ["the configuration must be a JSON object"]
+            else
+              keys_problems("the configuration";
+                ["cache", "deployKey", "domain", "healthPath", "host", "image", "label", "platform", "smoke"];
+                ["migrationImage", "prepare"])
+              + (.host | keys_problems("host"; ["name", "publicKey", "user"]; []))
+              + (.deployKey | keys_problems("deployKey"; ["file", "fingerprint", "path"]; []))
+              + (.smoke | keys_problems("smoke"; ["postgres", "script"]; []))
+              + (.image | image_problems("image"))
+              + (if has("migrationImage") then .migrationImage | image_problems("migrationImage") else [] end)
+              + [
+                  (if .domain | host_name then empty else "domain must be a lowercase DNS name, such as pr.example.com" end),
+                  (if .healthPath | matches("^/[A-Za-z0-9._~/-]*$") then empty else "healthPath must be an absolute URL path, such as /api/health" end),
+                  (if .host | object_or_empty | .name | host_name then empty else "host.name must be a lowercase DNS name" end),
+                  (if .host | object_or_empty | .user | matches("^[a-z_][a-z0-9_-]{0,31}$") then empty else "host.user must be a user name" end),
+                  (if .host | object_or_empty | .publicKey | matches("^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ecdsa-sha2-nistp521|ssh-rsa) [A-Za-z0-9+/]+={0,2}$") then empty else "host.publicKey must be the host key as <key-type> <base64-key>, without the host name" end),
+                  (if .deployKey | object_or_empty | .file | path_like then empty else "deployKey.file must be a repository-relative path" end),
+                  (if .deployKey | object_or_empty | .path | matches("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*$") then empty else "deployKey.path must be a dotted key path, such as ci.ssh_private_key" end),
+                  (if .deployKey | object_or_empty | .fingerprint | matches("^SHA256:[A-Za-z0-9+/]{43}$") then empty else "deployKey.fingerprint must be an SHA256:<43 base64 characters> fingerprint" end),
+                  (if .platform | matches("^linux/(amd64|arm64)$") then empty else "platform must be linux/amd64 or linux/arm64" end),
+                  (if .label | matches("^[a-z0-9]+([.-][a-z0-9]+)*$") and length <= 128 then empty else "label must be a reverse-DNS OCI label name, such as io.example.app-preview" end),
+                  (if .cache | matches("^ghcr\\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?(/[a-z0-9]+([._-][a-z0-9]+)*)+:buildcache$") then empty else "cache must be a GHCR :buildcache reference, such as ghcr.io/owner/app:buildcache" end),
+                  (if .smoke | object_or_empty | .script | path_like then empty else "smoke.script must be a repository-relative path" end),
+                  (if .smoke | object_or_empty | .postgres | type == "boolean" then empty else "smoke.postgres must be true or false" end),
+                  (if (has("prepare") | not) or (.prepare | path_like) then empty else "prepare must be a repository-relative path" end)
+                ]
+            end;
+          problems as $problems
+          | if ($problems | length) > 0 then $problems[] | "error \(.)"
+            else
+              {
+                domain: .domain,
+                "health-path": .healthPath,
+                host: .host.name,
+                "host-user": .host.user,
+                "host-public-key": .host.publicKey,
+                "deploy-key-file": .deployKey.file,
+                "deploy-key-path": .deployKey.path,
+                "deploy-key-fingerprint": .deployKey.fingerprint,
+                platform: .platform,
+                label: .label,
+                cache: .cache,
+                "app-dockerfile": .image.dockerfile,
+                "app-context": .image.context,
+                "app-target": (.image.target // ""),
+                migration: has("migrationImage"),
+                "migration-dockerfile": (.migrationImage.dockerfile // ""),
+                "migration-context": (.migrationImage.context // ""),
+                "migration-target": (.migrationImage.target // ""),
+                "smoke-script": .smoke.script,
+                "smoke-postgres": .smoke.postgres,
+                "prepare-script": (.prepare // "")
+              }
+              | to_entries[]
+              | "\(.key)=\(.value)"
+            end
+        ' "$config"); then
+          echo "::error file=$config::$config could not be validated"
+          exit 1
+        fi
+        if grep -q '^error ' <<<"$result"; then
+          while IFS= read -r line; do
+            echo "::error file=$config::${line#error }"
+          done < <(grep '^error ' <<<"$result")
+          exit 1
+        fi
+        printf '%s\n' "$result" >>"$GITHUB_OUTPUT"
