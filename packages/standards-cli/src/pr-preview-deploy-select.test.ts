@@ -32,6 +32,8 @@ type Scenario = {
   readonly conclusion?: string;
   readonly build?: string;
   readonly teardown?: string;
+  // The attempt whose end started the deploy, and the run's latest attempt.
+  readonly attempt?: number;
   readonly runAttempt?: number;
   readonly path?: string;
   readonly listsPullRequest?: boolean;
@@ -40,28 +42,8 @@ type Scenario = {
   // Another pull request whose branch points at the same commit.
   readonly sibling?: boolean;
   readonly pullRequest?: Record<string, unknown>;
-  readonly newerRun?: {
-    readonly branch?: string;
-    readonly conclusion?: string | null;
-    // The page of the run list it appears on, after a full first page.
-    readonly secondPage?: boolean;
-  };
   readonly changedFile?: string;
 };
-
-const buildRun = (
-  id: number,
-  runNumber: number,
-  conclusion: string | null,
-  branch = BRANCH,
-) => ({
-  id,
-  runNumber,
-  conclusion,
-  path: BUILD_PATH,
-  headBranch: branch,
-  headRepository: { fullName: REPOSITORY },
-});
 
 const openPullRequest = {
   number: 7,
@@ -76,13 +58,14 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
   const gh = ghFixtures();
   const repo = `repos/${REPOSITORY}`;
   const conclusion = scenario.conclusion ?? 'success';
+  const attempt = scenario.attempt ?? 1;
   gh.set(`${repo}/actions/runs/${RUN_ID}`, {
     id: Number(RUN_ID),
     path: scenario.path ?? BUILD_PATH,
     event: 'pull_request',
     status: 'completed',
     conclusion,
-    runAttempt: scenario.runAttempt ?? 1,
+    runAttempt: scenario.runAttempt ?? attempt,
     runNumber: 10,
     headSha: HEAD,
     headBranch: BRANCH,
@@ -92,12 +75,15 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
         ? []
         : [{ number: 7, head: { ref: BRANCH } }],
   });
-  gh.set(`${repo}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100`, {
-    jobs: [
-      { name: 'build', conclusion: scenario.build ?? conclusion },
-      { name: 'teardown', conclusion: scenario.teardown ?? 'skipped' },
-    ],
-  });
+  gh.set(
+    `${repo}/actions/runs/${RUN_ID}/attempts/${attempt}/jobs?per_page=100`,
+    {
+      jobs: [
+        { name: 'build', conclusion: scenario.build ?? conclusion },
+        { name: 'teardown', conclusion: scenario.teardown ?? 'skipped' },
+      ],
+    },
+  );
   const pullRequest = { ...openPullRequest, ...scenario.pullRequest };
   gh.set(`${repo}/commits/${HEAD}/pulls?per_page=100`, [
     ...(scenario.commitLinked === false ? [] : [pullRequest]),
@@ -115,31 +101,6 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
     pullRequest,
   ]);
   gh.set(`${repo}/pulls/7`, pullRequest);
-  const runs = `${repo}/actions/workflows/pr-preview-build.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=100`;
-  const newer =
-    scenario.newerRun === undefined
-      ? []
-      : [
-          buildRun(
-            101,
-            11,
-            scenario.newerRun.conclusion ?? null,
-            scenario.newerRun.branch,
-          ),
-        ];
-  const fullPage = Array.from({ length: 100 }, (_, index) =>
-    buildRun(index + 1, index + 1, 'success'),
-  );
-  if (scenario.newerRun?.secondPage === true) {
-    gh.set(runs, { workflowRuns: fullPage });
-    gh.page(runs, 2, {
-      workflowRuns: [buildRun(Number(RUN_ID), 10, conclusion), ...newer],
-    });
-  } else {
-    gh.set(runs, {
-      workflowRuns: [buildRun(Number(RUN_ID), 10, conclusion), ...newer],
-    });
-  }
   gh.set(`${repo}/compare/main...${HEAD}`, {
     mergeBaseCommit: { sha: MERGE_BASE },
   });
@@ -164,7 +125,7 @@ const select = (scenario: Scenario) =>
         ['GH_TOKEN', 'token'],
         ['HEAD_SHA', HEAD],
         ['REPOSITORY', REPOSITORY],
-        ['RUN_ATTEMPT', '1'],
+        ['RUN_ATTEMPT', String(scenario.attempt ?? 1)],
         ['RUN_ID', RUN_ID],
       ],
     },
@@ -187,21 +148,24 @@ describe('pr-preview deploy selection', () => {
   });
 
   it.each(PREVIEW_FILES)(
-    'removes the preview when the pull request changes %s',
+    'keeps the preview but reports it when the pull request changes %s',
     (changedFile) => {
       const { result, outputs } = select({ changedFile });
 
       expect(result.status).toBe(0);
-      expect(outputs.mode).toBe('destroy');
+      expect(outputs.mode).toBe('comment');
       expect(outputs.reason).toBe('preview-files');
     },
   );
 
-  it('deploys a successful build even when a newer run of the head is queued', () => {
-    const { result, outputs } = select({ newerRun: {} });
+  // Deploying the same commit again is harmless, so a rerun of an older run
+  // of the current head deploys too.
+  it('deploys a successful rerun of the current head', () => {
+    const { result, outputs } = select({ attempt: 2 });
 
     expect(result.status).toBe(0);
     expect(outputs.mode).toBe('deploy');
+    expect(outputs['run-attempt']).toBe('2');
   });
 
   it('picks the pull request of the run branch when two branches share the commit', () => {
@@ -236,23 +200,18 @@ describe('pr-preview deploy selection', () => {
 });
 
 describe('pr-preview deploy selection after a failed build', () => {
+  // A failed build never touches the host, so the last good preview stays,
+  // including one that a newer run of the same head deployed before someone
+  // reran an older run that then failed.
   it.each<[string, Scenario]>([
     ['the build fails', { conclusion: 'failure' }],
     ['the build times out', { conclusion: 'timed_out' }],
-    ['a build is cancelled without a newer run', { conclusion: 'cancelled' }],
-    [
-      'a cancelled build has only a newer run of another branch',
-      { conclusion: 'cancelled', newerRun: { branch: 'other' } },
-    ],
-    [
-      'a cancelled build has only a newer run that skipped',
-      { conclusion: 'cancelled', newerRun: { conclusion: 'skipped' } },
-    ],
-  ])('removes the preview when %s', (_label, scenario) => {
+    ['a rerun of an older run fails', { conclusion: 'failure', attempt: 2 }],
+  ])('only reports the failure when %s', (_label, scenario) => {
     const { result, outputs } = select(scenario);
 
     expect(result.status).toBe(0);
-    expect(outputs.mode).toBe('destroy');
+    expect(outputs.mode).toBe('comment');
     expect(outputs.reason).toBe('build-failed');
   });
 
@@ -291,14 +250,7 @@ describe('pr-preview deploy selection after a failed build', () => {
       'a build of a pull request that stopped qualifying',
       { pullRequest: { draft: true } },
     ],
-    [
-      'a cancelled build that a newer run replaced',
-      { conclusion: 'cancelled', newerRun: {} },
-    ],
-    [
-      'a cancelled build that a newer run on a later page replaced',
-      { conclusion: 'cancelled', newerRun: { secondPage: true } },
-    ],
+    ['a cancelled build', { conclusion: 'cancelled' }],
     ['a run that has a newer attempt', { runAttempt: 2 }],
     [
       'a pull request from a fork',

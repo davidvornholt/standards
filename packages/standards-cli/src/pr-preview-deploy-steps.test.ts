@@ -67,6 +67,7 @@ const comment = (
   return { ...run, calls: gh.calls(), bodies: gh.bodies() };
 };
 const ours = { id: 9, user: BOT, body: `${MARKER}\nPreview: old` };
+const KEPT = 'Any preview that is already running keeps its last good build.';
 const deployed = (
   deploy: string,
   verify = '',
@@ -96,6 +97,30 @@ describe('pr-preview deploy comment', () => {
     ]);
 
     expect(calls).toEqual(['PATCH repos/owner/app/issues/comments/9']);
+  });
+});
+
+describe('pr-preview deploy comment without a host operation', () => {
+  it.each<[string, string, string]>([
+    ['a failed build', 'build-failed', `of ${HEAD} failed. ${KEPT}`],
+    [
+      'a refused change to the preview workflows',
+      'preview-files',
+      `gets no new preview until the change is merged. ${KEPT}`,
+    ],
+  ])('reports %s and says any preview stays', (_label, reason, text) => {
+    const env: ReadonlyArray<readonly [string, string]> = [
+      ['MODE', 'comment'],
+      ['REASON', reason],
+    ];
+    const updated = comment(env, [ours]);
+    const created = comment(env);
+
+    expect(updated.result.status).toBe(0);
+    expect(updated.calls).toEqual(['PATCH repos/owner/app/issues/comments/9']);
+    expect(updated.bodies).toStartWith(`body=${MARKER}\n`);
+    expect(updated.bodies).toContain(text);
+    expect(created.calls).toEqual(['POST repos/owner/app/issues/7/comments']);
   });
 });
 

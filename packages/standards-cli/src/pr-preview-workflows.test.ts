@@ -16,6 +16,7 @@ import {
   PR_PREVIEW_DEPLOY,
   PR_PREVIEW_SSH_ACTION,
 } from './pr-preview-test-support';
+import { evaluateCondition } from './workflow-condition-test-support';
 
 afterEach(cleanupTmpDirs);
 
@@ -24,61 +25,11 @@ const FORCED_COMMAND = /pr-preview \\?\n?\s*"(?<command>[^"]+)"/gu;
 const MKTEMP_TEMPLATE = /mktemp (?:-d )?"\$RUNNER_TEMP\/(?<template>[^"]+)"/gu;
 const CHECKED_FILE = /^\s+(?<path>\.github\/\S+?)(?: \\|; do)$/gmu;
 const expression = (body: string): string => `\${{ ${body} }}`;
-const CONTEXT_CLAUSE =
-  /(?<context>github\.[a-z_]+) (?<operator>[!=]=) '(?<value>[^']*)'/gu;
-const BOOLEAN_TOKEN = /true|false|&&|\|\||\(|\)/gu;
-
-// Evaluates a job condition made of `github.<field> == '<value>'` clauses,
-// `!=`, `&&`, `||`, and parentheses, the only forms the reconcile uses.
-const evaluateCondition = (
-  condition: string,
-  context: Readonly<Record<string, string>>,
-): boolean => {
-  const booleans = condition.replace(
-    CONTEXT_CLAUSE,
-    (_match, field: string, operator: string, value: string) =>
-      String((context[field] === value) === (operator === '==')),
-  );
-  if (booleans.replace(BOOLEAN_TOKEN, '').trim() !== '') {
-    throw new Error(`unsupported condition: ${condition}`);
-  }
-  const tokens = booleans.match(BOOLEAN_TOKEN) ?? [];
-  let position = 0;
-  const either = (): boolean => {
-    let value = both();
-    while (tokens[position] === '||') {
-      position += 1;
-      const right = both();
-      value = value || right;
-    }
-    return value;
-  };
-  const both = (): boolean => {
-    let value = primary();
-    while (tokens[position] === '&&') {
-      position += 1;
-      const right = primary();
-      value = value && right;
-    }
-    return value;
-  };
-  const primary = (): boolean => {
-    const token = tokens[position];
-    position += 1;
-    if (token !== '(') {
-      return token === 'true';
-    }
-    const value = either();
-    position += 1;
-    return value;
-  };
-  return either();
-};
-
 type Step = {
   readonly name?: string;
   readonly id?: string;
   readonly if?: string;
+  readonly 'continue-on-error'?: boolean;
   readonly uses?: string;
   readonly env?: Record<string, unknown>;
   readonly with?: Record<string, unknown>;
@@ -124,6 +75,31 @@ const QUEUE = {
   ),
   'cancel-in-progress': false,
   queue: 'max',
+};
+
+// Runs the build job's steps the way GitHub does: a step runs while no
+// earlier step has failed the job and its condition holds, and a step that
+// may fail doesn't fail the job. Every step but the registry login succeeds.
+const buildStepsRun = (login: string): ReadonlyArray<string> => {
+  const context = Object.fromEntries([
+    ['steps.config.outputs.migration', 'true'],
+    ['steps.config.outputs.prepare-script', 'scripts/prepare.sh'],
+    ['steps.config.outputs.smoke-postgres', 'true'],
+    ['steps.cache-login.outcome', login],
+  ]);
+  let jobFailed = false;
+  const ran: Array<string> = [];
+  for (const step of job(build, 'build').steps) {
+    if (
+      !jobFailed &&
+      (step.if === undefined || evaluateCondition(step.if, context))
+    ) {
+      ran.push(step.name ?? '');
+      const failed = step.id === 'cache-login' && login === 'failure';
+      jobFailed = failed && step['continue-on-error'] !== true;
+    }
+  }
+  return ran;
 };
 
 describe('pr-preview build workflow', () => {
@@ -174,7 +150,11 @@ describe('pr-preview build workflow', () => {
           ['DOCKER_BUILD_SUMMARY', false],
         ]),
       );
-      expect(String(image.with?.['cache-from'])).toStartWith('type=registry,');
+      expect(image.with?.['cache-from']).toBe(
+        expression(
+          "steps.cache-login.outcome == 'success' && format('type=registry,ref={0}', steps.config.outputs.cache) || ''",
+        ),
+      );
       expect(image.with?.['cache-to']).toBeUndefined();
     }
   });
@@ -193,6 +173,25 @@ describe('pr-preview build workflow', () => {
     );
     expect(upload?.with?.['retention-days']).toBe(1);
     expect(upload?.with?.['compression-level']).toBe(0);
+  });
+});
+
+describe('pr-preview build without the layer cache', () => {
+  it('may fail to log in to the registry', () => {
+    const login = job(build, 'build').steps.find(
+      (candidate) => candidate.uses === 'docker/login-action@v4',
+    );
+    expect(login?.id).toBe('cache-login');
+    expect(login?.['continue-on-error']).toBe(true);
+  });
+
+  it.each<[string, boolean]>([
+    ['success', false],
+    ['failure', true],
+  ])('uploads the archive after a login %s, warning: %p', (login, warns) => {
+    const ran = buildStepsRun(login);
+    expect(ran).toContain('Upload the preview artifact');
+    expect(ran.includes('Warn about the missing layer cache')).toBe(warns);
   });
 });
 
@@ -259,17 +258,21 @@ describe('pr-preview reconcile job', () => {
 
   it('removes a preview only after the host deployed it and the public check failed', () => {
     const preview = job(deploy, 'preview');
+    // The pull request may have changed since the selection, so only a
+    // recheck right before the deploy lets it send its command.
+    const recheck = preview.steps.indexOf(stepWithId(preview, 'recheck'));
+    expect(preview.steps[recheck + 1]?.id).toBe('deploy');
+    expect(stepWithId(preview, 'recheck').if).toBe(
+      "steps.select.outputs.mode == 'deploy' || steps.select.outputs.mode == 'destroy'",
+    );
     expect(stepWithId(preview, 'deploy').if).toBe(
-      "steps.select.outputs.mode == 'deploy'",
+      "steps.recheck.outputs.current == 'true'",
     );
     expect(stepWithId(preview, 'verify').if).toBe(
       "steps.deploy.outcome == 'success'",
     );
     expect(stepWithId(preview, 'cleanup').if).toBe(
       "always() && steps.deploy.outcome == 'success' && steps.verify.outcome != 'success'",
-    );
-    expect(stepWithId(preview, 'destroy').if).toBe(
-      "steps.select.outputs.mode == 'destroy'",
     );
   });
 
@@ -319,4 +322,41 @@ describe('pr-preview reconcile job', () => {
       ),
     );
   });
+});
+
+describe('pr-preview host operations', () => {
+  // Only a successful build or a pull request that stopped qualifying
+  // reaches the host or deletes artifacts. A failed build or a refused change
+  // to the add-on's files only updates the comment, and a teardown whose pull
+  // request qualifies again by the time SSH is set up does neither.
+  it.each<[string, string, ReadonlyArray<boolean>]>([
+    ['deploy', '', [true, false, true, true]],
+    ['destroy', '', [true, true, true, true]],
+    ['destroy', 'true', [true, false, false, true]],
+    ['comment', '', [false, false, true, false]],
+  ])(
+    'in mode %s with the recheck saying %p connects, removes, comments, and prunes artifacts: %p',
+    (mode, qualifies, [connects, removes, comments, prunes]) => {
+      const preview = job(deploy, 'preview');
+      const context = Object.fromEntries([
+        ['steps.select.outputs.mode', mode],
+        ['steps.recheck.outputs.qualifies', qualifies],
+      ]);
+      const comment = preview.steps.find(
+        (step) => step.name === 'Update the preview comment',
+      );
+      const holds = (condition: string | undefined): boolean =>
+        evaluateCondition(
+          (condition ?? '').replace('always() && ', ''),
+          context,
+        );
+      expect(holds(stepWithId(preview, 'ssh').if)).toBe(connects);
+      expect(holds(stepWithId(preview, 'destroy').if)).toBe(removes);
+      expect(holds(comment?.if)).toBe(comments);
+      const prune = preview.steps.find(
+        (step) => step.name === 'Delete stale preview artifacts',
+      );
+      expect(holds(prune?.if)).toBe(prunes);
+    },
+  );
 });
