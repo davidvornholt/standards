@@ -60,13 +60,17 @@ const comment = (
     ['DESTROY_OUTCOME', ''],
     ['HEAD_SHA', HEAD],
     ['PR_NUMBER', '7'],
-    ['URL', 'https://7.pr.app.example.com/'],
+    ['PREVIEW_URL', 'https://7.pr.app.example.com/'],
     ['VERIFY_OUTCOME', ''],
     ...env,
   ]);
   return { ...run, calls: gh.calls(), bodies: gh.bodies() };
 };
 const ours = { id: 9, user: BOT, body: `${MARKER}\nPreview: old` };
+// A comment that records the head the host serves.
+const SERVED_LINE = `<!-- deployed: ${OLD_HEAD} -->`;
+const served = { ...ours, body: `${MARKER}\n${SERVED_LINE}\nPreview: old` };
+const STILL_SHOWS = `The preview at https://7.pr.app.example.com/ still shows ${OLD_HEAD}.`;
 const deployed = (
   deploy: string,
   verify = '',
@@ -99,12 +103,72 @@ describe('pr-preview deploy comment', () => {
   });
 });
 
+describe('pr-preview deploy comment and the served head', () => {
+  it('records the head of a new preview', () => {
+    const { bodies } = comment(deployed('success', 'success'), [served]);
+
+    expect(bodies).toStartWith(
+      `body=${MARKER}\n<!-- deployed: ${HEAD} -->\nPreview: `,
+    );
+  });
+
+  it.each<[string, ReadonlyArray<readonly [string, string]>, string]>([
+    [
+      'a failed build',
+      [
+        ['MODE', 'comment'],
+        ['REASON', 'build-failed'],
+      ],
+      `of ${HEAD} failed. ${STILL_SHOWS}`,
+    ],
+    [
+      'a refused change to the preview workflows',
+      [
+        ['MODE', 'comment'],
+        ['REASON', 'preview-files'],
+      ],
+      `gets no new preview until the change is merged. ${STILL_SHOWS}`,
+    ],
+    ['a host that refused the deploy', deployed('failure'), STILL_SHOWS],
+  ])('keeps the served head after %s', (_label, env, text) => {
+    const { result, calls, bodies } = comment(env, [served]);
+
+    expect(result.status).toBe(0);
+    expect(calls).toEqual(['PATCH repos/owner/app/issues/comments/9']);
+    expect(bodies).toStartWith(`body=${MARKER}\n${SERVED_LINE}\n`);
+    expect(bodies).toContain(text);
+  });
+
+  it('creates the comment for a failed build without a preview', () => {
+    const { calls, bodies } = comment([
+      ['MODE', 'comment'],
+      ['REASON', 'build-failed'],
+    ]);
+
+    expect(calls).toEqual(['POST repos/owner/app/issues/7/comments']);
+    expect(bodies).toContain(`of ${HEAD} failed. There is no preview.`);
+  });
+
+  it('forgets the served head when the preview is removed', () => {
+    const { bodies } = comment(
+      [
+        ['MODE', 'destroy'],
+        ['REASON', 'ineligible'],
+        ['DESTROY_OUTCOME', 'success'],
+      ],
+      [served],
+    );
+
+    expect(bodies).toBe(`body=${MARKER}\nThe preview was removed.\n`);
+  });
+});
+
 describe('pr-preview deploy comment states', () => {
   it.each<[string, ReadonlyArray<readonly [string, string]>, string]>([
     [
       'a host that refused the deploy',
       deployed('failure'),
-      'any earlier preview stays as it was',
+      'There is no preview.',
     ],
     [
       'a failed public check whose preview was removed',

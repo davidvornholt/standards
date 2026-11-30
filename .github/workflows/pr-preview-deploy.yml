@@ -1,8 +1,9 @@
 name: PR preview deploy
 
 # Deploys or removes a pull request preview after each PR preview build run:
-# it deploys the artifact of a successful build and removes the preview when
-# the build failed or the pull request no longer qualifies. Every six hours
+# it deploys the artifact of a successful build, reports a failed build on
+# the pull request, and removes the preview when the pull request no longer
+# qualifies. Every six hours
 # it also asks the host which previews it runs and removes those whose pull
 # request stopped qualifying without a build run, which GitHub skips for a
 # pull request with merge conflicts. It runs only from the default branch and never runs pull
@@ -89,7 +90,6 @@ jobs:
           fi
           conclusion=$(jq -er .conclusion <<<"$run")
           head_branch=$(jq -er .head_branch <<<"$run")
-          run_number=$(jq -er .run_number <<<"$run")
 
           jobs=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
           job_conclusion() {
@@ -169,32 +169,6 @@ jobs:
             exit 0
           fi
 
-          # A newer run of this head decides the preview once its build job
-          # has started, whatever this run's outcome, so a rerun of an older
-          # run can neither remove nor replace what the newer build decided. A
-          # newer run that is still queued doesn't count, because it may yet
-          # skip, as a run for a title edit does, and neither does one whose
-          # build job skipped.
-          runs=$(mktemp "$RUNNER_TEMP/pr-preview-runs.XXXXXX")
-          gh api --method GET --paginate "repos/$REPOSITORY/actions/workflows/pr-preview-build.yml/runs" \
-            -f event=pull_request -f "head_sha=$HEAD_SHA" -f per_page=100 \
-            --jq '.workflow_runs[]' >"$runs"
-          newer=$(jq -sr --arg branch "$head_branch" --arg path "$build_workflow" --arg repository "$REPOSITORY" --argjson run "$run_number" '
-            .[] | select(.path == $path and .head_branch == $branch and .head_repository.full_name == $repository
-              and .run_number > $run and .conclusion != "skipped") | .id
-          ' "$runs")
-          # Run IDs are digits only, so splitting the list on whitespace is safe.
-          for id in $newer; do
-            [[ "$id" =~ ^[1-9][0-9]*$ ]]
-            started=$(gh api "repos/$REPOSITORY/actions/runs/$id/jobs?per_page=100" --jq '
-              any(.jobs[]; .name == "build" and (.status == "in_progress" or (.status == "completed" and .conclusion != "skipped")))
-            ')
-            if [ "$started" = true ]; then
-              echo "::notice::The newer run $id for pull request $number decides its preview instead of run $RUN_ID, which ended with $conclusion"
-              exit 0
-            fi
-          done
-
           case "$conclusion" in
             success)
               # The build ran the pull request's copy of the preview files. A
@@ -227,8 +201,8 @@ jobs:
                 head_blob=$(blob "$path" "$HEAD_SHA")
                 base_blob=$(blob "$path" "$merge_base")
                 if [ "$head_blob" != "$base_blob" ]; then
-                  echo "::warning::Pull request $number changes $path, so it can't have a preview until the change is merged"
-                  choose destroy preview-files
+                  echo "::warning::Pull request $number changes $path, so it can't have a new preview until the change is merged"
+                  choose comment preview-files
                   exit 0
                 fi
               done
@@ -238,8 +212,17 @@ jobs:
               } >>"$GITHUB_OUTPUT"
               choose deploy built
               ;;
-            cancelled|failure|timed_out)
-              choose destroy build-failed
+            # A failed build leaves the host alone, so the last good preview
+            # stays, and only the comment reports the failure. Removing the
+            # preview instead would race with newer runs and reruns of the
+            # same head.
+            failure|timed_out)
+              choose comment build-failed
+              ;;
+            # A newer event of the pull request cancelled the build, and that
+            # event's run decides the preview.
+            cancelled)
+              echo "::notice::Run $RUN_ID was cancelled, so it leaves the preview to a newer run"
               ;;
             *)
               echo "::error::Run $RUN_ID ended with the unexpected conclusion $conclusion"
@@ -249,7 +232,7 @@ jobs:
 
       - name: Connect to the preview host
         id: ssh
-        if: steps.select.outputs.mode != 'none'
+        if: steps.select.outputs.mode == 'deploy' || steps.select.outputs.mode == 'destroy'
         uses: ./.github/actions/pr-preview-ssh
         with:
           age-key: ${{ secrets.SOPS_AGE_KEY }}
@@ -440,7 +423,7 @@ jobs:
       # database.
       - name: Recheck the pull request
         id: recheck
-        if: steps.select.outputs.mode == 'deploy' || steps.select.outputs.reason == 'ineligible'
+        if: steps.select.outputs.mode == 'deploy' || steps.select.outputs.mode == 'destroy'
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}
@@ -522,18 +505,20 @@ jobs:
 
       - name: Remove the preview
         id: destroy
-        if: steps.select.outputs.mode == 'destroy' && (steps.select.outputs.reason != 'ineligible' || steps.recheck.outputs.qualifies != 'true')
+        if: steps.select.outputs.mode == 'destroy' && steps.recheck.outputs.qualifies != 'true'
         env:
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
           SSH_CONFIG: ${{ steps.ssh.outputs.config }}
         run: timeout 10m ssh -F "$SSH_CONFIG" pr-preview "destroy $PR_NUMBER" </dev/null
 
       # One comment per pull request tells reviewers the preview's state. A
-      # removal for a pull request that never had a comment posts nothing,
-      # and a deploy that never reached the host or a teardown of a pull
-      # request that qualifies again changes nothing.
+      # hidden line in it records the head the host serves, so a failed build
+      # can say what the preview still shows. A removal for a pull request
+      # that never had a comment posts nothing, and a deploy that never
+      # reached the host or a teardown of a pull request that qualifies again
+      # changes nothing.
       - name: Update the preview comment
-        if: always() && steps.select.outputs.mode != 'none' && (steps.select.outputs.reason != 'ineligible' || steps.recheck.outputs.qualifies != 'true')
+        if: always() && steps.select.outputs.mode != 'none' && (steps.select.outputs.mode != 'destroy' || steps.recheck.outputs.qualifies != 'true')
         env:
           BUILD_RUN_URL: ${{ github.event.workflow_run.html_url }}
           CLEANUP_OUTCOME: ${{ steps.cleanup.outcome }}
@@ -543,13 +528,25 @@ jobs:
           HEAD_SHA: ${{ steps.select.outputs.head-sha }}
           MODE: ${{ steps.select.outputs.mode }}
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
+          PREVIEW_URL: https://${{ steps.select.outputs.pull-request }}.${{ steps.config.outputs.domain }}/
           REASON: ${{ steps.select.outputs.reason }}
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          URL: ${{ steps.verify.outputs.url }}
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           set -euo pipefail
+          existing=$(gh api --paginate "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->"))) | {id, body}' |
+            jq -sc '.[0] // {}')
+          comment=$(jq -r '.id // empty' <<<"$existing")
+          deployed=$(jq -r '.body // "" | capture("<!-- deployed: (?<sha>[0-9a-f]{40}) -->").sha // empty' <<<"$existing")
+          still_shows() {
+            if [ -n "$deployed" ]; then
+              echo "The preview at $PREVIEW_URL still shows $deployed."
+            else
+              echo "There is no preview."
+            fi
+          }
           create=false
           case "$MODE:$REASON" in
             deploy:built)
@@ -557,16 +554,19 @@ jobs:
               case "$DEPLOY_OUTCOME" in
                 success)
                   if [ "$VERIFY_OUTCOME" = success ]; then
-                    state="Preview: $URL"$'\n\n'"Deployed from $HEAD_SHA."
+                    deployed=$HEAD_SHA
+                    state="Preview: $PREVIEW_URL"$'\n\n'"Deployed from $HEAD_SHA."
                   elif [ "$CLEANUP_OUTCOME" = success ]; then
+                    deployed=
                     state="The preview of $HEAD_SHA didn't answer publicly, so it was removed. See [the deploy run]($RUN_URL)."
                   else
+                    deployed=
                     state="The preview of $HEAD_SHA didn't answer publicly, and removing it failed. See [the deploy run]($RUN_URL)."
                   fi
                   ;;
                 failure|cancelled)
                   # The host keeps a preview it had when a deploy fails.
-                  state="Deploying $HEAD_SHA failed, so any earlier preview stays as it was. See [the deploy run]($RUN_URL)."
+                  state="Deploying $HEAD_SHA failed. $(still_shows) See [the deploy run]($RUN_URL)."
                   ;;
                 *)
                   echo "The deploy never reached the host, so the comment stays as it is"
@@ -574,29 +574,32 @@ jobs:
                   ;;
               esac
               ;;
-            destroy:build-failed)
+            comment:build-failed)
               create=true
-              state="[The preview build]($BUILD_RUN_URL) of $HEAD_SHA failed, so the preview was removed."
+              state="[The preview build]($BUILD_RUN_URL) of $HEAD_SHA failed. $(still_shows)"
               ;;
-            destroy:preview-files)
+            comment:preview-files)
               create=true
-              state="This pull request changes the preview workflows, which deploy only the default branch's version, so it gets no preview until the change is merged."
+              state="This pull request changes the preview workflows, which deploy only the default branch's version, so it gets no new preview until the change is merged. $(still_shows)"
               ;;
             destroy:ineligible)
-              state="The preview was removed."
+              if [ "$DESTROY_OUTCOME" = success ]; then
+                deployed=
+                state="The preview was removed."
+              else
+                state="Removing the preview failed. See [the deploy run]($RUN_URL)."
+              fi
               ;;
             *)
               echo "::error::Unexpected operation $MODE:$REASON"
               exit 1
               ;;
           esac
-          if [ "$MODE" = destroy ] && [ "$DESTROY_OUTCOME" != success ]; then
-            state="Removing the preview failed. See [the deploy run]($RUN_URL)."
+          body=$'<!-- pr-preview -->\n'
+          if [ -n "$deployed" ]; then
+            body+="<!-- deployed: $deployed -->"$'\n'
           fi
-          body=$'<!-- pr-preview -->\n'"$state"
-          comments=$(gh api --paginate "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->"))) | .id')
-          comment=${comments%%$'\n'*}
+          body+=$state
           if [ -n "$comment" ]; then
             gh api --method PATCH "repos/$REPOSITORY/issues/comments/$comment" -f body="$body" >/dev/null
           elif [ "$create" = true ]; then

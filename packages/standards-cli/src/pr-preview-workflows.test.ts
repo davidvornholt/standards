@@ -263,7 +263,7 @@ describe('pr-preview reconcile job', () => {
     const recheck = preview.steps.indexOf(stepWithId(preview, 'recheck'));
     expect(preview.steps[recheck + 1]?.id).toBe('deploy');
     expect(stepWithId(preview, 'recheck').if).toBe(
-      "steps.select.outputs.mode == 'deploy' || steps.select.outputs.reason == 'ineligible'",
+      "steps.select.outputs.mode == 'deploy' || steps.select.outputs.mode == 'destroy'",
     );
     expect(stepWithId(preview, 'deploy').if).toBe(
       "steps.recheck.outputs.current == 'true'",
@@ -324,32 +324,35 @@ describe('pr-preview reconcile job', () => {
   });
 });
 
-describe('pr-preview teardown recheck', () => {
-  // A teardown whose pull request qualifies again by the time SSH is set up
-  // neither removes the preview nor reports a removal.
-  it.each<[string, string, boolean]>([
-    ['ineligible', 'true', false],
-    ['ineligible', '', true],
-    ['build-failed', '', true],
-    ['preview-files', '', true],
+describe('pr-preview host operations', () => {
+  // Only a successful build or a pull request that stopped qualifying
+  // reaches the host. A failed build or a refused change to the add-on's
+  // files only updates the comment, and a teardown whose pull request
+  // qualifies again by the time SSH is set up does neither.
+  it.each<[string, string, ReadonlyArray<boolean>]>([
+    ['deploy', '', [true, false, true]],
+    ['destroy', '', [true, true, true]],
+    ['destroy', 'true', [true, false, false]],
+    ['comment', '', [false, false, true]],
   ])(
-    'removes the preview for %s when the recheck says %p: %p',
-    (reason, qualifies, acts) => {
+    'in mode %s with the recheck saying %p connects, removes, and comments: %p',
+    (mode, qualifies, [connects, removes, comments]) => {
       const preview = job(deploy, 'preview');
       const context = Object.fromEntries([
-        ['steps.select.outputs.mode', 'destroy'],
-        ['steps.select.outputs.reason', reason],
+        ['steps.select.outputs.mode', mode],
         ['steps.recheck.outputs.qualifies', qualifies],
       ]);
       const comment = preview.steps.find(
         (step) => step.name === 'Update the preview comment',
       );
-      for (const condition of [
-        stepWithId(preview, 'destroy').if ?? '',
-        (comment?.if ?? '').replace('always() && ', ''),
-      ]) {
-        expect(evaluateCondition(condition, context)).toBe(acts);
-      }
+      const holds = (condition: string | undefined): boolean =>
+        evaluateCondition(
+          (condition ?? '').replace('always() && ', ''),
+          context,
+        );
+      expect(holds(stepWithId(preview, 'ssh').if)).toBe(connects);
+      expect(holds(stepWithId(preview, 'destroy').if)).toBe(removes);
+      expect(holds(comment?.if)).toBe(comments);
     },
   );
 });
