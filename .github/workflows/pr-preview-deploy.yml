@@ -2,11 +2,13 @@ name: PR preview deploy
 
 # Deploys or removes a pull request preview after each PR preview build run:
 # it deploys the artifact of a successful build and removes the preview when
-# the build failed or the pull request no longer qualifies. It runs only from
-# the default branch and never runs pull request code. The forced SSH command
-# on the preview host is its only way to change a preview, and the
-# pr-preview environment, limited to the default branch, holds the age key
-# that decrypts the deploy key.
+# the build failed or the pull request no longer qualifies. Every six hours
+# it also removes the previews of pull requests that stopped qualifying
+# without a build run, which GitHub skips for a pull request with merge
+# conflicts. It runs only from the default branch and never runs pull
+# request code. The forced SSH command on the preview host is its only way to
+# change a preview, and the pr-preview environment, limited to the default
+# branch, holds the age key that decrypts the deploy key.
 #
 # Synced from davidvornholt/standards as the pr-preview add-on and configured
 # in .github/pr-preview.json; see the declarative-infra skill's pull request
@@ -18,12 +20,16 @@ on:
       - PR preview build
     types:
       - completed
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
   preview:
     if: >-
+      github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion != 'skipped' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -39,7 +45,7 @@ jobs:
       queue: max
     environment:
       name: pr-preview
-      url: ${{ steps.deploy.outputs.url }}
+      url: ${{ steps.verify.outputs.url }}
     permissions:
       actions: write
       contents: read
@@ -75,12 +81,15 @@ jobs:
           jq -e --arg head "$HEAD_SHA" --arg path "$build_workflow" --arg repository "$REPOSITORY" '
             .path == $path and .event == "pull_request" and .status == "completed"
             and .head_sha == $head and .head_repository.full_name == $repository
+            and (.head_branch | type == "string" and length > 0)
           ' <<<"$run" >/dev/null
           if [ "$(jq -er .run_attempt <<<"$run")" != "$RUN_ATTEMPT" ]; then
             echo "::notice::Run $RUN_ID has a newer attempt than $RUN_ATTEMPT, whose end decides the preview"
             exit 0
           fi
           conclusion=$(jq -er .conclusion <<<"$run")
+          head_branch=$(jq -er .head_branch <<<"$run")
+          run_number=$(jq -er .run_number <<<"$run")
 
           jobs=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
           job_conclusion() {
@@ -92,14 +101,25 @@ jobs:
           build=$(job_conclusion build)
           teardown=$(job_conclusion teardown)
 
-          # The run lists its open pull requests. A closed one is found
-          # through its exact head commit.
-          numbers=$(jq -c '[.pull_requests[]?.number]' <<<"$run")
+          # The run lists only open pull requests, and GitHub stops linking a
+          # commit to a closed one that wasn't merged, so the last lookup goes
+          # through the run's head branch. Each must find exactly one pull
+          # request whose head is this commit of this repository.
+          same_head() {
+            jq -sc --arg head "$HEAD_SHA" --arg repository "$REPOSITORY" '
+              [.[] | select(.head.sha == $head and .head.repo.full_name == $repository and .base.repo.full_name == $repository) | .number] | unique
+            ' "$@"
+          }
+          numbers=$(jq -c '[.pull_requests[]?.number] | unique' <<<"$run")
           if [ "$(jq length <<<"$numbers")" -ne 1 ]; then
-            associated=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/pulls?per_page=100")
-            numbers=$(jq -c --arg head "$HEAD_SHA" --arg repository "$REPOSITORY" '
-              [.[] | select(.head.sha == $head and .head.repo.full_name == $repository and .base.repo.full_name == $repository) | .number]
-            ' <<<"$associated")
+            numbers=$(gh api "repos/$REPOSITORY/commits/$HEAD_SHA/pulls?per_page=100" --jq '.[]' | same_head)
+          fi
+          if [ "$(jq length <<<"$numbers")" -ne 1 ]; then
+            listed=$(mktemp "$RUNNER_TEMP/pr-preview-pulls.XXXXXX")
+            gh api --method GET --paginate "repos/$REPOSITORY/pulls" \
+              -f state=all -f "head=${REPOSITORY%%/*}:$head_branch" -f per_page=100 \
+              --jq '.[]' >"$listed"
+            numbers=$(same_head "$listed")
           fi
           if [ "$(jq length <<<"$numbers")" -ne 1 ]; then
             echo "::error::Run $RUN_ID belongs to $(jq length <<<"$numbers") same-repository pull requests at $HEAD_SHA, not one"
@@ -147,18 +167,6 @@ jobs:
             echo "::notice::Pull request $number no longer qualifies for a preview; its teardown run removes the preview"
             exit 0
           fi
-          # A newer run for the same head, such as a build that replaced a
-          # cancelled one, decides the preview instead.
-          runs=$(gh api "repos/$REPOSITORY/actions/workflows/pr-preview-build.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=100")
-          test "$(jq -er .total_count <<<"$runs")" -le 100
-          newest=$(jq -er --arg path "$build_workflow" --arg repository "$REPOSITORY" '
-            [.workflow_runs[] | select(.path == $path and .head_repository.full_name == $repository and .conclusion != "skipped")]
-            | max_by(.run_number) | .id
-          ' <<<"$runs")
-          if [ "$newest" != "$RUN_ID" ]; then
-            echo "::notice::Run $newest replaced run $RUN_ID for $HEAD_SHA"
-            exit 0
-          fi
 
           case "$conclusion" in
             success)
@@ -184,6 +192,7 @@ jobs:
               }
               for path in \
                 .github/actions/pr-preview-config/action.yml \
+                .github/actions/pr-preview-ssh/action.yml \
                 .github/workflows/pr-preview-build.yml \
                 .github/workflows/pr-preview-deploy.yml; do
                 # Assigned first, because a failing command substitution
@@ -202,7 +211,24 @@ jobs:
               } >>"$GITHUB_OUTPUT"
               choose deploy built
               ;;
-            failure|cancelled|timed_out)
+            cancelled)
+              # A newer event of the pull request cancels its running build
+              # and starts the run that decides the preview instead. A run
+              # whose jobs all skipped decides nothing.
+              runs=$(mktemp "$RUNNER_TEMP/pr-preview-runs.XXXXXX")
+              gh api --method GET --paginate "repos/$REPOSITORY/actions/workflows/pr-preview-build.yml/runs" \
+                -f event=pull_request -f "head_sha=$HEAD_SHA" -f per_page=100 \
+                --jq '.workflow_runs[]' >"$runs"
+              if jq -se --arg branch "$head_branch" --arg path "$build_workflow" --arg repository "$REPOSITORY" --argjson run "$run_number" '
+                any(.[]; .path == $path and .head_branch == $branch and .head_repository.full_name == $repository
+                  and .run_number > $run and .conclusion != "skipped")
+              ' "$runs" >/dev/null; then
+                echo "::notice::A newer run for pull request $number replaced the cancelled run $RUN_ID"
+                exit 0
+              fi
+              choose destroy build-failed
+              ;;
+            failure|timed_out)
               choose destroy build-failed
               ;;
             *)
@@ -211,55 +237,18 @@ jobs:
               ;;
           esac
 
-      - name: Resolve the deploy key
-        id: deploy-key
-        if: steps.select.outputs.mode != 'none'
-        uses: ./.github/actions/sops-secret
-        with:
-          age-key: ${{ secrets.SOPS_AGE_KEY }}
-          secret-file: ${{ steps.config.outputs.deploy-key-file }}
-          secret-root: document
-          secret-key: ${{ steps.config.outputs.deploy-key-path }}
-
-      - name: Configure SSH to the preview host
+      - name: Connect to the preview host
         id: ssh
         if: steps.select.outputs.mode != 'none'
-        env:
-          DEPLOY_KEY: ${{ steps.deploy-key.outputs.value }}
-          DEPLOY_KEY_FILE: ${{ steps.config.outputs.deploy-key-file }}
-          FINGERPRINT: ${{ steps.config.outputs.deploy-key-fingerprint }}
-          HOST: ${{ steps.config.outputs.host }}
-          HOST_PUBLIC_KEY: ${{ steps.config.outputs.host-public-key }}
-          HOST_USER: ${{ steps.config.outputs.host-user }}
-        run: |
-          set -euo pipefail
-          umask 077
-          key=$(mktemp "$RUNNER_TEMP/pr-preview-ssh-key.XXXXXX")
-          known_hosts=$(mktemp "$RUNNER_TEMP/pr-preview-known-hosts.XXXXXX")
-          config=$(mktemp "$RUNNER_TEMP/pr-preview-ssh-config.XXXXXX")
-          printf '%s\n' "$DEPLOY_KEY" >"$key"
-          actual=$(ssh-keygen -l -E sha256 -f "$key" | awk '{print $2}')
-          if [ "$actual" != "$FINGERPRINT" ]; then
-            echo "::error::The deploy key in $DEPLOY_KEY_FILE has the fingerprint $actual, not the configured $FINGERPRINT"
-            exit 1
-          fi
-          printf '%s %s\n' "$HOST" "$HOST_PUBLIC_KEY" >"$known_hosts"
-          cat >"$config" <<EOF
-          Host pr-preview
-            HostName $HOST
-            User $HOST_USER
-            IdentityFile $key
-            IdentitiesOnly yes
-            UserKnownHostsFile $known_hosts
-            GlobalKnownHostsFile /dev/null
-            StrictHostKeyChecking yes
-            BatchMode yes
-            RequestTTY no
-            ConnectTimeout 15
-            ServerAliveInterval 15
-            ServerAliveCountMax 8
-          EOF
-          echo "config=$config" >>"$GITHUB_OUTPUT"
+        uses: ./.github/actions/pr-preview-ssh
+        with:
+          age-key: ${{ secrets.SOPS_AGE_KEY }}
+          deploy-key-file: ${{ steps.config.outputs.deploy-key-file }}
+          deploy-key-path: ${{ steps.config.outputs.deploy-key-path }}
+          deploy-key-fingerprint: ${{ steps.config.outputs.deploy-key-fingerprint }}
+          host: ${{ steps.config.outputs.host }}
+          host-user: ${{ steps.config.outputs.host-user }}
+          host-public-key: ${{ steps.config.outputs.host-public-key }}
 
       - name: Download and validate the preview artifact
         id: artifact
@@ -268,6 +257,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.select.outputs.head-sha }}
           LABEL: ${{ steps.config.outputs.label }}
+          MIGRATION: ${{ steps.config.outputs.migration }}
           PLATFORM: ${{ steps.config.outputs.platform }}
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
           REPOSITORY: ${{ github.repository }}
@@ -276,38 +266,92 @@ jobs:
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
+          # The most a preview host accepts: 1.5 GiB compressed, 2 GiB
+          # unpacked, and 64 KiB of metadata.
+          archive_limit=1610612736
+          unpacked_limit=2147483648
+          metadata_limit=65536
           name="pr-preview-$PR_NUMBER-$HEAD_SHA-$RUN_ATTEMPT"
           artifacts=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/artifacts?name=$name")
-          artifact_id=$(jq -er --arg head "$HEAD_SHA" --arg name "$name" --argjson run "$RUN_ID" '
+          artifact_id=$(jq -er --arg head "$HEAD_SHA" --arg name "$name" --argjson run "$RUN_ID" --argjson limit "$archive_limit" '
             [.artifacts[] | select(.name == $name)]
             | if length != 1 then error("the run must have exactly one artifact \($name)")
               elif .[0].expired then error("the artifact \($name) expired")
               elif .[0].workflow_run.id != $run or .[0].workflow_run.head_sha != $head then error("the artifact \($name) comes from another run")
-              elif .[0].size_in_bytes <= 0 or .[0].size_in_bytes > 1610612736 then error("the artifact \($name) is empty or larger than 1.5 GiB")
+              elif .[0].size_in_bytes <= 0 or .[0].size_in_bytes > $limit then error("the artifact \($name) is empty or too large")
               else .[0].id end
           ' <<<"$artifacts")
           echo "id=$artifact_id" >>"$GITHUB_OUTPUT"
           artifact=$(mktemp -d "$RUNNER_TEMP/pr-preview-artifact.XXXXXX")
           echo "path=$artifact" >>"$GITHUB_OUTPUT"
-          gh api "repos/$REPOSITORY/actions/artifacts/$artifact_id/zip" >"$artifact/artifact.zip"
-          test "$(stat --format '%s' "$artifact/artifact.zip")" -le 1610612736
-          test "$(unzip -Z1 "$artifact/artifact.zip" | LC_ALL=C sort)" = $'images.tar.gz\nmetadata.json'
-          unzip -q "$artifact/artifact.zip" images.tar.gz metadata.json -d "$artifact"
-          rm "$artifact/artifact.zip"
-          for file in images.tar.gz metadata.json; do
-            test -f "$artifact/$file" && test ! -L "$artifact/$file"
-          done
-          test "$(stat --format '%s' "$artifact/metadata.json")" -le 65536
 
-          # Decompress once, into a file the shell caps at 2 GiB (in KiB), the
-          # most a preview host unpacks. gzip fails on a corrupt or truncated
-          # archive and on trailing data.
-          if ! (ulimit -f 2097152 && timeout 5m gzip --decompress --stdout "$artifact/images.tar.gz" >"$artifact/images.tar"); then
+          # Writes a command's output to a file and stops one byte past the
+          # limit, so nothing oversized fills the runner's disk.
+          capped() {
+            local limit=$1 output=$2 status=0
+            shift 2
+            "$@" | head --bytes "$((limit + 1))" >"$output" || status=$?
+            if [ "$(stat --format '%s' "$output")" -gt "$limit" ]; then
+              echo "::error::${output##*/} is larger than $limit bytes"
+              return 1
+            fi
+            return "$status"
+          }
+          zip="$artifact/artifact.zip"
+          capped "$archive_limit" "$zip" gh api "repos/$REPOSITORY/actions/artifacts/$artifact_id/zip"
+          test "$(unzip -Z1 "$zip" | LC_ALL=C sort)" = $'images.tar.gz\nmetadata.json'
+          capped "$metadata_limit" "$artifact/metadata.json" unzip -p "$zip" metadata.json
+          capped "$archive_limit" "$artifact/images.tar.gz" unzip -p "$zip" images.tar.gz
+          rm "$zip"
+
+          # gzip fails on a corrupt or truncated archive and on trailing data.
+          tar_file="$artifact/images.tar"
+          if ! capped "$unpacked_limit" "$tar_file" timeout 5m gzip --decompress --stdout "$artifact/images.tar.gz"; then
             echo "::error::The preview archive is corrupt or unpacks to more than 2 GiB"
             exit 1
           fi
-          manifest=$(tar --extract --to-stdout --file "$artifact/images.tar" manifest.json)
-          jq -e 'type == "array" and length >= 1 and length <= 2 and all(.[]; (.RepoTags // []) | length >= 1)' <<<"$manifest" >/dev/null
+          # docker load takes image names from manifest.json, index.json, and
+          # repositories, so the archive may hold only those, the OCI layout
+          # marker, and content-addressed blobs, each once.
+          members=$(tar --list --file "$tar_file")
+          if [ -n "$(LC_ALL=C sort <<<"$members" | uniq -d)" ] ||
+            grep -Evq '^(manifest\.json|index\.json|oci-layout|repositories|blobs/|blobs/sha256/|blobs/sha256/[0-9a-f]{64})$' <<<"$members"; then
+            echo "::error::The preview archive holds a repeated or unexpected entry"
+            exit 1
+          fi
+          member() {
+            tar --extract --to-stdout --file "$tar_file" -- "$1"
+          }
+          # Every name the archive gives an image, without Docker Hub's
+          # implied prefix, must be exactly the preview tags, so loading it
+          # can't retag another image on the host.
+          expected=$(jq -cn --arg migration "$MIGRATION" '["pr-preview-app:build"] + if $migration == "true" then ["pr-preview-migration:build"] else [] end | sort')
+          manifest=$(member manifest.json)
+          {
+            jq -c '[.[] | .RepoTags // [] | .[]]' <<<"$manifest"
+            if grep -qx index.json <<<"$members"; then
+              member index.json | jq -c '[.manifests[] | .annotations // {} | .["io.containerd.image.name"] // empty]'
+            fi
+            if grep -qx repositories <<<"$members"; then
+              member repositories | jq -c '[to_entries[] | .key as $repository | .value | keys[] | "\($repository):\(.)"]'
+            fi
+          } >"$artifact/names.json"
+          if ! jq -se --argjson expected "$expected" '
+            map(map(sub("^docker\\.io/library/"; ""))) as $lists
+            | ($lists[0] | unique) == $expected and all($lists[]; unique - $expected == [])
+          ' "$artifact/names.json" >/dev/null; then
+            echo "::error::The preview archive names images other than exactly $(jq -r 'join(" and ")' <<<"$expected")"
+            exit 1
+          fi
+          if grep -qx index.json <<<"$members" && ! member index.json | jq -e '
+            all(.manifests[]; (.annotations // {})["org.opencontainers.image.ref.name"] // "build" | . == "build")
+          ' >/dev/null; then
+            echo "::error::The preview archive's index names a reference other than build"
+            exit 1
+          fi
+          jq -e --argjson expected "$expected" '
+            type == "array" and length == ($expected | length) and all(.[]; .RepoTags | length == 1)
+          ' <<<"$manifest" >/dev/null
           # The image ID is the digest of the image config, and each config
           # must carry this head, this repository, and the preview label. The
           # function returns explicitly, because errexit is off in a function
@@ -318,10 +362,10 @@ jobs:
               [.[] | select(.RepoTags | index($tag) or index("docker.io/library/" + $tag))]
               | if length == 1 then .[0].Config else empty end
             ' <<<"$manifest") || return 1
-            [[ "$config" =~ ^(blobs/sha256/)?([0-9a-f]{64})(\.json)?$ ]] || return 1
-            hex=${BASH_REMATCH[2]}
-            test "$(tar --extract --to-stdout --file "$artifact/images.tar" -- "$config" | sha256sum | cut -d ' ' -f 1)" = "$hex" || return 1
-            tar --extract --to-stdout --file "$artifact/images.tar" -- "$config" | jq -e \
+            [[ "$config" =~ ^blobs/sha256/([0-9a-f]{64})$ ]] || return 1
+            hex=${BASH_REMATCH[1]}
+            test "$(member "$config" | sha256sum | cut -d ' ' -f 1)" = "$hex" || return 1
+            member "$config" | jq -e \
               --arg architecture "${PLATFORM#linux/}" \
               --arg head "$HEAD_SHA" \
               --arg label "$LABEL" \
@@ -338,13 +382,11 @@ jobs:
             exit 1
           fi
           migration=$app
-          if [ "$(jq -r 'map(.RepoTags // []) | add | length' <<<"$manifest")" -gt 1 ]; then
-            if ! migration=$(image_id pr-preview-migration:build); then
-              echo "::error::The archive holds an image besides the app image that isn't a valid pr-preview-migration:build for $HEAD_SHA"
-              exit 1
-            fi
+          if [ "$MIGRATION" = true ] && ! migration=$(image_id pr-preview-migration:build); then
+            echo "::error::The archive lacks a valid pr-preview-migration:build image for $HEAD_SHA"
+            exit 1
           fi
-          rm "$artifact/images.tar"
+          rm "$tar_file"
           jq -e \
             --arg app "$app" \
             --arg head "$HEAD_SHA" \
@@ -358,24 +400,33 @@ jobs:
             echo "migration=$migration"
           } >>"$GITHUB_OUTPUT"
 
+      # A failed or refused deploy leaves the host as it was, so nothing here
+      # removes the previous preview after it.
       - name: Deploy the preview
         id: deploy
         if: steps.select.outputs.mode == 'deploy'
         env:
           APP_IMAGE: ${{ steps.artifact.outputs.app }}
           ARCHIVE: ${{ steps.artifact.outputs.path }}/images.tar.gz
-          DOMAIN: ${{ steps.config.outputs.domain }}
           HEAD_SHA: ${{ steps.select.outputs.head-sha }}
-          HEALTH_PATH: ${{ steps.config.outputs.health-path }}
           MIGRATION_IMAGE: ${{ steps.artifact.outputs.migration }}
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
           SSH_CONFIG: ${{ steps.ssh.outputs.config }}
+        # The images travel on the forced command's stdin, so neither this job
+        # nor the host needs a registry.
         run: |
-          set -euo pipefail
-          # The images travel on the forced command's stdin, so neither this
-          # job nor the host needs a registry.
           timeout 20m ssh -F "$SSH_CONFIG" pr-preview \
             "deploy $PR_NUMBER $APP_IMAGE $MIGRATION_IMAGE $HEAD_SHA" <"$ARCHIVE"
+
+      - name: Check the public preview
+        id: verify
+        if: steps.deploy.outcome == 'success'
+        env:
+          DOMAIN: ${{ steps.config.outputs.domain }}
+          HEALTH_PATH: ${{ steps.config.outputs.health-path }}
+          PR_NUMBER: ${{ steps.select.outputs.pull-request }}
+        run: |
+          set -euo pipefail
           url="https://$PR_NUMBER.$DOMAIN"
           curl --fail --silent --show-error --output /dev/null \
             --connect-timeout 5 --max-time 15 --retry 24 --retry-all-errors --retry-delay 5 \
@@ -388,13 +439,11 @@ jobs:
           fi
           echo "url=$url/" >>"$GITHUB_OUTPUT"
 
-      - name: Remove the failed preview
+      # The host deployed this head, but it doesn't answer publicly, so the
+      # preview goes rather than serve something unchecked.
+      - name: Remove the unhealthy preview
         id: cleanup
-        if: >-
-          always() &&
-          steps.select.outputs.mode == 'deploy' &&
-          steps.ssh.outcome == 'success' &&
-          steps.deploy.outcome != 'success'
+        if: always() && steps.deploy.outcome == 'success' && steps.verify.outcome != 'success'
         env:
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
           SSH_CONFIG: ${{ steps.ssh.outputs.config }}
@@ -408,8 +457,11 @@ jobs:
           SSH_CONFIG: ${{ steps.ssh.outputs.config }}
         run: timeout 10m ssh -F "$SSH_CONFIG" pr-preview "destroy $PR_NUMBER" </dev/null
 
-      # A removal for a pull request that never had a preview posts nothing,
-      # so only a deploy or a failed build creates the comment.
+      # One comment per pull request tells reviewers the preview's state. Its
+      # live marker means a preview may exist on the host, which the scheduled
+      # reconcile job reads. A removal for a pull request that never had a
+      # comment posts nothing, and a deploy that never reached the host
+      # changes nothing.
       - name: Update the preview comment
         if: always() && steps.select.outputs.mode != 'none'
         env:
@@ -424,21 +476,37 @@ jobs:
           REASON: ${{ steps.select.outputs.reason }}
           REPOSITORY: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          URL: ${{ steps.deploy.outputs.url }}
+          URL: ${{ steps.verify.outputs.url }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
         run: |
           set -euo pipefail
-          marker='<!-- pr-preview -->'
+          live=false
           create=false
           case "$MODE:$REASON" in
             deploy:built)
               create=true
-              if [ "$DEPLOY_OUTCOME" = success ]; then
-                state="Preview: $URL"$'\n\n'"Deployed from $HEAD_SHA."
-              elif [ "$CLEANUP_OUTCOME" = success ]; then
-                state="Deploying $HEAD_SHA failed, so the preview was removed. See [the deploy run]($RUN_URL)."
-              else
-                state="Deploying $HEAD_SHA failed, and removing the preview failed too. See [the deploy run]($RUN_URL)."
-              fi
+              case "$DEPLOY_OUTCOME" in
+                success)
+                  if [ "$VERIFY_OUTCOME" = success ]; then
+                    live=true
+                    state="Preview: $URL"$'\n\n'"Deployed from $HEAD_SHA."
+                  elif [ "$CLEANUP_OUTCOME" = success ]; then
+                    state="The preview of $HEAD_SHA didn't answer publicly, so it was removed. See [the deploy run]($RUN_URL)."
+                  else
+                    live=true
+                    state="The preview of $HEAD_SHA didn't answer publicly, and removing it failed. See [the deploy run]($RUN_URL)."
+                  fi
+                  ;;
+                failure|cancelled)
+                  # The host keeps a preview it had when a deploy fails.
+                  live=true
+                  state="Deploying $HEAD_SHA failed, so any earlier preview stays as it was. See [the deploy run]($RUN_URL)."
+                  ;;
+                *)
+                  echo "The deploy never reached the host, so the comment stays as it is"
+                  exit 0
+                  ;;
+              esac
               ;;
             destroy:build-failed)
               create=true
@@ -457,9 +525,14 @@ jobs:
               ;;
           esac
           if [ "$MODE" = destroy ] && [ "$DESTROY_OUTCOME" != success ]; then
+            live=true
             state="Removing the preview failed. See [the deploy run]($RUN_URL)."
           fi
-          body="$marker"$'\n'"$state"
+          body='<!-- pr-preview -->'
+          if [ "$live" = true ]; then
+            body+=$'\n<!-- pr-preview: live -->'
+          fi
+          body+=$'\n'"$state"
           comments=$(gh api --paginate "repos/$REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->"))) | .id')
           comment=${comments%%$'\n'*}
@@ -470,7 +543,7 @@ jobs:
           fi
 
       - name: Delete the consumed artifact
-        if: steps.deploy.outcome == 'success'
+        if: steps.verify.outcome == 'success'
         env:
           ARTIFACT_ID: ${{ steps.artifact.outputs.id }}
           GH_TOKEN: ${{ github.token }}
@@ -483,7 +556,9 @@ jobs:
       # Preview archives share the Actions storage quota with everything
       # else, so an archive goes once its pull request closes or moves to
       # another head. An archive of a current head may still wait for its
-      # deploy in this workflow's queue, so it stays until it expires.
+      # deploy in this workflow's queue, so it stays until it expires. The
+      # whole list is read before anything is deleted, because deleting while
+      # paging would shift the pages.
       - name: Delete stale preview artifacts
         if: always() && steps.select.outputs.mode != 'none'
         env:
@@ -491,9 +566,11 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          listed=$(mktemp "$RUNNER_TEMP/pr-preview-artifacts.XXXXXX")
+          gh api --paginate "repos/$REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and (.name | startswith("pr-preview-"))) | [.id, .name] | @tsv' >"$listed"
           declare -A heads=()
           while IFS=$'\t' read -r id name; do
-            [ -n "$id" ] || continue
             [[ "$name" =~ ^pr-preview-([1-9][0-9]{0,5})-([0-9a-f]{40})-[1-9][0-9]*$ ]] || continue
             number=${BASH_REMATCH[1]}
             sha=${BASH_REMATCH[2]}
@@ -503,9 +580,128 @@ jobs:
             if [ "${heads[$number]}" != "$sha" ]; then
               gh api --method DELETE "repos/$REPOSITORY/actions/artifacts/$id"
             fi
-          done < <(gh api --paginate "repos/$REPOSITORY/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.expired == false and (.name | startswith("pr-preview-"))) | [.id, .name] | @tsv')
+          done <"$listed"
 
       - name: Remove the key and artifact files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP"/pr-preview-*
+
+  # A pull request with merge conflicts gets no build runs, so when it stops
+  # qualifying, no teardown run reports it. This job finds previews whose
+  # comment says they may be live while their pull request no longer
+  # qualifies. It reads only GitHub, so it needs neither the environment nor
+  # a runner of the queue.
+  reconcile-plan:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      issues: read
+      pull-requests: read
+    outputs:
+      pull-requests: ${{ steps.plan.outputs.pull-requests }}
+    steps:
+      - name: Find previews of pull requests that stopped qualifying
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          default_branch=$(gh api "repos/$REPOSITORY" --jq .default_branch)
+          # Closing, unlabeling, drafting, or retargeting a pull request
+          # updates it, so the pull requests updated in the last two days
+          # cover every change since the previous scheduled runs.
+          since=$(date --utc --date '2 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          candidates=$(gh api --method GET "repos/$REPOSITORY/pulls" \
+            -f state=all -f sort=updated -f direction=desc -f per_page=100 \
+            | jq -c --arg base "$default_branch" --arg repository "$REPOSITORY" --arg since "$since" '
+              [.[] | select(.updated_at >= $since and .head.repo.full_name == $repository and .base.repo.full_name == $repository)
+                | select((.state == "open" and .draft == false and .base.ref == $base and any(.labels[]; .name == "pr-preview")) | not)
+                | .number]
+            ')
+          stale='[]'
+          for number in $(jq -r '.[]' <<<"$candidates"); do
+            live=$(gh api --paginate "repos/$REPOSITORY/issues/$number/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->\n<!-- pr-preview: live -->"))) | .id')
+            if [ -n "$live" ]; then
+              stale=$(jq -c --argjson number "$number" '. + [$number]' <<<"$stale")
+            fi
+          done
+          echo "pull-requests=$stale" >>"$GITHUB_OUTPUT"
+
+  reconcile:
+    needs: reconcile-plan
+    if: needs.reconcile-plan.outputs.pull-requests != '[]'
+    runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    concurrency:
+      group: ${{ vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository) }}
+      cancel-in-progress: false
+      queue: max
+    environment:
+      name: pr-preview
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the preview configuration
+        id: config
+        uses: ./.github/actions/pr-preview-config
+
+      - name: Connect to the preview host
+        id: ssh
+        uses: ./.github/actions/pr-preview-ssh
+        with:
+          age-key: ${{ secrets.SOPS_AGE_KEY }}
+          deploy-key-file: ${{ steps.config.outputs.deploy-key-file }}
+          deploy-key-path: ${{ steps.config.outputs.deploy-key-path }}
+          deploy-key-fingerprint: ${{ steps.config.outputs.deploy-key-fingerprint }}
+          host: ${{ steps.config.outputs.host }}
+          host-user: ${{ steps.config.outputs.host-user }}
+          host-public-key: ${{ steps.config.outputs.host-public-key }}
+
+      # Each pull request is checked again, because it may qualify again by
+      # the time this job leaves the queue.
+      - name: Remove the previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL_REQUESTS: ${{ needs.reconcile-plan.outputs.pull-requests }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SSH_CONFIG: ${{ steps.ssh.outputs.config }}
+        run: |
+          set -euo pipefail
+          default_branch=$(gh api "repos/$REPOSITORY" --jq .default_branch)
+          failed=false
+          for number in $(jq -r '.[] | select(type == "number" and . >= 1 and . <= 999999)' <<<"$PULL_REQUESTS"); do
+            pr=$(gh api "repos/$REPOSITORY/pulls/$number")
+            if jq -e --arg base "$default_branch" '
+              .state == "open" and .draft == false and .base.ref == $base and any(.labels[]; .name == "pr-preview")
+            ' <<<"$pr" >/dev/null; then
+              echo "::notice::Pull request $number qualifies for a preview again"
+              continue
+            fi
+            if timeout 10m ssh -F "$SSH_CONFIG" pr-preview "destroy $number" </dev/null; then
+              body=$'<!-- pr-preview -->\nThe preview was removed.'
+            else
+              failed=true
+              body=$'<!-- pr-preview -->\n<!-- pr-preview: live -->\n'"Removing the preview failed. See [the reconcile run]($RUN_URL)."
+            fi
+            comments=$(gh api --paginate "repos/$REPOSITORY/issues/$number/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->"))) | .id')
+            comment=${comments%%$'\n'*}
+            if [ -n "$comment" ]; then
+              gh api --method PATCH "repos/$REPOSITORY/issues/comments/$comment" -f body="$body" >/dev/null
+            fi
+          done
+          test "$failed" = false
+
+      - name: Remove the key files
         if: always()
         run: rm -rf -- "$RUNNER_TEMP"/pr-preview-*

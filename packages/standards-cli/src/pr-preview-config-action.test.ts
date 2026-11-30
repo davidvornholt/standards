@@ -103,6 +103,16 @@ describe('pr-preview configuration', () => {
 describe('pr-preview configuration errors', () => {
   it.each([
     ['invalid JSON', '{', '.github/pr-preview.json is not valid JSON'],
+    [
+      'an empty file',
+      ' \n',
+      '.github/pr-preview.json must hold exactly one JSON document',
+    ],
+    [
+      'two documents',
+      `${JSON.stringify(VALID)}\n${JSON.stringify(VALID)}`,
+      '.github/pr-preview.json must hold exactly one JSON document',
+    ],
     ['an array', [], 'the configuration must be a JSON object'],
     [
       'an unknown key',

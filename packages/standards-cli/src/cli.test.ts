@@ -912,7 +912,7 @@ const canonicalWorkflowPaths = (
 // This merge-time ratchet keeps configurable routing on the exact compatible
 // canonical jobs. It catches accidental workflow drift after review; it does
 // not authorize a request before CodeBuild starts a runner for the queued job.
-const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 33;
+const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 37;
 const QUALITY_JOB_NAME = 'quality';
 const CODEBUILD_JOB_TIMEOUT_MINUTES = 30;
 const LOOKUP_JOB_TIMEOUT_MINUTES = 5;
@@ -948,6 +948,14 @@ const CONFIGURABLE_RUNNER_CONTRACTS = {
     timeoutMinutes: LOOKUP_JOB_TIMEOUT_MINUTES,
   },
   '.github/workflows/pr-preview-deploy.yml:preview': {
+    runner: CODEBUILD_RUNNER,
+    timeoutMinutes: CODEBUILD_JOB_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/pr-preview-deploy.yml:reconcile-plan': {
+    runner: CODEBUILD_RUNNER,
+    timeoutMinutes: LOOKUP_JOB_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/pr-preview-deploy.yml:reconcile': {
     runner: CODEBUILD_RUNNER,
     timeoutMinutes: CODEBUILD_JOB_TIMEOUT_MINUTES,
   },

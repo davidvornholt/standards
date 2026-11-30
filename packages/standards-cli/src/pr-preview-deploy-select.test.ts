@@ -19,8 +19,11 @@ const HEAD = 'a'.repeat(40);
 const OTHER_HEAD = 'b'.repeat(40);
 const MERGE_BASE = 'c'.repeat(40);
 const RUN_ID = '100';
+const BRANCH = 'feature';
+const BUILD_PATH = '.github/workflows/pr-preview-build.yml';
 const PREVIEW_FILES = [
   '.github/actions/pr-preview-config/action.yml',
+  '.github/actions/pr-preview-ssh/action.yml',
   '.github/workflows/pr-preview-build.yml',
   '.github/workflows/pr-preview-deploy.yml',
 ];
@@ -32,10 +35,31 @@ type Scenario = {
   readonly runAttempt?: number;
   readonly path?: string;
   readonly listsPullRequest?: boolean;
+  // Whether GitHub still links the head commit to the pull request.
+  readonly commitLinked?: boolean;
   readonly pullRequest?: Record<string, unknown>;
-  readonly newerRun?: boolean;
+  readonly newerRun?: {
+    readonly branch?: string;
+    readonly conclusion?: string | null;
+    // The page of the run list it appears on, after a full first page.
+    readonly secondPage?: boolean;
+  };
   readonly changedFile?: string;
 };
+
+const buildRun = (
+  id: number,
+  runNumber: number,
+  conclusion: string | null,
+  branch = BRANCH,
+) => ({
+  id,
+  runNumber,
+  conclusion,
+  path: BUILD_PATH,
+  headBranch: branch,
+  headRepository: { fullName: REPOSITORY },
+});
 
 const openPullRequest = {
   number: 7,
@@ -52,12 +76,14 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
   const conclusion = scenario.conclusion ?? 'success';
   gh.set(`${repo}/actions/runs/${RUN_ID}`, {
     id: Number(RUN_ID),
-    path: scenario.path ?? '.github/workflows/pr-preview-build.yml',
+    path: scenario.path ?? BUILD_PATH,
     event: 'pull_request',
     status: 'completed',
     conclusion,
     runAttempt: scenario.runAttempt ?? 1,
+    runNumber: 10,
     headSha: HEAD,
+    headBranch: BRANCH,
     headRepository: { fullName: REPOSITORY },
     pullRequests: scenario.listsPullRequest === false ? [] : [{ number: 7 }],
   });
@@ -68,34 +94,39 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
     ],
   });
   const pullRequest = { ...openPullRequest, ...scenario.pullRequest };
-  gh.set(`${repo}/commits/${HEAD}/pulls?per_page=100`, [pullRequest]);
-  gh.set(`${repo}/pulls/7`, pullRequest);
   gh.set(
-    `${repo}/actions/workflows/pr-preview-build.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=100`,
-    {
-      totalCount: scenario.newerRun === true ? 2 : 1,
-      workflowRuns: [
-        {
-          id: Number(RUN_ID),
-          runNumber: 10,
-          conclusion,
-          path: '.github/workflows/pr-preview-build.yml',
-          headRepository: { fullName: REPOSITORY },
-        },
-        ...(scenario.newerRun === true
-          ? [
-              {
-                id: 101,
-                runNumber: 11,
-                conclusion: null,
-                path: '.github/workflows/pr-preview-build.yml',
-                headRepository: { fullName: REPOSITORY },
-              },
-            ]
-          : []),
-      ],
-    },
+    `${repo}/commits/${HEAD}/pulls?per_page=100`,
+    scenario.commitLinked === false ? [] : [pullRequest],
   );
+  gh.set(`${repo}/pulls?state=all&head=owner:${BRANCH}&per_page=100`, [
+    pullRequest,
+  ]);
+  gh.set(`${repo}/pulls/7`, pullRequest);
+  const runs = `${repo}/actions/workflows/pr-preview-build.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=100`;
+  const newer =
+    scenario.newerRun === undefined
+      ? []
+      : [
+          buildRun(
+            101,
+            11,
+            scenario.newerRun.conclusion ?? null,
+            scenario.newerRun.branch,
+          ),
+        ];
+  const fullPage = Array.from({ length: 100 }, (_, index) =>
+    buildRun(index + 1, index + 1, 'success'),
+  );
+  if (scenario.newerRun?.secondPage === true) {
+    gh.set(runs, { workflowRuns: fullPage });
+    gh.page(runs, 2, {
+      workflowRuns: [buildRun(Number(RUN_ID), 10, conclusion), ...newer],
+    });
+  } else {
+    gh.set(runs, {
+      workflowRuns: [buildRun(Number(RUN_ID), 10, conclusion), ...newer],
+    });
+  }
   gh.set(`${repo}/compare/main...${HEAD}`, {
     mergeBaseCommit: { sha: MERGE_BASE },
   });
@@ -153,8 +184,43 @@ describe('pr-preview deploy selection', () => {
     },
   );
 
-  it('removes the preview when the build fails', () => {
-    const { result, outputs } = select({ conclusion: 'failure' });
+  it('deploys a successful build even when a newer run of the head is queued', () => {
+    const { result, outputs } = select({ newerRun: {} });
+
+    expect(result.status).toBe(0);
+    expect(outputs.mode).toBe('deploy');
+  });
+
+  it('finds a closed pull request through its head branch', () => {
+    const { result, outputs } = select({
+      build: 'skipped',
+      teardown: 'success',
+      listsPullRequest: false,
+      commitLinked: false,
+      pullRequest: { state: 'closed' },
+    });
+
+    expect(result.status).toBe(0);
+    expect(outputs.mode).toBe('destroy');
+    expect(outputs['pull-request']).toBe('7');
+  });
+});
+
+describe('pr-preview deploy selection after a failed build', () => {
+  it.each<[string, Scenario]>([
+    ['the build fails', { conclusion: 'failure' }],
+    ['the build times out', { conclusion: 'timed_out' }],
+    ['a build is cancelled without a newer run', { conclusion: 'cancelled' }],
+    [
+      'a cancelled build has only a newer run of another branch',
+      { conclusion: 'cancelled', newerRun: { branch: 'other' } },
+    ],
+    [
+      'a cancelled build has only a newer run that skipped',
+      { conclusion: 'cancelled', newerRun: { conclusion: 'skipped' } },
+    ],
+  ])('removes the preview when %s', (_label, scenario) => {
+    const { result, outputs } = select(scenario);
 
     expect(result.status).toBe(0);
     expect(outputs.mode).toBe('destroy');
@@ -192,7 +258,14 @@ describe('pr-preview deploy selection', () => {
       'a build of a pull request that stopped qualifying',
       { pullRequest: { draft: true } },
     ],
-    ['a build that a newer run for the same head replaced', { newerRun: true }],
+    [
+      'a cancelled build that a newer run replaced',
+      { conclusion: 'cancelled', newerRun: {} },
+    ],
+    [
+      'a cancelled build that a newer run on a later page replaced',
+      { conclusion: 'cancelled', newerRun: { secondPage: true } },
+    ],
     ['a run that has a newer attempt', { runAttempt: 2 }],
     [
       'a pull request from a fork',

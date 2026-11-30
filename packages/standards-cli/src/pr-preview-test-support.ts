@@ -19,6 +19,10 @@ export const PR_PREVIEW_CONFIG_ACTION = join(
   ACTUAL_UPSTREAM,
   '.github/actions/pr-preview-config/action.yml',
 );
+export const PR_PREVIEW_SSH_ACTION = join(
+  ACTUAL_UPSTREAM,
+  '.github/actions/pr-preview-ssh/action.yml',
+);
 export const PR_PREVIEW_BUILD = join(
   ACTUAL_UPSTREAM,
   '.github/workflows/pr-preview-build.yml',
@@ -30,7 +34,9 @@ export const PR_PREVIEW_DEPLOY = join(
 
 // Answers `gh api <path>` from the fixture file named after the path, fails
 // like gh does on a 404 when there is none, applies --jq, and logs each
-// request that changes something instead of answering it.
+// request that changes something instead of answering it. A GET request's -f
+// fields become its query string. With --paginate it serves the pages <file>,
+// <file>.2, and so on, and fails at a page <file>.N.fail.
 const GH_SHIM = `#!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ]
@@ -38,29 +44,52 @@ shift
 path=
 jq_filter=
 method=GET
+paginate=false
+fields=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --jq) jq_filter=$2; shift 2 ;;
-    --method) method=$2; shift 2 ;;
-    --paginate) shift ;;
-    -f) printf '%s\\n' "$2" >>"$GH_FIXTURES/bodies.log"; shift 2 ;;
+    --method|-X) method=$2; shift 2 ;;
+    --paginate) paginate=true; shift ;;
+    -f) fields+=("$2"); shift 2 ;;
     *) path=$1; shift ;;
   esac
 done
 if [ "$method" != GET ]; then
   printf '%s %s\\n' "$method" "$path" >>"$GH_FIXTURES/calls.log"
+  for field in "\${fields[@]}"; do
+    printf '%s\\n' "$field" >>"$GH_FIXTURES/bodies.log"
+  done
   exit 0
 fi
-file="$GH_FIXTURES/$(printf '%s' "$path" | tr -c 'A-Za-z0-9' '_')"
+for field in "\${fields[@]}"; do
+  case "$path" in
+    *\\?*) path+="&$field" ;;
+    *) path+="?$field" ;;
+  esac
+done
+base="$GH_FIXTURES/$(printf '%s' "$path" | tr -c 'A-Za-z0-9' '_')"
+file=$base
 if [ ! -f "$file" ]; then
   echo "gh: Not Found (HTTP 404)" >&2
   exit 1
 fi
-if [ -n "$jq_filter" ]; then
-  jq -r "$jq_filter" "$file"
-else
-  cat "$file"
-fi
+page=1
+while :; do
+  if [ -n "$jq_filter" ]; then
+    jq -r "$jq_filter" "$file"
+  else
+    cat "$file"
+  fi
+  [ "$paginate" = true ] || break
+  page=$((page + 1))
+  if [ -f "$base.$page.fail" ]; then
+    echo "gh: Server Error (HTTP 502)" >&2
+    exit 1
+  fi
+  file="$base.$page"
+  [ -f "$file" ] || break
+done
 `;
 
 const EXECUTABLE_MODE = 0o755;
@@ -70,6 +99,8 @@ export type GhFixtures = {
   readonly dir: string;
   // Fixtures are written in camelCase and served in GitHub's snake_case.
   readonly set: (path: string, body: Json | Uint8Array) => void;
+  // Serves a later page of a paginated read, or fails at it.
+  readonly page: (path: string, page: number, body: Json | 'fail') => void;
   readonly calls: () => ReadonlyArray<string>;
   readonly bodies: () => string;
 };
@@ -86,6 +117,14 @@ export const ghFixtures = (): GhFixtures => {
         join(dir, path.replace(PATH_SEPARATOR, '_')),
         body instanceof Uint8Array ? body : JSON.stringify(snakeCase(body)),
       );
+    },
+    page: (path, page, body) => {
+      const file = join(dir, `${path.replace(PATH_SEPARATOR, '_')}.${page}`);
+      if (body === 'fail') {
+        writeFileSync(`${file}.fail`, '');
+      } else {
+        writeFileSync(file, JSON.stringify(snakeCase(body)));
+      }
     },
     calls: () =>
       readLog(join(dir, 'calls.log'))
@@ -109,18 +148,26 @@ export const runStep = (
     cwd,
     gh,
     env,
+    transform = (script) => script,
+    tools = [],
   }: {
     readonly file: string;
     readonly step: string;
     readonly cwd: string;
     readonly gh: GhFixtures;
     readonly env: ReadonlyArray<readonly [string, string]>;
+    // Rewrites the script first, such as to lower a size limit.
+    readonly transform?: (script: string) => string;
+    // More stand-in commands, by name, next to gh.
+    readonly tools?: ReadonlyArray<readonly [string, string]>;
   },
   baseEnv: Readonly<Record<string, string | undefined>>,
 ): StepRun => {
   const bin = mkTmp('pr-preview-bin-');
-  write(bin, 'gh', GH_SHIM);
-  chmodSync(join(bin, 'gh'), EXECUTABLE_MODE);
+  for (const [name, script] of [['gh', GH_SHIM] as const, ...tools]) {
+    write(bin, name, script);
+    chmodSync(join(bin, name), EXECUTABLE_MODE);
+  }
   const output = join(mkTmp('pr-preview-output-'), 'github-output');
   const result = runProcess(
     'bash',
@@ -131,7 +178,7 @@ export const runStep = (
       '-eo',
       'pipefail',
       '-c',
-      yamlRunScript(file, step),
+      transform(yamlRunScript(file, step)),
     ],
     {
       ...baseEnv,
@@ -251,8 +298,19 @@ export const zipArchive = (
 
 export type PreviewImage = {
   readonly tag: string;
+  readonly extraTags?: ReadonlyArray<string>;
   readonly architecture?: string;
   readonly labels: Readonly<Record<string, string>>;
+};
+
+export type ArchiveShape = {
+  // OCI index.json and legacy repositories contents, which `docker load`
+  // also reads names from.
+  readonly index?: Json;
+  readonly repositories?: Json;
+  readonly extraMembers?: ReadonlyArray<readonly [string, string]>;
+  // A member that the archive holds twice.
+  readonly duplicate?: string;
 };
 
 // A gzipped image archive in the layout `docker image save` writes with the
@@ -260,6 +318,7 @@ export type PreviewImage = {
 export const imageArchive = (
   images: ReadonlyArray<PreviewImage>,
   baseEnv: Readonly<Record<string, string | undefined>>,
+  shape: ArchiveShape = {},
 ): { readonly archive: Uint8Array; readonly ids: ReadonlyArray<string> } => {
   const dir = mkTmp('pr-preview-images-');
   const ids: Array<string> = [];
@@ -275,15 +334,32 @@ export const imageArchive = (
     ids.push(`sha256:${hex}`);
     return Object.fromEntries([
       ['Config', `blobs/sha256/${hex}`],
-      ['RepoTags', [image.tag]],
+      ['RepoTags', [image.tag, ...(image.extraTags ?? [])]],
       ['Layers', []],
     ]);
   });
   write(dir, 'manifest.json', JSON.stringify(manifest));
+  const members = ['manifest.json', 'blobs'];
+  const extras: ReadonlyArray<readonly [string, string]> = [
+    ...(shape.index === undefined
+      ? []
+      : [['index.json', JSON.stringify(shape.index)] as const]),
+    ...(shape.repositories === undefined
+      ? []
+      : [['repositories', JSON.stringify(shape.repositories)] as const]),
+    ...(shape.extraMembers ?? []),
+  ];
+  for (const [name, content] of extras) {
+    write(dir, name, content);
+    members.push(name);
+  }
+  if (shape.duplicate !== undefined) {
+    members.push(shape.duplicate);
+  }
   const tar = runProcess(
     'tar',
     dir,
-    ['--create', '--gzip', '--file', 'images.tar.gz', 'manifest.json', 'blobs'],
+    ['--create', '--gzip', '--file', 'images.tar.gz', ...members],
     baseEnv,
   );
   if (tar.status !== 0) {

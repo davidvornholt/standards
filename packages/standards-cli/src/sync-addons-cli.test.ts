@@ -3,7 +3,7 @@
 
 import { afterEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
@@ -56,7 +56,7 @@ const init = (up: string, consumer: string): RunResult =>
 describe('add-ons', () => {
   const addonPolicy = '{ "payload": "core", "addons": ["extra"] }\n';
   const coreLock = ['AGENTS.md', 'core-managed/a.txt', 'sync-standards.json'];
-  const withAddon = (): string => {
+  const withAddon = (paths: ReadonlyArray<string> = ['extra']): string => {
     const up = buildUpstream();
     const manifest = JSON.parse(read(up, 'sync-standards.json')) as Record<
       string,
@@ -65,9 +65,11 @@ describe('add-ons', () => {
     write(
       up,
       'sync-standards.json',
-      JSON.stringify({ ...manifest, addons: { extra: { paths: ['extra'] } } }),
+      JSON.stringify({ ...manifest, addons: { extra: { paths } } }),
     );
-    write(up, 'extra/c.txt', 'extra\n');
+    for (const path of paths) {
+      write(up, `${path}/c.txt`, 'extra\n');
+    }
     return up;
   };
 
@@ -112,6 +114,25 @@ describe('add-ons', () => {
     ).toBe(0);
     expect(existsSync(join(consumer, 'extra/c.txt'))).toBe(false);
     expect(lockedPaths(consumer)).toEqual(coreLock);
+  });
+
+  it('asks for a sync when the lock lacks one path of a selected add-on', () => {
+    const up = withAddon(['extra', 'more']);
+    const consumer = newConsumer(addonPolicy);
+    expect(init(up, consumer).status).toBe(0);
+    const lock = JSON.parse(read(consumer, 'sync-standards.lock')) as {
+      files: Record<string, string>;
+    };
+    const { 'more/c.txt': _removed, ...files } = lock.files;
+    write(consumer, 'sync-standards.lock', JSON.stringify({ ...lock, files }));
+    rmSync(join(consumer, 'more'), { recursive: true });
+
+    const result = run(consumer, ['check', '--dir', consumer]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'run `standards sync` to add the selected add-on extra',
+    );
   });
 
   it('refuses an add-on the source does not offer before writing anything', () => {

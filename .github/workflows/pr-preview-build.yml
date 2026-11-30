@@ -94,10 +94,13 @@ jobs:
         run: bash "$PREPARE_SCRIPT"
 
       # CodeBuild pulls BuildKit from Google's Docker Hub mirror, because
-      # Docker Hub rate-limits it and exempts GitHub-hosted runners.
+      # Docker Hub rate-limits it and exempts GitHub-hosted runners. The build
+      # writes nothing, so it neither caches the Buildx binary nor uploads
+      # build records to the Actions cache and artifacts.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
         with:
+          cache-binary: false
           driver-opts: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'image=mirror.gcr.io/moby/buildkit:buildx-stable-1' || '' }}
 
       - name: Log in to read the layer cache
@@ -109,6 +112,9 @@ jobs:
 
       - name: Build the app image
         uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
         with:
           context: ${{ steps.config.outputs.app-context }}
           file: ${{ steps.config.outputs.app-dockerfile }}
@@ -127,6 +133,9 @@ jobs:
       - name: Build the migration image
         if: steps.config.outputs.migration == 'true'
         uses: docker/build-push-action@v7
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+          DOCKER_BUILD_SUMMARY: false
         with:
           context: ${{ steps.config.outputs.migration-context }}
           file: ${{ steps.config.outputs.migration-dockerfile }}

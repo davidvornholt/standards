@@ -269,8 +269,12 @@ export const unsyncedAddons = (
   readonly missing: ReadonlyArray<string>;
   readonly extra: ReadonlyArray<string>;
 } => ({
-  missing: addons.filter(
-    (name) => ownedBy(addonPaths(manifest, [name]), files).length === 0,
+  // Every declared path needs a locked file, so a lock that lost one of an
+  // add-on's paths, such as after the add-on gained a path, counts as missing.
+  missing: addons.filter((name) =>
+    addonPaths(manifest, [name]).some(
+      (path) => ownedBy([path], files).length === 0,
+    ),
   ),
   extra: [...manifest.addons]
     .filter(

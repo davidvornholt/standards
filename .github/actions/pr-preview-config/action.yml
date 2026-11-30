@@ -84,6 +84,16 @@ runs:
           echo "::error file=$config::$config must be a regular file; the declarative-infra skill's pull request previews reference describes it"
           exit 1
         fi
+        # jq would validate each of several documents in turn, and none at all
+        # in an empty file.
+        if ! documents=$(jq -s length "$config" 2>/dev/null); then
+          echo "::error file=$config::$config is not valid JSON"
+          exit 1
+        fi
+        if [ "$documents" != 1 ]; then
+          echo "::error file=$config::$config must hold exactly one JSON document"
+          exit 1
+        fi
         # Prints one "error <message>" line per problem, or one "<output>=<value>"
         # line per output when there is none.
         if ! result=$(jq -r '
@@ -164,7 +174,7 @@ runs:
               | "\(.key)=\(.value)"
             end
         ' "$config"); then
-          echo "::error file=$config::$config is not valid JSON"
+          echo "::error file=$config::$config could not be validated"
           exit 1
         fi
         if grep -q '^error ' <<<"$result"; then

@@ -1,0 +1,87 @@
+name: Connect to the pull request preview host
+description: Decrypt the preview deploy key and write an SSH configuration for the preview host
+
+# Synced from davidvornholt/standards as part of the pr-preview add-on. The
+# key and the SSH configuration go to files under $RUNNER_TEMP whose names
+# start with pr-preview-, which the calling job removes when it ends. Callers
+# pass the outputs of the pr-preview-config action.
+
+inputs:
+  age-key:
+    description: Age key that decrypts the deploy key file
+    required: true
+  deploy-key-file:
+    description: SOPS file that holds the preview deploy key
+    required: true
+  deploy-key-path:
+    description: Dotted path of the deploy key inside that file
+    required: true
+  deploy-key-fingerprint:
+    description: SHA256 fingerprint the deploy key must have
+    required: true
+  host:
+    description: DNS name of the preview host
+    required: true
+  host-user:
+    description: SSH user whose forced command runs the previews
+    required: true
+  host-public-key:
+    description: The host's SSH public key, as <key-type> <base64-key>
+    required: true
+
+outputs:
+  config:
+    description: SSH configuration file whose host alias pr-preview reaches the preview host
+    value: ${{ steps.configure.outputs.config }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the deploy key
+      id: deploy-key
+      uses: ./.github/actions/sops-secret
+      with:
+        age-key: ${{ inputs.age-key }}
+        secret-file: ${{ inputs.deploy-key-file }}
+        secret-root: document
+        secret-key: ${{ inputs.deploy-key-path }}
+
+    - name: Configure SSH to the preview host
+      id: configure
+      shell: bash
+      env:
+        DEPLOY_KEY: ${{ steps.deploy-key.outputs.value }}
+        DEPLOY_KEY_FILE: ${{ inputs.deploy-key-file }}
+        FINGERPRINT: ${{ inputs.deploy-key-fingerprint }}
+        HOST: ${{ inputs.host }}
+        HOST_PUBLIC_KEY: ${{ inputs.host-public-key }}
+        HOST_USER: ${{ inputs.host-user }}
+      run: |
+        set -euo pipefail
+        umask 077
+        key=$(mktemp "$RUNNER_TEMP/pr-preview-ssh-key.XXXXXX")
+        known_hosts=$(mktemp "$RUNNER_TEMP/pr-preview-known-hosts.XXXXXX")
+        config=$(mktemp "$RUNNER_TEMP/pr-preview-ssh-config.XXXXXX")
+        printf '%s\n' "$DEPLOY_KEY" >"$key"
+        actual=$(ssh-keygen -l -E sha256 -f "$key" | awk '{print $2}')
+        if [ "$actual" != "$FINGERPRINT" ]; then
+          echo "::error::The deploy key in $DEPLOY_KEY_FILE has the fingerprint $actual, not the configured $FINGERPRINT"
+          exit 1
+        fi
+        printf '%s %s\n' "$HOST" "$HOST_PUBLIC_KEY" >"$known_hosts"
+        cat >"$config" <<EOF
+        Host pr-preview
+          HostName $HOST
+          User $HOST_USER
+          IdentityFile $key
+          IdentitiesOnly yes
+          UserKnownHostsFile $known_hosts
+          GlobalKnownHostsFile /dev/null
+          StrictHostKeyChecking yes
+          BatchMode yes
+          RequestTTY no
+          ConnectTimeout 15
+          ServerAliveInterval 15
+          ServerAliveCountMax 8
+        EOF
+        echo "config=$config" >>"$GITHUB_OUTPUT"

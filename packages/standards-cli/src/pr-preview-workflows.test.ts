@@ -5,21 +5,17 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import process from 'node:process';
 import { parse as parseYaml } from 'yaml';
 import {
   ACTUAL_UPSTREAM,
   cleanupTmpDirs,
-  mkTmp,
   yamlRunScript,
 } from './cli-test-support';
 import {
-  ghFixtures,
   PR_PREVIEW_BUILD,
   PR_PREVIEW_DEPLOY,
-  runStep,
+  PR_PREVIEW_SSH_ACTION,
 } from './pr-preview-test-support';
-import type { Json } from './standards-workflow-test-support';
 
 afterEach(cleanupTmpDirs);
 
@@ -31,11 +27,15 @@ const expression = (body: string): string => `\${{ ${body} }}`;
 
 type Step = {
   readonly name?: string;
+  readonly id?: string;
+  readonly if?: string;
   readonly uses?: string;
+  readonly env?: Record<string, unknown>;
   readonly with?: Record<string, unknown>;
 };
 type Job = {
   readonly if?: string;
+  readonly needs?: string;
   readonly permissions?: unknown;
   readonly environment?: unknown;
   readonly concurrency?: unknown;
@@ -54,12 +54,27 @@ const build = readWorkflow(PR_PREVIEW_BUILD);
 const deploy = readWorkflow(PR_PREVIEW_DEPLOY);
 const buildText = readFileSync(PR_PREVIEW_BUILD, 'utf8');
 const deployText = readFileSync(PR_PREVIEW_DEPLOY, 'utf8');
+const sshText = readFileSync(PR_PREVIEW_SSH_ACTION, 'utf8');
 const job = (workflow: Workflow, name: string): Job => {
   const found = workflow.jobs[name];
   if (found === undefined) {
     throw new Error(`missing job ${name}`);
   }
   return found;
+};
+const stepWithId = (found: Job, id: string): Step => {
+  const match = found.steps.find((candidate) => candidate.id === id);
+  if (match === undefined) {
+    throw new Error(`missing step ${id}`);
+  }
+  return match;
+};
+const QUEUE = {
+  group: expression(
+    "vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository)",
+  ),
+  'cancel-in-progress': false,
+  queue: 'max',
 };
 
 describe('pr-preview build workflow', () => {
@@ -93,6 +108,28 @@ describe('pr-preview build workflow', () => {
     expect(steps[0]?.uses).toBeUndefined();
   });
 
+  it('writes neither Actions caches nor build records', () => {
+    const { steps } = job(build, 'build');
+    const buildx = steps.find(
+      (candidate) => candidate.uses === 'docker/setup-buildx-action@v4',
+    );
+    expect(buildx?.with?.['cache-binary']).toBe(false);
+    const builds = steps.filter(
+      (candidate) => candidate.uses === 'docker/build-push-action@v7',
+    );
+    expect(builds).toHaveLength(2);
+    for (const image of builds) {
+      expect(image.env).toEqual(
+        Object.fromEntries([
+          ['DOCKER_BUILD_RECORD_UPLOAD', false],
+          ['DOCKER_BUILD_SUMMARY', false],
+        ]),
+      );
+      expect(String(image.with?.['cache-from'])).toStartWith('type=registry,');
+      expect(image.with?.['cache-to']).toBeUndefined();
+    }
+  });
+
   it('uploads the archive and metadata the deploy expects', () => {
     const upload = job(build, 'build').steps.find(
       (step) => step.uses === 'actions/upload-artifact@v7',
@@ -111,10 +148,12 @@ describe('pr-preview build workflow', () => {
 });
 
 describe('pr-preview deploy workflow', () => {
-  it('runs after the build workflow from the default branch only', () => {
+  it('runs after the build workflow and on a schedule, from the default branch only', () => {
     expect(deploy.on).toEqual(
       Object.fromEntries([
         ['workflow_run', { workflows: [build.name], types: ['completed'] }],
+        ['schedule', [{ cron: '23 */6 * * *' }]],
+        ['workflow_dispatch', null],
       ]),
     );
     expect(deploy.permissions).toEqual({});
@@ -126,7 +165,7 @@ describe('pr-preview deploy workflow', () => {
     });
     expect(preview.environment).toEqual({
       name: 'pr-preview',
-      url: expression('steps.deploy.outputs.url'),
+      url: expression('steps.verify.outputs.url'),
     });
     const checkout = preview.steps.find(
       (step) => step.uses === 'actions/checkout@v7',
@@ -137,13 +176,40 @@ describe('pr-preview deploy workflow', () => {
   });
 
   it('runs host operations one at a time in request order', () => {
-    expect(job(deploy, 'preview').concurrency).toEqual({
-      group: expression(
-        "vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository)",
-      ),
-      'cancel-in-progress': false,
-      queue: 'max',
+    expect(job(deploy, 'preview').concurrency).toEqual(QUEUE);
+    expect(job(deploy, 'reconcile').concurrency).toEqual(QUEUE);
+  });
+
+  it('reconciles through a read-only plan and the environment', () => {
+    const plan = job(deploy, 'reconcile-plan');
+    expect(plan.environment).toBeUndefined();
+    expect(plan.permissions).toEqual({
+      issues: 'read',
+      'pull-requests': 'read',
     });
+    const reconcile = job(deploy, 'reconcile');
+    expect(reconcile.needs).toBe('reconcile-plan');
+    expect(reconcile.environment).toEqual({ name: 'pr-preview' });
+    expect(reconcile.permissions).toEqual({
+      contents: 'read',
+      'pull-requests': 'write',
+    });
+  });
+
+  it('removes a preview only after the host deployed it and the public check failed', () => {
+    const preview = job(deploy, 'preview');
+    expect(stepWithId(preview, 'deploy').if).toBe(
+      "steps.select.outputs.mode == 'deploy'",
+    );
+    expect(stepWithId(preview, 'verify').if).toBe(
+      "steps.deploy.outcome == 'success'",
+    );
+    expect(stepWithId(preview, 'cleanup').if).toBe(
+      "always() && steps.deploy.outcome == 'success' && steps.verify.outcome != 'success'",
+    );
+    expect(stepWithId(preview, 'destroy').if).toBe(
+      "steps.select.outputs.mode == 'destroy'",
+    );
   });
 
   it('calls exactly the forced command contract', () => {
@@ -152,21 +218,24 @@ describe('pr-preview deploy workflow', () => {
       .toSorted((left, right) => left.localeCompare(right));
     expect(commands).toEqual([
       'deploy $PR_NUMBER $APP_IMAGE $MIGRATION_IMAGE $HEAD_SHA',
+      'destroy $number',
       'destroy $PR_NUMBER',
       'destroy $PR_NUMBER',
     ]);
   });
 
   it('gives each temporary file a distinct template that the cleanup removes', () => {
-    const templates = [...deployText.matchAll(MKTEMP_TEMPLATE)].map(
-      (match) => match.groups?.template ?? '',
-    );
+    const templates = [
+      ...`${deployText}${sshText}`.matchAll(MKTEMP_TEMPLATE),
+    ].map((match) => match.groups?.template ?? '');
     expect(templates.length).toBeGreaterThan(0);
     expect(new Set(templates).size).toBe(templates.length);
     for (const template of templates) {
       expect(template.startsWith('pr-preview-')).toBe(true);
     }
-    expect(deployText).toContain('rm -rf -- "$RUNNER_TEMP"/pr-preview-*');
+    expect(
+      deployText.split('rm -rf -- "$RUNNER_TEMP"/pr-preview-*').length - 1,
+    ).toBe(2);
   });
 
   it('refuses pull requests that change any of the add-on files', () => {
@@ -187,93 +256,5 @@ describe('pr-preview deploy workflow', () => {
         path.endsWith('.yml') ? path : `${path}/action.yml`,
       ),
     );
-  });
-});
-
-describe('pr-preview deploy comment', () => {
-  const comment = (
-    env: ReadonlyArray<readonly [string, string]>,
-    existing: Array<Json> = [],
-  ) => {
-    const gh = ghFixtures();
-    gh.set('repos/owner/app/issues/7/comments?per_page=100', existing);
-    const run = runStep(
-      {
-        file: PR_PREVIEW_DEPLOY,
-        step: 'Update the preview comment',
-        cwd: mkTmp('pr-preview-comment-'),
-        gh,
-        env: [
-          ['BUILD_RUN_URL', 'https://github.com/owner/app/actions/runs/100'],
-          ['CLEANUP_OUTCOME', ''],
-          ['DEPLOY_OUTCOME', ''],
-          ['DESTROY_OUTCOME', ''],
-          ['GH_TOKEN', 'token'],
-          ['HEAD_SHA', 'a'.repeat(40)],
-          ['PR_NUMBER', '7'],
-          ['REPOSITORY', 'owner/app'],
-          ['RUN_URL', 'https://github.com/owner/app/actions/runs/200'],
-          ['URL', 'https://7.pr.app.example.com/'],
-          ...env,
-        ],
-      },
-      process.env,
-    );
-    return { ...run, calls: gh.calls(), bodies: gh.bodies() };
-  };
-  const ours = {
-    id: 9,
-    user: { login: 'github-actions[bot]' },
-    body: '<!-- pr-preview -->\nPreview: old',
-  };
-
-  it('creates the comment for a new preview', () => {
-    const { result, calls, bodies } = comment([
-      ['MODE', 'deploy'],
-      ['REASON', 'built'],
-      ['DEPLOY_OUTCOME', 'success'],
-    ]);
-
-    expect(result.status).toBe(0);
-    expect(calls).toEqual(['POST repos/owner/app/issues/7/comments']);
-    expect(bodies).toContain('Preview: https://7.pr.app.example.com/');
-  });
-
-  it('updates its own comment and ignores a copied marker', () => {
-    const { calls } = comment(
-      [
-        ['MODE', 'deploy'],
-        ['REASON', 'built'],
-        ['DEPLOY_OUTCOME', 'success'],
-      ],
-      [{ ...ours, id: 8, user: { login: 'someone' } }, ours],
-    );
-
-    expect(calls).toEqual(['PATCH repos/owner/app/issues/comments/9']);
-  });
-
-  it('posts nothing when removing a preview that never had a comment', () => {
-    const { result, calls } = comment([
-      ['MODE', 'destroy'],
-      ['REASON', 'ineligible'],
-      ['DESTROY_OUTCOME', 'success'],
-    ]);
-
-    expect(result.status).toBe(0);
-    expect(calls).toEqual([]);
-  });
-
-  it('reports a failed removal in the existing comment', () => {
-    const { calls, bodies } = comment(
-      [
-        ['MODE', 'destroy'],
-        ['REASON', 'ineligible'],
-        ['DESTROY_OUTCOME', 'failure'],
-      ],
-      [ours],
-    );
-
-    expect(calls).toEqual(['PATCH repos/owner/app/issues/comments/9']);
-    expect(bodies).toContain('Removing the preview failed');
   });
 });
