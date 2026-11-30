@@ -14,18 +14,50 @@ Previews run on a host dedicated to them or beside production on a shared host. 
 
 ## Workflows
 
-- Build (`pull_request`) runs only for same-repository, non-draft, labeled PRs against the default branch, with only `contents: read` and no secrets or registry access. It builds the app image and any migration image as archives, smoke-tests them by running the migrations twice against a scratch database, because every redeploy runs them again, and waiting for the container's health check, and uploads them with metadata JSON (repo, PR number, head SHA, image names and tags). It doesn't run the quality gate, which would delay the preview by minutes. A preview may therefore run code that fails the gate, which is acceptable because it holds only [sample data and its own sign-in](#sign-in-and-sample-data).
-- Deploy (`workflow_run` on build success) holds secrets, so it checks out the default branch, never the head, and trusts nothing from the build but the artifact and the success of its smoke-test step. It finds the artifact by head SHA, re-validates the metadata against the expected image names, and re-checks that the PR is still open, non-draft, same-repository, labeled, and against the default branch. It refuses a head whose workflow files differ from the default branch's, because the build ran the head's copy of its workflow and the deploy relies on what that workflow did. Then it calls the forced command and streams the validated archives on its stdin. The host loads them and checks each image ID against the command, so neither the host nor the deploy job needs registry access.
-- `workflow_run.pull_requests` can be empty, so require a PR number instead of assuming `[0]` exists.
-- Deploy secrets live in a `pr-preview` GitHub Environment whose SOPS file holds only the preview deploy SSH key, under an age key distinct from production's.
-- On a shared host, preview and production deploy jobs share the concurrency group `<repo>-<host>-deploy` with `cancel-in-progress: false`. The host lock covers only preview calls, so this group is what keeps their switches from interleaving.
-- Create each secret file with `mktemp` and each artifact directory with `mktemp -d`, using distinct templates, because a shared fixed basename makes the artifact `mkdir` collide with the SSH key file. Keep a contract test over the SSH helper and deploy workflow that rejects reused temp paths.
+Previews come from the standards add-on `pr-preview`, which syncs `.github/workflows/pr-preview-build.yml`, `.github/workflows/pr-preview-deploy.yml`, and `.github/actions/pr-preview-config`. Every repository-specific value comes from [`.github/pr-preview.json`](#configuration), so never write or fork preview workflows in an app repository.
+
+- Build (`pull_request`) runs for same-repository, non-draft PRs labeled `pr-preview` against the default branch, with `contents: read`, `packages: read`, and no secret. It builds the app image and any migration image with the registry layer cache read-only, runs the repository's smoke hook, and uploads a gzipped `docker image save` archive with metadata JSON. It doesn't run the quality gate, which would delay the preview by minutes. A preview may therefore run code that fails the gate, which is acceptable because it holds only [sample data and its own sign-in](#sign-in-and-sample-data). A newer event of the PR cancels its running build.
+- When a PR stops qualifying for a preview, the build workflow's `teardown` job runs instead. It runs no code. Its run's `workflow_run` event starts the deploy workflow, which removes the preview. This replaces `pull_request_target`, which a public repository can run only with an Actions event policy, and which can't use an environment limited to the default branch.
+- Deploy (`workflow_run`) holds the deploy key, so it checks out the default branch, never the head, and runs one job at a time per repository in request order (`queue: max`, never cancelled). It decides from live state, not from the event: it requires the run to come from the build workflow's path, finds the PR through the run or its exact head commit, because `workflow_run.pull_requests` is empty for a closed PR, and ignores a run that a newer head, attempt, or run for the same head replaced. It refuses a PR that changes any of the add-on's files against its merge base, because the build ran the PR's copy of them. It re-validates the artifact and its metadata, decrypts the deploy key, checks its fingerprint and the pinned host key, and streams the archive to the [forced command](#forced-command). Then it waits for the health path on the public URL and checks its `X-Robots-Tag`.
+- The `pr-preview` GitHub Environment is limited to the default branch and holds `SOPS_AGE_KEY`, an age key distinct from production's that decrypts only the SOPS file with the preview deploy key.
+- On a shared host, set the repository variable `PR_PREVIEW_CONCURRENCY_GROUP` to the concurrency group of production's deploy jobs, which use `cancel-in-progress: false`. The host lock covers only preview calls, so this group is what keeps their switches from interleaving.
+- With `CI_CODEBUILD_PROJECT` set, the build runs on CodeBuild with the size in `CI_CODEBUILD_PR_PREVIEW_SIZE`, `large` by default, so a host on another architecture can build natively, and the other jobs run on `small`.
+
+## Configuration
+
+`.github/pr-preview.json` is repository-owned, and the add-on's action rejects unknown keys and any value outside its narrow pattern:
+
+```json
+{
+  "domain": "pr.example.com",
+  "healthPath": "/api/health",
+  "host": { "name": "prod-2.example.com", "user": "root", "publicKey": "ssh-ed25519 AAAA..." },
+  "deployKey": { "file": "secrets/pr-preview.yaml", "path": "ci.ssh_private_key", "fingerprint": "SHA256:..." },
+  "platform": "linux/amd64",
+  "label": "io.example.app-preview",
+  "cache": "ghcr.io/owner/app:buildcache",
+  "image": { "dockerfile": "Dockerfile", "context": ".", "target": "runner" },
+  "migrationImage": { "dockerfile": "apps/db/Dockerfile", "context": "." },
+  "smoke": { "script": "scripts/pr-preview-smoke.sh", "postgres": true },
+  "prepare": "scripts/pr-preview-prepare.sh"
+}
+```
+
+- A preview's URL is `https://<pr>.<domain>`. `host.publicKey` is the host's SSH key without the host name, `deployKey.path` is the dotted key path in the SOPS file, and `label` is the OCI label set to `true` that the host requires on preview images. `cache` is the registry layer cache that production's image build writes. `target` is optional, and so are `migrationImage`, for an app whose migrations run from their own image, and `prepare`.
+- The smoke hook runs as `bash <script>` from the repository root after both images are built and loaded. It gets `PR_PREVIEW_APP_IMAGE` and `PR_PREVIEW_MIGRATION_IMAGE`, which names the app image when there is no migration image, `PR_PREVIEW_URL`, `PR_PREVIEW_HEAD_SHA`, and `PR_PREVIEW_PULL_REQUEST`. With `smoke.postgres`, it also gets `PR_PREVIEW_DATABASE_URL` for an empty PostgreSQL 18 database on `127.0.0.1:5432`, which containers reach with `--network host`. It must run the migrations twice, because every redeploy runs them again, run the [sample-data seed](#sign-in-and-sample-data) twice if the app has one, and start the app as the host does and wait for its health check. Start it with `--user=<base-uid>:<base-gid>` and the host's read-only root, tmpfs mounts, capabilities, and security options, because the host overrides the image's user.
+- The prepare hook runs as `bash <script>` before the images build, for a file the build needs, such as build information. It gets `PR_PREVIEW_URL`, `PR_PREVIEW_HEAD_SHA`, and `PR_PREVIEW_PULL_REQUEST`.
+
+### Adopting the add-on
+
+1. Raise `@davidvornholt/standards` to 0.48.0 or later, add `"addons": ["pr-preview"]` to `sync-standards.local.json`, and run `bun standards sync`.
+2. Write `.github/pr-preview.json` and its hooks, and move the old preview smoke steps into the smoke hook.
+3. Delete the repository's own preview workflows and jobs, including a `pull_request_target` or `repository_dispatch` teardown and any Actions event policy rule that only they needed.
+4. Keep the `pr-preview` environment limited to the default branch, and keep the `.github/actionlint.yaml` ignore for `queue` in `pr-preview-deploy.yml`, which actionlint 1.7.12 doesn't know.
 
 ## Transfer artifacts
 
-- Preview archives share the Actions artifact quota with production, so stale ones can block production publication. Size the archive limit for the expected concurrent transfers, because a per-archive limit does not bound the total.
-- Trusted default-branch control deletes archives of closed PRs and superseded heads, and deletes a consumed archive after public verification succeeds. The PR build never gets deletion rights.
-- Unconsumed archives expire after about one day, as a fallback for interrupted cleanup.
+- An artifact is named `pr-preview-<pr>-<head-sha>-<run-attempt>` and holds `images.tar.gz`, at most 1.5 GiB and 2 GiB unpacked, and `metadata.json`, `{ version: 1, repository, pullRequest, headSha, images: { app, migration } }`. The deploy accepts nothing else.
+- Preview archives share the Actions artifact quota with production, so stale ones can block production publication. The deploy deletes the archive it consumed once the preview answers, and every deploy run deletes the archives of closed PRs and superseded heads. The build never gets deletion rights. Unconsumed archives expire after one day, as a fallback for interrupted cleanup.
 
 ## Forced command
 
@@ -35,7 +67,7 @@ The only mutation channel is a key in root's `authorized_keys`:
 command="/run/current-system/sw/bin/<repo>-pr-preview-deploy",restrict ssh-ed25519 ...
 ```
 
-- `SSH_ORIGINAL_COMMAND` is exactly `deploy <pr-number> <app-image> <migration-image> <head-sha>` or `destroy <pr-number>`, with PR numbers in `1..999999`, 40-hex SHAs, and images given as the `sha256:<64-hex>` IDs of the images in the archive on stdin. Reject anything else. The command loads the archive, removes a loaded image whose ID differs, and runs each image under a local name built from its ID.
+- `SSH_ORIGINAL_COMMAND` is exactly `deploy <pr-number> <app-image> <migration-image> <head-sha>` or `destroy <pr-number>`, with PR numbers in `1..999999`, 40-hex SHAs, and images given as the `sha256:<64-hex>` IDs of the images in the gzipped archive on stdin. Without a migration image, both IDs name the app image. Reject anything else, and an archive over 1.5 GiB or 2 GiB unpacked. The command loads the archive, requires each image to carry the head SHA as `org.opencontainers.image.revision` and the repository's preview label, removes a loaded image whose ID differs, and runs each image under a local name built from its ID.
 - Package it with `pkgs.writeShellApplication` in a module that asserts previews are enabled and at least one key is authorized.
 - The rebuild evaluates the flake from the deployed system, so every store path the command reads later, such as the flake source, image manifest, and validator, must be in the command's own closure. Embed paths with their string context through `pkgs.replaceVars`, `pkgs.writeText`, or the package's `text`. Never `toString` a path first, or `nix gc` can delete it. `system.extraDependencies` is no substitute, because it can keep a different realization than the one the command names.
 - Add a flake check that every store path the command names, including sourced helper packages, is in its closure.
@@ -64,7 +96,7 @@ Each preview gets, from the modules:
 Also:
 
 - A preview's user and group IDs, subnet, gateway, container address, and any host port must stay the same for as long as the preview exists, so adding, updating, or removing one preview never restarts or readdresses another, and the IDs NixOS recorded never drift from what runs. Never derive them from a preview's position in the set. Derive them from the PR number when that can't collide, or give each state entry a `slot` from 0 to the preview capacity minus one: the first deploy takes the lowest free slot, every redeploy keeps it, and only destroy frees it. The state validator and the module's assertions reject a missing, out-of-range, or shared slot instead of deriving one. Add a flake check that adds and removes a preview and asserts that the others' unit store paths, IDs, and virtual hosts stay the same, and that two previews with the same identity fail evaluation.
-- The preview UID overrides the image's user, so every non-secret runtime file and its directories must be readable and traversable by any unprivileged UID. In the build workflow, smoke-test the image with `--user=<base-uid>:<base-gid>` and the host's read-only root, tmpfs mounts, capabilities, and security options.
+- The preview UID overrides the image's user, so every non-secret runtime file and its directories must be readable and traversable by any unprivileged UID, which the [smoke hook](#configuration) checks.
 - With Caddy's admin API `off`, set `services.caddy.enableReload = false`, or the reload fails an otherwise healthy activation. Changes then restart Caddy, which is the interruption [Deploy downtime](bootstrap.md#deploy-downtime) accepts.
 
 ## Several apps on one host
@@ -93,13 +125,14 @@ A preview of an app with sign-in gets working sign-in and starts with sample dat
 
 Destroy the preview when:
 
-- The PR is closed or merged, loses the label, or becomes a draft. Use `pull_request_target` with a trusted default-branch checkout and a same-repository guard.
-- The build fails, is cancelled, or times out. Not when it is skipped: that means no preview was requested, and a `conclusion != 'success'` guard would fire on every unlabeled PR.
+- The PR is closed or merged, loses the label, becomes a draft, or moves off the default branch, through the build workflow's teardown job.
+- The build fails, is cancelled, or times out, unless a newer build replaced it. Not when it is skipped: that means no preview was requested.
+- The PR changes the add-on's files.
 - Post-deploy `curl --retry` against the public URL fails. The deploy then reports failure.
 
 A daily timer removes preview images that no state entry names and no container uses. On a shared host, it also keeps the digests that production's release state names, the serving one and its rollback target, so cleanup never removes an image production may need.
 
-A successful deploy upserts one PR comment with the URL and state. A failed deploy reports its failure and source without a live URL. A destroy updates an existing comment but never creates one, so cleanup for a PR that never requested a preview posts nothing. The workflow run still reports cleanup failures.
+A deploy, a failed build, and a refused change to the add-on's files create or update one PR comment with the URL or the failure. A teardown updates an existing comment but never creates one, so cleanup for a PR that never requested a preview posts nothing. The workflow run still reports cleanup failures.
 
 ## DNS
 

@@ -8,16 +8,24 @@ export const SYNC_POLICY_FILE = 'sync-standards.local.json';
 const LINE_BREAK = /[\r\n]/u;
 
 // Which standards a consumer receives: `core` for every repository, `bun` for
-// Bun workspaces, which also get core. Existing consumers are all Bun.
+// Bun workspaces, which also get core. Existing consumers are all Bun. Add-ons
+// in sync-standards.json are opt-in extras on top of either payload.
 export type SyncPayload = 'core' | 'bun';
 
 export type SyncPolicy = {
+  readonly addons?: ReadonlyArray<string>;
   readonly autoSync?: boolean;
   readonly payload?: SyncPayload;
   readonly ref?: string;
 };
 
-const SUPPORTED_FIELDS = new Set(['autoSync', 'payload', 'ref']);
+const SUPPORTED_FIELDS = new Set(['addons', 'autoSync', 'payload', 'ref']);
+export const ADDON_NAME = /^[a-z][a-z0-9-]*$/u;
+
+const isAddonList = (value: unknown): value is ReadonlyArray<string> =>
+  Array.isArray(value) &&
+  value.every((name) => typeof name === 'string' && ADDON_NAME.test(name)) &&
+  new Set(value).size === value.length;
 
 const parseSyncPolicy = (parsed: unknown): SyncPolicy => {
   if (!isRecord(parsed)) {
@@ -29,6 +37,11 @@ const parseSyncPolicy = (parsed: unknown): SyncPolicy => {
   if (unsupportedFields.length > 0) {
     throw new Error(
       `${SYNC_POLICY_FILE} contains unsupported field(s): ${unsupportedFields.join(', ')}`,
+    );
+  }
+  if (parsed.addons !== undefined && !isAddonList(parsed.addons)) {
+    throw new Error(
+      `${SYNC_POLICY_FILE} "addons" must be an array of unique add-on names, such as ["pr-preview"]`,
     );
   }
   if (parsed.autoSync !== undefined && typeof parsed.autoSync !== 'boolean') {
@@ -50,6 +63,7 @@ const parseSyncPolicy = (parsed: unknown): SyncPolicy => {
     );
   }
   return {
+    addons: parsed.addons,
     autoSync: parsed.autoSync,
     payload: parsed.payload,
     ref: parsed.ref,
@@ -107,3 +121,6 @@ export const selectedSyncRef = (
 
 export const selectedPayload = (policy: SyncPolicy): SyncPayload =>
   policy.payload ?? 'bun';
+
+export const selectedAddons = (policy: SyncPolicy): ReadonlyArray<string> =>
+  policy.addons ?? [];

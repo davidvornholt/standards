@@ -22,6 +22,9 @@ name: Standards sync
 #                          workflow then runs the CLI from the upstream
 #                          source it syncs. The default, "bun", adds the Bun
 #                          workspace standards.
+#   { "addons": ["pr-preview"] }
+#                          also receive the named add-ons that
+#                          sync-standards.json offers (CLI 0.48.0 or later).
 
 on:
   schedule:
@@ -64,7 +67,15 @@ jobs:
           if [ -f sync-standards.local.json ]; then
             if ! jq -e '
               type == "object"
-              and ((keys - ["autoSync", "payload", "ref"]) | length == 0)
+              and ((keys - ["addons", "autoSync", "payload", "ref"]) | length == 0)
+              and (
+                (has("addons") | not)
+                or (
+                  (.addons | type == "array")
+                  and (.addons | all(type == "string" and test("^[a-z][a-z0-9-]*$")))
+                  and (.addons | length == (unique | length))
+                )
+              )
               and ((has("autoSync") | not) or (.autoSync | type == "boolean"))
               and ((has("payload") | not) or .payload == "core" or .payload == "bun")
               and (
@@ -77,7 +88,7 @@ jobs:
                 )
               )
             ' sync-standards.local.json > /dev/null; then
-              echo "::error::sync-standards.local.json must be an object with only an optional boolean autoSync, an optional payload of \"core\" or \"bun\", and an optional non-empty single-line string ref"
+              echo "::error::sync-standards.local.json must be an object with only an optional array of unique add-on names addons, an optional boolean autoSync, an optional payload of \"core\" or \"bun\", and an optional non-empty single-line string ref"
               exit 1
             fi
             auto_sync=$(jq -r 'if has("autoSync") then .autoSync else true end' sync-standards.local.json)

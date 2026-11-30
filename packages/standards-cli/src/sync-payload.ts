@@ -13,7 +13,7 @@ import {
   splitAgents,
   withOwnPart,
 } from './own-part';
-import type { SyncPayload } from './sync-policy';
+import { ADDON_NAME, type SyncPayload } from './sync-policy';
 
 const MANIFEST = 'sync-standards.json';
 const PAYLOADS: ReadonlyArray<SyncPayload> = ['core', 'bun'];
@@ -26,10 +26,19 @@ type PayloadManifest = {
   readonly paths: ReadonlyArray<string>;
 };
 
+// An add-on is a set of managed paths that a consumer opts into by name in
+// sync-standards.local.json, on top of its payload. It has no AGENTS.md part
+// and no seeds: its files are the same in every repository, and the reference
+// that documents it lives in a skill every consumer has.
+type AddonManifest = {
+  readonly paths: ReadonlyArray<string>;
+};
+
 export type Manifest = {
   readonly upstream: string;
   readonly seedDir: string;
   readonly payloads: Readonly<Record<SyncPayload, PayloadManifest>>;
+  readonly addons: ReadonlyMap<string, AddonManifest>;
 };
 
 export const assertSafeRelativePath = (path: string, label: string): void => {
@@ -109,8 +118,41 @@ const parsePayload = (raw: unknown, name: SyncPayload): PayloadManifest => {
 
 const assertUnique = (values: ReadonlyArray<string>, label: string): void => {
   if (new Set(values).size !== values.length) {
-    throw new Error(`${MANIFEST} ${label} must be unique across payloads`);
+    throw new Error(
+      `${MANIFEST} ${label} must be unique across payloads and add-ons`,
+    );
   }
+};
+
+const parseAddons = (raw: unknown): ReadonlyMap<string, AddonManifest> => {
+  if (raw === undefined) {
+    return new Map();
+  }
+  if (!isRecord(raw)) {
+    throw new Error(`${MANIFEST} "addons" must be an object`);
+  }
+  return new Map(
+    Object.entries(raw).map(([name, addon]) => {
+      if (!(ADDON_NAME.test(name) && isRecord(addon))) {
+        throw new Error(
+          `${MANIFEST} add-on "${name}" must have a lowercase hyphenated name and an object value`,
+        );
+      }
+      const unknown = Object.keys(addon).filter((key) => key !== 'paths');
+      if (unknown.length > 0) {
+        throw new Error(
+          `${MANIFEST} add-on "${name}" has unsupported field(s): ${unknown.join(', ')}`,
+        );
+      }
+      const paths = pathList(addon.paths, `"addons.${name}.paths"`);
+      if (paths.length === 0 || paths.includes(AGENTS_FILE)) {
+        throw new Error(
+          `${MANIFEST} add-on "${name}" must manage at least one path and not ${AGENTS_FILE}`,
+        );
+      }
+      return [name, { paths }] as const;
+    }),
+  );
 };
 
 export const parseManifest = (raw: unknown): Manifest => {
@@ -133,12 +175,29 @@ export const parseManifest = (raw: unknown): Manifest => {
   }
   const core = parsePayload(payloads.core, 'core');
   const bun = parsePayload(payloads.bun, 'bun');
-  assertUnique([...core.paths, ...bun.paths], 'managed paths');
+  const addons = parseAddons(raw.addons);
+  const managed = [
+    ...core.paths,
+    ...bun.paths,
+    ...[...addons.values()].flatMap((addon) => addon.paths),
+  ];
+  assertUnique(managed, 'managed paths');
+  for (const path of managed) {
+    const nested = managed.find(
+      (other) => other !== path && isUnder(path, other),
+    );
+    if (nested !== undefined) {
+      throw new Error(
+        `${MANIFEST} managed path "${path}" is inside managed path "${nested}"`,
+      );
+    }
+  }
   assertUnique([...core.seeds, ...bun.seeds], 'seeds');
   return {
     upstream: raw.upstream,
     seedDir: raw.seedDir,
     payloads: { core, bun },
+    addons,
   };
 };
 
@@ -171,16 +230,55 @@ const selectedParts = (
     ? [manifest.payloads.core]
     : [manifest.payloads.core, manifest.payloads.bun];
 
+const ownedBy = (
+  paths: ReadonlyArray<string>,
+  files: ReadonlyArray<string>,
+): ReadonlyArray<string> =>
+  files.filter((file) => paths.some((path) => isUnder(file, path)));
+
 // The given files that one payload's own part manages, the way sync lists them:
 // a file at or under one of the part's managed paths.
 export const ownedByPayload = (
   manifest: Manifest,
   payload: SyncPayload,
   files: ReadonlyArray<string>,
+): ReadonlyArray<string> => ownedBy(manifest.payloads[payload].paths, files);
+
+const addonPaths = (
+  manifest: Manifest,
+  addons: ReadonlyArray<string>,
 ): ReadonlyArray<string> =>
-  files.filter((file) =>
-    manifest.payloads[payload].paths.some((path) => isUnder(file, path)),
-  );
+  addons.flatMap((name) => {
+    const addon = manifest.addons.get(name);
+    if (addon === undefined) {
+      const known = [...manifest.addons.keys()];
+      throw new Error(
+        `sync-standards.local.json selects the add-on "${name}", which the standards source doesn't offer; it offers: ${known.length > 0 ? known.join(', ') : 'none'}`,
+      );
+    }
+    return addon.paths;
+  });
+
+// Each selected add-on whose files the lock lacks and each other add-on whose
+// files it holds, so `check` can ask for the sync that adds or removes them.
+export const unsyncedAddons = (
+  manifest: Manifest,
+  addons: ReadonlyArray<string>,
+  files: ReadonlyArray<string>,
+): {
+  readonly missing: ReadonlyArray<string>;
+  readonly extra: ReadonlyArray<string>;
+} => ({
+  missing: addons.filter(
+    (name) => ownedBy(addonPaths(manifest, [name]), files).length === 0,
+  ),
+  extra: [...manifest.addons]
+    .filter(
+      ([name, addon]) =>
+        !addons.includes(name) && ownedBy(addon.paths, files).length > 0,
+    )
+    .map(([name]) => name),
+});
 
 // One self-contained file rather than `@` imports: Codex doesn't expand them,
 // and an import of a part that doesn't apply would dangle.
@@ -207,7 +305,7 @@ export type PayloadPlan = {
   readonly upstream: ReadonlyMap<string, ManagedEntry>;
 };
 
-// Lists what init and sync mirror for one payload. Each split file keeps the
+// Lists what init and sync mirror for one payload and its add-ons. Each split file keeps the
 // consumer's own part and is staged in a temporary directory that lives only as
 // long as `use`.
 export const withPayloadPlan = async <T>(
@@ -215,17 +313,22 @@ export const withPayloadPlan = async <T>(
     manifest,
     srcDir,
     payload,
+    addons,
     consumer,
   }: {
     readonly manifest: Manifest;
     readonly srcDir: string;
     readonly payload: SyncPayload;
+    readonly addons: ReadonlyArray<string>;
     readonly consumer: string;
   },
   use: (plan: PayloadPlan) => Promise<T>,
 ): Promise<T> => {
   const parts = selectedParts(manifest, payload);
-  const paths = parts.flatMap((part) => part.paths);
+  const paths = [
+    ...parts.flatMap((part) => part.paths),
+    ...addonPaths(manifest, addons),
+  ];
   const seeds = await listManagedFiles(
     join(srcDir, manifest.seedDir),
     parts.flatMap((part) => part.seeds),
