@@ -36,7 +36,8 @@ export const PR_PREVIEW_DEPLOY = join(
 // like gh does on a 404 when there is none, applies --jq, and logs each
 // request that changes something instead of answering it. A GET request's -f
 // fields become its query string. With --paginate it serves the pages <file>,
-// <file>.2, and so on, and fails at a page <file>.N.fail.
+// <file>.2, and so on, and fails at a page <file>.N.fail. A read fails once
+// while <file>.failonce exists, and always while <file>.fail does.
 const GH_SHIM = `#!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ]
@@ -70,6 +71,11 @@ for field in "\${fields[@]}"; do
 done
 base="$GH_FIXTURES/$(printf '%s' "$path" | tr -c 'A-Za-z0-9' '_')"
 file=$base
+if [ -f "$base.failonce" ] || [ -f "$base.fail" ]; then
+  rm -f "$base.failonce"
+  echo "gh: Server Error (HTTP 502)" >&2
+  exit 1
+fi
 if [ ! -f "$file" ]; then
   echo "gh: Not Found (HTTP 404)" >&2
   exit 1
@@ -101,6 +107,8 @@ export type GhFixtures = {
   readonly set: (path: string, body: Json | Uint8Array) => void;
   // Serves a later page of a paginated read, or fails at it.
   readonly page: (path: string, page: number, body: Json | 'fail') => void;
+  // Fails a read once, or every time.
+  readonly fail: (path: string, mode: 'once' | 'always') => void;
   readonly calls: () => ReadonlyArray<string>;
   readonly bodies: () => string;
 };
@@ -117,6 +125,10 @@ export const ghFixtures = (): GhFixtures => {
         join(dir, path.replace(PATH_SEPARATOR, '_')),
         body instanceof Uint8Array ? body : JSON.stringify(snakeCase(body)),
       );
+    },
+    fail: (path, mode) => {
+      const file = join(dir, path.replace(PATH_SEPARATOR, '_'));
+      writeFileSync(mode === 'once' ? `${file}.failonce` : `${file}.fail`, '');
     },
     page: (path, page, body) => {
       const file = join(dir, `${path.replace(PATH_SEPARATOR, '_')}.${page}`);

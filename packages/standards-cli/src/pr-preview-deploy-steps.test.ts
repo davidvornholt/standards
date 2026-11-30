@@ -222,11 +222,22 @@ printf '%s\\n' "$4" >>${log}
 if [ "$4" = list ]; then cat ${join(dir, 'list')}; fi
 `;
     gh.set(`repos/${REPOSITORY}`, { defaultBranch: 'main' });
-    const { result } = runDeployStep(
-      'Remove the previews of pull requests that no longer qualify',
-      gh,
-      [['SSH_CONFIG', '/dev/null']],
-      [['ssh', ssh]],
+    const { result } = runStep(
+      {
+        file: PR_PREVIEW_DEPLOY,
+        step: 'Remove the previews of pull requests that no longer qualify',
+        cwd: mkTmp('pr-preview-step-'),
+        gh,
+        tools: [['ssh', ssh]],
+        transform: (script) => script.replace('retry_delay=5', 'retry_delay=0'),
+        env: [
+          ['GH_TOKEN', 'token'],
+          ['REPOSITORY', REPOSITORY],
+          ['RUN_URL', 'https://github.com/owner/app/actions/runs/200'],
+          ['SSH_CONFIG', '/dev/null'],
+        ],
+      },
+      process.env,
     );
     return { result, commands: readFileSync(log, 'utf8') };
   };
@@ -246,6 +257,41 @@ if [ "$4" = list ]; then cat ${join(dir, 'list')}; fi
     expect(commands).toBe('list\ndestroy 7\ndestroy 9\ndestroy 10\n');
     expect(gh.calls()).toEqual(['PATCH repos/owner/app/issues/comments/1']);
     expect(gh.bodies()).toBe(`body=${MARKER}\nThe preview was removed.\n`);
+  });
+
+  it.each<[string, 'once' | 'always', number, boolean]>([
+    ['retries a comment update that fails once', 'once', 0, true],
+    [
+      'removes the other previews before failing on a comment update',
+      'always',
+      1,
+      false,
+    ],
+  ])('%s', (_label, mode, failedPatches, succeeds) => {
+    const gh = ghFixtures();
+    gh.set(`repos/${REPOSITORY}/pulls/7`, pullRequest(7, { labels: [] }));
+    gh.set(`repos/${REPOSITORY}/pulls/9`, pullRequest(9, { labels: [] }));
+    gh.set(COMMENTS_7, [{ id: 1, user: BOT, body: `${MARKER}\nPreview: x` }]);
+    gh.fail(COMMENTS_7, mode);
+    gh.set(`repos/${REPOSITORY}/issues/9/comments?per_page=100`, [
+      { id: 2, user: BOT, body: `${MARKER}\nPreview: y` },
+    ]);
+
+    const { result, commands } = reconcile(gh, '7\n9\n');
+
+    expect(result.status === 0).toBe(succeeds);
+    expect(commands).toBe('list\ndestroy 7\ndestroy 9\n');
+    expect(gh.calls()).toEqual(
+      [
+        'PATCH repos/owner/app/issues/comments/1',
+        'PATCH repos/owner/app/issues/comments/2',
+      ].slice(failedPatches),
+    );
+    expect(
+      result.stdout.includes(
+        '::warning::Updating the preview comment of pull request 7 failed',
+      ),
+    ).toBe(!succeeds);
   });
 
   it('does nothing when the host runs no previews', () => {

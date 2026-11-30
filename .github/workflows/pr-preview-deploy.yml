@@ -602,8 +602,11 @@ jobs:
   # qualifying, no teardown run reports it. This job asks the host which
   # previews it runs and removes each whose pull request no longer qualifies,
   # so the host's state, not anything recorded on GitHub, decides.
+  # The standards repository publishes this workflow without previews.
   reconcile:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.repository != 'davidvornholt/standards' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 30
     concurrency:
@@ -656,6 +659,25 @@ jobs:
             exit 1
           fi
           test "$status" = 0
+          # A failed comment update after a removal would leave the comment
+          # claiming a preview that no later run lists, so it is retried, and
+          # a remaining failure fails the job after the other previews.
+          retry_delay=5
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              [ "$attempt" = 3 ] || sleep "$((attempt * retry_delay))"
+            done
+            return 1
+          }
+          update_comment() {
+            local comments comment
+            comments=$(gh api --paginate "repos/$REPOSITORY/issues/$1/comments?per_page=100" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->"))) | .id') || return 1
+            comment=${comments%%$'\n'*}
+            [ -z "$comment" ] || gh api --method PATCH "repos/$REPOSITORY/issues/comments/$comment" -f body=$'<!-- pr-preview -->\n'"$2" >/dev/null
+          }
           failed=false
           while read -r number || [ -n "$number" ]; do
             error=$(mktemp "$RUNNER_TEMP/pr-preview-pull-error.XXXXXX")
@@ -681,11 +703,9 @@ jobs:
               state="Removing the preview failed. See [the reconcile run]($RUN_URL)."
             fi
             [ "$exists" = true ] || continue
-            comments=$(gh api --paginate "repos/$REPOSITORY/issues/$number/comments?per_page=100" \
-              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- pr-preview -->"))) | .id')
-            comment=${comments%%$'\n'*}
-            if [ -n "$comment" ]; then
-              gh api --method PATCH "repos/$REPOSITORY/issues/comments/$comment" -f body=$'<!-- pr-preview -->\n'"$state" >/dev/null
+            if ! retry update_comment "$number" "$state"; then
+              echo "::warning::Updating the preview comment of pull request $number failed"
+              failed=true
             fi
           done <"$active"
           test "$failed" = false

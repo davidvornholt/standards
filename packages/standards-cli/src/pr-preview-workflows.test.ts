@@ -24,6 +24,56 @@ const FORCED_COMMAND = /pr-preview \\?\n?\s*"(?<command>[^"]+)"/gu;
 const MKTEMP_TEMPLATE = /mktemp (?:-d )?"\$RUNNER_TEMP\/(?<template>[^"]+)"/gu;
 const CHECKED_FILE = /^\s+(?<path>\.github\/\S+?)(?: \\|; do)$/gmu;
 const expression = (body: string): string => `\${{ ${body} }}`;
+const CONTEXT_CLAUSE =
+  /(?<context>github\.[a-z_]+) (?<operator>[!=]=) '(?<value>[^']*)'/gu;
+const BOOLEAN_TOKEN = /true|false|&&|\|\||\(|\)/gu;
+
+// Evaluates a job condition made of `github.<field> == '<value>'` clauses,
+// `!=`, `&&`, `||`, and parentheses, the only forms the reconcile uses.
+const evaluateCondition = (
+  condition: string,
+  context: Readonly<Record<string, string>>,
+): boolean => {
+  const booleans = condition.replace(
+    CONTEXT_CLAUSE,
+    (_match, field: string, operator: string, value: string) =>
+      String((context[field] === value) === (operator === '==')),
+  );
+  if (booleans.replace(BOOLEAN_TOKEN, '').trim() !== '') {
+    throw new Error(`unsupported condition: ${condition}`);
+  }
+  const tokens = booleans.match(BOOLEAN_TOKEN) ?? [];
+  let position = 0;
+  const either = (): boolean => {
+    let value = both();
+    while (tokens[position] === '||') {
+      position += 1;
+      const right = both();
+      value = value || right;
+    }
+    return value;
+  };
+  const both = (): boolean => {
+    let value = primary();
+    while (tokens[position] === '&&') {
+      position += 1;
+      const right = primary();
+      value = value && right;
+    }
+    return value;
+  };
+  const primary = (): boolean => {
+    const token = tokens[position];
+    position += 1;
+    if (token !== '(') {
+      return token === 'true';
+    }
+    const value = either();
+    position += 1;
+    return value;
+  };
+  return either();
+};
 
 type Step = {
   readonly name?: string;
@@ -178,12 +228,27 @@ describe('pr-preview deploy workflow', () => {
     expect(job(deploy, 'preview').concurrency).toEqual(QUEUE);
     expect(job(deploy, 'reconcile').concurrency).toEqual(QUEUE);
   });
+});
 
-  it('reconciles only on the schedule or by hand, in the environment', () => {
-    const reconcile = job(deploy, 'reconcile');
-    expect(reconcile.if).toBe(
-      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+describe('pr-preview reconcile job', () => {
+  it.each<[string, string, boolean]>([
+    ['davidvornholt/standards', 'schedule', false],
+    ['davidvornholt/standards', 'workflow_dispatch', false],
+    ['owner/app', 'schedule', true],
+    ['owner/app', 'workflow_dispatch', true],
+    ['owner/app', 'workflow_run', false],
+  ])('reconciles in %s on %s: %p', (repository, eventName, runs) => {
+    const context = Object.fromEntries([
+      ['github.repository', repository],
+      ['github.event_name', eventName],
+    ]);
+    expect(evaluateCondition(job(deploy, 'reconcile').if ?? '', context)).toBe(
+      runs,
     );
+  });
+
+  it('reconciles in the environment', () => {
+    const reconcile = job(deploy, 'reconcile');
     expect(Object.keys(deploy.jobs)).toEqual(['preview', 'reconcile']);
     expect(reconcile.environment).toEqual({ name: 'pr-preview' });
     expect(reconcile.permissions).toEqual({
