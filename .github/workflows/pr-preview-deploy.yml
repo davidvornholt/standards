@@ -212,10 +212,12 @@ jobs:
               } >>"$GITHUB_OUTPUT"
               choose deploy built
               ;;
-            cancelled)
+            cancelled|failure|timed_out)
               # A newer event of the pull request cancels its running build
-              # and starts the run that decides the preview instead. A run
-              # whose jobs all skipped decides nothing.
+              # and starts the run that decides the preview instead. A newer
+              # run also decides when someone reruns an older run that then
+              # fails, so the rerun can't remove the preview the newer run
+              # deployed. A run whose jobs all skipped decides nothing.
               runs=$(mktemp "$RUNNER_TEMP/pr-preview-runs.XXXXXX")
               gh api --method GET --paginate "repos/$REPOSITORY/actions/workflows/pr-preview-build.yml/runs" \
                 -f event=pull_request -f "head_sha=$HEAD_SHA" -f per_page=100 \
@@ -224,12 +226,9 @@ jobs:
                 any(.[]; .path == $path and .head_branch == $branch and .head_repository.full_name == $repository
                   and .run_number > $run and .conclusion != "skipped")
               ' "$runs" >/dev/null; then
-                echo "::notice::A newer run for pull request $number replaced the cancelled run $RUN_ID"
+                echo "::notice::A newer run for pull request $number replaced run $RUN_ID, which ended with $conclusion"
                 exit 0
               fi
-              choose destroy build-failed
-              ;;
-            failure|timed_out)
               choose destroy build-failed
               ;;
             *)
@@ -423,11 +422,38 @@ jobs:
             echo "migration=$migration"
           } >>"$GITHUB_OUTPUT"
 
+      # The pull request can close, lose its label, or get a new head while
+      # the artifact downloads and validates, so it is checked again right
+      # before the deploy. A pull request that changed deploys nothing here:
+      # its teardown run or the build run of its new head, queued behind this
+      # job, decides the preview.
+      - name: Recheck the pull request
+        id: recheck
+        if: steps.select.outputs.mode == 'deploy'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.select.outputs.head-sha }}
+          PR_NUMBER: ${{ steps.select.outputs.pull-request }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER")
+          if jq -e --arg base "$DEFAULT_BRANCH" --arg head "$HEAD_SHA" --arg repository "$REPOSITORY" '
+            .state == "open" and .draft == false and .base.ref == $base
+            and .base.repo.full_name == $repository and .head.repo.full_name == $repository
+            and .head.sha == $head and any(.labels[]; .name == "pr-preview")
+          ' <<<"$pr" >/dev/null; then
+            echo 'current=true' >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::Pull request $PR_NUMBER no longer qualifies for a preview of $HEAD_SHA, so it isn't deployed"
+          fi
+
       # A failed or refused deploy leaves the host as it was, so nothing here
       # removes the previous preview after it.
       - name: Deploy the preview
         id: deploy
-        if: steps.select.outputs.mode == 'deploy'
+        if: steps.recheck.outputs.current == 'true'
         env:
           APP_IMAGE: ${{ steps.artifact.outputs.app }}
           ARCHIVE: ${{ steps.artifact.outputs.path }}/images.tar.gz

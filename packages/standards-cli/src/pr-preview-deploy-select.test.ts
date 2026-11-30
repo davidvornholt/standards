@@ -32,6 +32,8 @@ type Scenario = {
   readonly conclusion?: string;
   readonly build?: string;
   readonly teardown?: string;
+  // The attempt whose end started the deploy, and the run's latest attempt.
+  readonly attempt?: number;
   readonly runAttempt?: number;
   readonly path?: string;
   readonly listsPullRequest?: boolean;
@@ -72,17 +74,17 @@ const openPullRequest = {
   head: { ref: BRANCH, sha: HEAD, repo: { fullName: REPOSITORY } },
 };
 
-const fixturesFor = (scenario: Scenario): GhFixtures => {
-  const gh = ghFixtures();
-  const repo = `repos/${REPOSITORY}`;
+// The finished run and the jobs of the attempt that started the deploy.
+const setRun = (gh: GhFixtures, repo: string, scenario: Scenario): void => {
   const conclusion = scenario.conclusion ?? 'success';
+  const attempt = scenario.attempt ?? 1;
   gh.set(`${repo}/actions/runs/${RUN_ID}`, {
     id: Number(RUN_ID),
     path: scenario.path ?? BUILD_PATH,
     event: 'pull_request',
     status: 'completed',
     conclusion,
-    runAttempt: scenario.runAttempt ?? 1,
+    runAttempt: scenario.runAttempt ?? attempt,
     runNumber: 10,
     headSha: HEAD,
     headBranch: BRANCH,
@@ -92,12 +94,22 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
         ? []
         : [{ number: 7, head: { ref: BRANCH } }],
   });
-  gh.set(`${repo}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100`, {
-    jobs: [
-      { name: 'build', conclusion: scenario.build ?? conclusion },
-      { name: 'teardown', conclusion: scenario.teardown ?? 'skipped' },
-    ],
-  });
+  gh.set(
+    `${repo}/actions/runs/${RUN_ID}/attempts/${attempt}/jobs?per_page=100`,
+    {
+      jobs: [
+        { name: 'build', conclusion: scenario.build ?? conclusion },
+        { name: 'teardown', conclusion: scenario.teardown ?? 'skipped' },
+      ],
+    },
+  );
+};
+
+const fixturesFor = (scenario: Scenario): GhFixtures => {
+  const gh = ghFixtures();
+  const repo = `repos/${REPOSITORY}`;
+  const conclusion = scenario.conclusion ?? 'success';
+  setRun(gh, repo, scenario);
   const pullRequest = { ...openPullRequest, ...scenario.pullRequest };
   gh.set(`${repo}/commits/${HEAD}/pulls?per_page=100`, [
     ...(scenario.commitLinked === false ? [] : [pullRequest]),
@@ -164,7 +176,7 @@ const select = (scenario: Scenario) =>
         ['GH_TOKEN', 'token'],
         ['HEAD_SHA', HEAD],
         ['REPOSITORY', REPOSITORY],
-        ['RUN_ATTEMPT', '1'],
+        ['RUN_ATTEMPT', String(scenario.attempt ?? 1)],
         ['RUN_ID', RUN_ID],
       ],
     },
@@ -296,6 +308,10 @@ describe('pr-preview deploy selection after a failed build', () => {
       { conclusion: 'cancelled', newerRun: {} },
     ],
     [
+      'a build that timed out after a newer run started',
+      { conclusion: 'timed_out', newerRun: {} },
+    ],
+    [
       'a cancelled build that a newer run on a later page replaced',
       { conclusion: 'cancelled', newerRun: { secondPage: true } },
     ],
@@ -313,6 +329,22 @@ describe('pr-preview deploy selection after a failed build', () => {
 
     expect(result.status).toBe(0);
     expect(outputs).toEqual({ mode: 'none' });
+  });
+
+  // Run 101 built the head and deployed it. Someone then reruns the older run
+  // 100 for the same head, and its second attempt fails.
+  it('keeps the preview a newer run deployed when a rerun of an older run fails', () => {
+    const { result, outputs } = select({
+      conclusion: 'failure',
+      attempt: 2,
+      newerRun: { conclusion: 'success' },
+    });
+
+    expect(result.status).toBe(0);
+    expect(outputs).toEqual({ mode: 'none' });
+    expect(result.stdout).toContain(
+      'A newer run for pull request 7 replaced run 100, which ended with failure',
+    );
   });
 
   it('fails for a run of another workflow with the same name', () => {

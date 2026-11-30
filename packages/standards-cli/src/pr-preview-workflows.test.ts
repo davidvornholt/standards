@@ -25,11 +25,12 @@ const MKTEMP_TEMPLATE = /mktemp (?:-d )?"\$RUNNER_TEMP\/(?<template>[^"]+)"/gu;
 const CHECKED_FILE = /^\s+(?<path>\.github\/\S+?)(?: \\|; do)$/gmu;
 const expression = (body: string): string => `\${{ ${body} }}`;
 const CONTEXT_CLAUSE =
-  /(?<context>github\.[a-z_]+) (?<operator>[!=]=) '(?<value>[^']*)'/gu;
+  /(?<context>(?:github|steps)\.[a-z_.-]+) (?<operator>[!=]=) '(?<value>[^']*)'/gu;
 const BOOLEAN_TOKEN = /true|false|&&|\|\||\(|\)/gu;
 
-// Evaluates a job condition made of `github.<field> == '<value>'` clauses,
-// `!=`, `&&`, `||`, and parentheses, the only forms the reconcile uses.
+// Evaluates a condition made of `github.<field> == '<value>'` and
+// `steps.<id>.<field> == '<value>'` clauses, `!=`, `&&`, `||`, and
+// parentheses, the only forms the reconcile and the build's steps use.
 const evaluateCondition = (
   condition: string,
   context: Readonly<Record<string, string>>,
@@ -79,6 +80,7 @@ type Step = {
   readonly name?: string;
   readonly id?: string;
   readonly if?: string;
+  readonly 'continue-on-error'?: boolean;
   readonly uses?: string;
   readonly env?: Record<string, unknown>;
   readonly with?: Record<string, unknown>;
@@ -124,6 +126,31 @@ const QUEUE = {
   ),
   'cancel-in-progress': false,
   queue: 'max',
+};
+
+// Runs the build job's steps the way GitHub does: a step runs while no
+// earlier step has failed the job and its condition holds, and a step that
+// may fail doesn't fail the job. Every step but the registry login succeeds.
+const buildStepsRun = (login: string): ReadonlyArray<string> => {
+  const context = Object.fromEntries([
+    ['steps.config.outputs.migration', 'true'],
+    ['steps.config.outputs.prepare-script', 'scripts/prepare.sh'],
+    ['steps.config.outputs.smoke-postgres', 'true'],
+    ['steps.cache-login.outcome', login],
+  ]);
+  let jobFailed = false;
+  const ran: Array<string> = [];
+  for (const step of job(build, 'build').steps) {
+    if (
+      !jobFailed &&
+      (step.if === undefined || evaluateCondition(step.if, context))
+    ) {
+      ran.push(step.name ?? '');
+      const failed = step.id === 'cache-login' && login === 'failure';
+      jobFailed = failed && step['continue-on-error'] !== true;
+    }
+  }
+  return ran;
 };
 
 describe('pr-preview build workflow', () => {
@@ -174,7 +201,11 @@ describe('pr-preview build workflow', () => {
           ['DOCKER_BUILD_SUMMARY', false],
         ]),
       );
-      expect(String(image.with?.['cache-from'])).toStartWith('type=registry,');
+      expect(image.with?.['cache-from']).toBe(
+        expression(
+          "steps.cache-login.outcome == 'success' && format('type=registry,ref={0}', steps.config.outputs.cache) || ''",
+        ),
+      );
       expect(image.with?.['cache-to']).toBeUndefined();
     }
   });
@@ -193,6 +224,25 @@ describe('pr-preview build workflow', () => {
     );
     expect(upload?.with?.['retention-days']).toBe(1);
     expect(upload?.with?.['compression-level']).toBe(0);
+  });
+});
+
+describe('pr-preview build without the layer cache', () => {
+  it('may fail to log in to the registry', () => {
+    const login = job(build, 'build').steps.find(
+      (candidate) => candidate.uses === 'docker/login-action@v4',
+    );
+    expect(login?.id).toBe('cache-login');
+    expect(login?.['continue-on-error']).toBe(true);
+  });
+
+  it.each<[string, boolean]>([
+    ['success', false],
+    ['failure', true],
+  ])('uploads the archive after a login %s, warning: %p', (login, warns) => {
+    const ran = buildStepsRun(login);
+    expect(ran).toContain('Upload the preview artifact');
+    expect(ran.includes('Warn about the missing layer cache')).toBe(warns);
   });
 });
 
@@ -259,8 +309,15 @@ describe('pr-preview reconcile job', () => {
 
   it('removes a preview only after the host deployed it and the public check failed', () => {
     const preview = job(deploy, 'preview');
-    expect(stepWithId(preview, 'deploy').if).toBe(
+    // The pull request may have changed since the selection, so only a
+    // recheck right before the deploy lets it send its command.
+    const recheck = preview.steps.indexOf(stepWithId(preview, 'recheck'));
+    expect(preview.steps[recheck + 1]?.id).toBe('deploy');
+    expect(stepWithId(preview, 'recheck').if).toBe(
       "steps.select.outputs.mode == 'deploy'",
+    );
+    expect(stepWithId(preview, 'deploy').if).toBe(
+      "steps.recheck.outputs.current == 'true'",
     );
     expect(stepWithId(preview, 'verify').if).toBe(
       "steps.deploy.outcome == 'success'",

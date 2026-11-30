@@ -103,12 +103,22 @@ jobs:
           cache-binary: false
           driver-opts: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'image=mirror.gcr.io/moby/buildkit:buildx-stable-1' || '' }}
 
+      # The layer cache only speeds the build up, so a registry outage or a
+      # failed login builds without it instead of stopping the preview.
+      # BuildKit already treats a failed cache import as a cache miss.
       - name: Log in to read the layer cache
+        id: cache-login
+        continue-on-error: true
+        timeout-minutes: 2
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+
+      - name: Warn about the missing layer cache
+        if: steps.cache-login.outcome != 'success'
+        run: echo "::warning::Logging in to ghcr.io failed, so the preview images build without the layer cache"
 
       - name: Build the app image
         uses: docker/build-push-action@v7
@@ -120,7 +130,7 @@ jobs:
           file: ${{ steps.config.outputs.app-dockerfile }}
           target: ${{ steps.config.outputs.app-target }}
           platforms: ${{ steps.config.outputs.platform }}
-          cache-from: type=registry,ref=${{ steps.config.outputs.cache }}
+          cache-from: ${{ steps.cache-login.outcome == 'success' && format('type=registry,ref={0}', steps.config.outputs.cache) || '' }}
           load: true
           provenance: false
           sbom: false
@@ -141,7 +151,7 @@ jobs:
           file: ${{ steps.config.outputs.migration-dockerfile }}
           target: ${{ steps.config.outputs.migration-target }}
           platforms: ${{ steps.config.outputs.platform }}
-          cache-from: type=registry,ref=${{ steps.config.outputs.cache }}
+          cache-from: ${{ steps.cache-login.outcome == 'success' && format('type=registry,ref={0}', steps.config.outputs.cache) || '' }}
           load: true
           provenance: false
           sbom: false
