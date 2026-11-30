@@ -37,6 +37,8 @@ type Scenario = {
   readonly listsPullRequest?: boolean;
   // Whether GitHub still links the head commit to the pull request.
   readonly commitLinked?: boolean;
+  // Another pull request whose branch points at the same commit.
+  readonly sibling?: boolean;
   readonly pullRequest?: Record<string, unknown>;
   readonly newerRun?: {
     readonly branch?: string;
@@ -67,7 +69,7 @@ const openPullRequest = {
   draft: false,
   labels: [{ name: 'pr-preview' }],
   base: { ref: 'main', repo: { fullName: REPOSITORY } },
-  head: { sha: HEAD, repo: { fullName: REPOSITORY } },
+  head: { ref: BRANCH, sha: HEAD, repo: { fullName: REPOSITORY } },
 };
 
 const fixturesFor = (scenario: Scenario): GhFixtures => {
@@ -85,7 +87,10 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
     headSha: HEAD,
     headBranch: BRANCH,
     headRepository: { fullName: REPOSITORY },
-    pullRequests: scenario.listsPullRequest === false ? [] : [{ number: 7 }],
+    pullRequests:
+      scenario.listsPullRequest === false
+        ? []
+        : [{ number: 7, head: { ref: BRANCH } }],
   });
   gh.set(`${repo}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100`, {
     jobs: [
@@ -94,10 +99,18 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
     ],
   });
   const pullRequest = { ...openPullRequest, ...scenario.pullRequest };
-  gh.set(
-    `${repo}/commits/${HEAD}/pulls?per_page=100`,
-    scenario.commitLinked === false ? [] : [pullRequest],
-  );
+  gh.set(`${repo}/commits/${HEAD}/pulls?per_page=100`, [
+    ...(scenario.commitLinked === false ? [] : [pullRequest]),
+    ...(scenario.sibling === true
+      ? [
+          {
+            ...openPullRequest,
+            number: 8,
+            head: { ...openPullRequest.head, ref: 'sibling' },
+          },
+        ]
+      : []),
+  ]);
   gh.set(`${repo}/pulls?state=all&head=owner:${BRANCH}&per_page=100`, [
     pullRequest,
   ]);
@@ -191,6 +204,22 @@ describe('pr-preview deploy selection', () => {
     expect(outputs.mode).toBe('deploy');
   });
 
+  it('picks the pull request of the run branch when two branches share the commit', () => {
+    const { result, outputs } = select({
+      build: 'skipped',
+      teardown: 'success',
+      listsPullRequest: false,
+      // GitHub links the commit only to the other branch's open pull request.
+      commitLinked: false,
+      sibling: true,
+      pullRequest: { state: 'closed' },
+    });
+
+    expect(result.status).toBe(0);
+    expect(outputs.mode).toBe('destroy');
+    expect(outputs['pull-request']).toBe('7');
+  });
+
   it('finds a closed pull request through its head branch', () => {
     const { result, outputs } = select({
       build: 'skipped',
@@ -250,7 +279,11 @@ describe('pr-preview deploy selection after a failed build', () => {
       'a build of a head that was replaced',
       {
         pullRequest: {
-          head: { sha: OTHER_HEAD, repo: { fullName: REPOSITORY } },
+          head: {
+            ref: BRANCH,
+            sha: OTHER_HEAD,
+            repo: { fullName: REPOSITORY },
+          },
         },
       },
     ],
@@ -269,7 +302,11 @@ describe('pr-preview deploy selection after a failed build', () => {
     ['a run that has a newer attempt', { runAttempt: 2 }],
     [
       'a pull request from a fork',
-      { pullRequest: { head: { sha: HEAD, repo: { fullName: 'fork/app' } } } },
+      {
+        pullRequest: {
+          head: { ref: BRANCH, sha: HEAD, repo: { fullName: 'fork/app' } },
+        },
+      },
     ],
   ])('leaves the preview alone for %s', (_label, scenario) => {
     const { result, outputs } = select(scenario);

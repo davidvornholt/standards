@@ -35,7 +35,6 @@ type Step = {
 };
 type Job = {
   readonly if?: string;
-  readonly needs?: string;
   readonly permissions?: unknown;
   readonly environment?: unknown;
   readonly concurrency?: unknown;
@@ -180,15 +179,12 @@ describe('pr-preview deploy workflow', () => {
     expect(job(deploy, 'reconcile').concurrency).toEqual(QUEUE);
   });
 
-  it('reconciles through a read-only plan and the environment', () => {
-    const plan = job(deploy, 'reconcile-plan');
-    expect(plan.environment).toBeUndefined();
-    expect(plan.permissions).toEqual({
-      issues: 'read',
-      'pull-requests': 'read',
-    });
+  it('reconciles only on the schedule or by hand, in the environment', () => {
     const reconcile = job(deploy, 'reconcile');
-    expect(reconcile.needs).toBe('reconcile-plan');
+    expect(reconcile.if).toBe(
+      "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+    );
+    expect(Object.keys(deploy.jobs)).toEqual(['preview', 'reconcile']);
     expect(reconcile.environment).toEqual({ name: 'pr-preview' });
     expect(reconcile.permissions).toEqual({
       contents: 'read',
@@ -221,6 +217,7 @@ describe('pr-preview deploy workflow', () => {
       'destroy $number',
       'destroy $PR_NUMBER',
       'destroy $PR_NUMBER',
+      'list',
     ]);
   });
 

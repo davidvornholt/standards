@@ -70,7 +70,12 @@ const validate = (artifactCase: ArtifactCase = {}) => {
   const metadata = (artifactCase.metadata ?? metadataFor)(ids);
   const zip = zipArchive([
     ['images.tar.gz', archive],
-    ['metadata.json', new TextEncoder().encode(JSON.stringify(metadata))],
+    [
+      'metadata.json',
+      new TextEncoder().encode(
+        typeof metadata === 'string' ? metadata : JSON.stringify(metadata),
+      ),
+    ],
     ...(artifactCase.extraEntry === true
       ? ([['extra.sh', new TextEncoder().encode('id\n')]] as const)
       : []),
@@ -169,7 +174,7 @@ describe('pr-preview deploy artifact validation', () => {
   });
 });
 
-describe('pr-preview deploy artifact limits and rejections', () => {
+describe('pr-preview deploy artifact limits', () => {
   it.each<[string, string, string]>([
     ['the download', 'archive_limit=1610612736', 'artifact.zip is larger than'],
     ['the metadata', 'metadata_limit=65536', 'metadata.json is larger than'],
@@ -177,6 +182,12 @@ describe('pr-preview deploy artifact limits and rejections', () => {
       'the unpacked archive',
       'unpacked_limit=2147483648',
       'unpacks to more than 2 GiB',
+    ],
+    ['the member list', 'listing_limit=1048576', 'members.txt is larger than'],
+    [
+      'a member such as manifest.json',
+      'member_limit=1048576',
+      'member-manifest.json is larger than',
     ],
   ])('stops reading %s at its limit', (_label, limit, message) => {
     const { result, outputs } = validate({
@@ -190,7 +201,9 @@ describe('pr-preview deploy artifact limits and rejections', () => {
     expect(result.stdout).toContain(message);
     expect(outputs.app).toBeUndefined();
   });
+});
 
+describe('pr-preview deploy artifact rejections', () => {
   it.each<[string, ArtifactCase]>([
     [
       'an image built from another head',
@@ -292,6 +305,13 @@ describe('pr-preview deploy artifact limits and rejections', () => {
     [
       'metadata with an extra field',
       { metadata: (ids) => ({ ...metadataFor(ids), extra: true }) },
+    ],
+    [
+      'metadata with a second JSON document',
+      {
+        metadata: (ids) =>
+          `${JSON.stringify(metadataFor(ids))}\n${JSON.stringify(metadataFor(ids))}`,
+      },
     ],
     ['an artifact with an extra file', { extraEntry: true }],
     ['an expired artifact', { artifact: { expired: true } }],

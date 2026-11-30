@@ -1,9 +1,10 @@
 // The deploy workflow's steps after the host operation: the status comment,
-// whose live marker records that a preview may exist, the artifact pruning,
-// and the scheduled reconcile that removes previews no build run reported.
+// the artifact pruning, and the scheduled reconcile, which asks the host for
+// its previews and removes those whose pull request stopped qualifying.
 
 import { afterEach, describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
 import { cleanupTmpDirs, mkTmp } from './cli-test-support';
 import {
@@ -19,7 +20,7 @@ afterEach(cleanupTmpDirs);
 const REPOSITORY = 'owner/app';
 const HEAD = 'a'.repeat(40);
 const OLD_HEAD = 'b'.repeat(40);
-const LIVE = '<!-- pr-preview -->\n<!-- pr-preview: live -->';
+const MARKER = '<!-- pr-preview -->';
 const BOT = { login: 'github-actions[bot]' };
 const COMMENTS_7 = `repos/${REPOSITORY}/issues/7/comments?per_page=100`;
 
@@ -65,7 +66,7 @@ const comment = (
   ]);
   return { ...run, calls: gh.calls(), bodies: gh.bodies() };
 };
-const ours = { id: 9, user: BOT, body: `${LIVE}\nPreview: old` };
+const ours = { id: 9, user: BOT, body: `${MARKER}\nPreview: old` };
 const deployed = (
   deploy: string,
   verify = '',
@@ -79,12 +80,12 @@ const deployed = (
 ];
 
 describe('pr-preview deploy comment', () => {
-  it('creates a live comment for a new preview', () => {
+  it('creates the comment for a new preview', () => {
     const { result, calls, bodies } = comment(deployed('success', 'success'));
 
     expect(result.status).toBe(0);
     expect(calls).toEqual(['POST repos/owner/app/issues/7/comments']);
-    expect(bodies).toStartWith(`body=${LIVE}\n`);
+    expect(bodies).toStartWith(`body=${MARKER}\n`);
     expect(bodies).toContain('Preview: https://7.pr.app.example.com/');
   });
 
@@ -99,23 +100,20 @@ describe('pr-preview deploy comment', () => {
 });
 
 describe('pr-preview deploy comment states', () => {
-  it.each<[string, ReadonlyArray<readonly [string, string]>, boolean, string]>([
+  it.each<[string, ReadonlyArray<readonly [string, string]>, string]>([
     [
       'a host that refused the deploy',
       deployed('failure'),
-      true,
       'any earlier preview stays as it was',
     ],
     [
       'a failed public check whose preview was removed',
       deployed('success', 'failure', 'success'),
-      false,
       'so it was removed',
     ],
     [
       'a failed public check whose removal failed',
       deployed('success', 'failure', 'failure'),
-      true,
       'removing it failed',
     ],
     [
@@ -125,7 +123,6 @@ describe('pr-preview deploy comment states', () => {
         ['REASON', 'ineligible'],
         ['DESTROY_OUTCOME', 'success'],
       ],
-      false,
       'The preview was removed.',
     ],
     [
@@ -135,15 +132,14 @@ describe('pr-preview deploy comment states', () => {
         ['REASON', 'ineligible'],
         ['DESTROY_OUTCOME', 'failure'],
       ],
-      true,
       'Removing the preview failed',
     ],
-  ])('reports %s', (_label, env, live, text) => {
+  ])('reports %s', (_label, env, text) => {
     const { result, calls, bodies } = comment(env, [ours]);
 
     expect(result.status).toBe(0);
     expect(calls).toEqual(['PATCH repos/owner/app/issues/comments/9']);
-    expect(bodies.startsWith(`body=${LIVE}\n`)).toBe(live);
+    expect(bodies).toStartWith(`body=${MARKER}\n`);
     expect(bodies).toContain(text);
   });
 
@@ -207,72 +203,62 @@ describe('pr-preview artifact pruning', () => {
 });
 
 describe('pr-preview reconcile', () => {
-  const now = new Date().toISOString();
   const pullRequest = (number: number, overrides: Json = {}) => ({
     number,
     state: 'open',
     draft: false,
-    updatedAt: now,
     labels: [{ name: 'pr-preview' }],
     base: { ref: 'main', repo: { fullName: REPOSITORY } },
     head: { repo: { fullName: REPOSITORY } },
     ...(overrides as Record<string, unknown>),
   });
-
-  it('plans the previews whose pull request stopped qualifying without a build run', () => {
-    const gh = ghFixtures();
+  // Answers `list` with the given output and logs every command.
+  const reconcile = (gh: GhFixtures, list: string) => {
+    const dir = mkTmp('pr-preview-ssh-');
+    writeFileSync(join(dir, 'list'), list);
+    const log = join(dir, 'ssh.log');
+    const ssh = `#!/usr/bin/env bash
+printf '%s\\n' "$4" >>${log}
+if [ "$4" = list ]; then cat ${join(dir, 'list')}; fi
+`;
     gh.set(`repos/${REPOSITORY}`, { defaultBranch: 'main' });
-    gh.set(
-      `repos/${REPOSITORY}/pulls?state=all&sort=updated&direction=desc&per_page=100`,
-      [
-        pullRequest(7, { labels: [] }),
-        pullRequest(8),
-        pullRequest(9, { state: 'closed' }),
-        pullRequest(10, { labels: [], updatedAt: '2020-01-01T00:00:00Z' }),
-      ],
-    );
-    gh.set(COMMENTS_7, [{ id: 1, user: BOT, body: `${LIVE}\nPreview: x` }]);
-    gh.set(`repos/${REPOSITORY}/issues/9/comments?per_page=100`, [
-      {
-        id: 2,
-        user: BOT,
-        body: '<!-- pr-preview -->\nThe preview was removed.',
-      },
-    ]);
-
-    const { result, outputs } = runDeployStep(
-      'Find previews of pull requests that stopped qualifying',
+    const { result } = runDeployStep(
+      'Remove the previews of pull requests that no longer qualify',
       gh,
-      [],
+      [['SSH_CONFIG', '/dev/null']],
+      [['ssh', ssh]],
     );
+    return { result, commands: readFileSync(log, 'utf8') };
+  };
 
-    expect(result.status).toBe(0);
-    expect(outputs['pull-requests']).toBe('[7]');
-  });
-
-  it('removes a planned preview unless its pull request qualifies again', () => {
+  it('removes the host previews whose pull request no longer qualifies', () => {
     const gh = ghFixtures();
-    gh.set(`repos/${REPOSITORY}`, { defaultBranch: 'main' });
     gh.set(`repos/${REPOSITORY}/pulls/7`, pullRequest(7, { labels: [] }));
     gh.set(`repos/${REPOSITORY}/pulls/8`, pullRequest(8));
-    gh.set(COMMENTS_7, [{ id: 1, user: BOT, body: `${LIVE}\nPreview: x` }]);
-    const log = `${mkTmp('pr-preview-ssh-')}/ssh.log`;
+    gh.set(`repos/${REPOSITORY}/pulls/9`, pullRequest(9, { state: 'closed' }));
+    gh.set(COMMENTS_7, [{ id: 1, user: BOT, body: `${MARKER}\nPreview: x` }]);
+    gh.set(`repos/${REPOSITORY}/issues/9/comments?per_page=100`, []);
 
-    const { result } = runDeployStep(
-      'Remove the previews',
-      gh,
-      [
-        ['PULL_REQUESTS', '[7, 8]'],
-        ['SSH_CONFIG', '/dev/null'],
-      ],
-      [['ssh', `#!/usr/bin/env bash\nprintf '%s\\n' "$4" >>${log}\n`]],
-    );
+    // The last number lacks a newline, and pull request 10 doesn't exist.
+    const { result, commands } = reconcile(gh, '7\n8\n9\n10');
 
     expect(result.status).toBe(0);
+    expect(commands).toBe('list\ndestroy 7\ndestroy 9\ndestroy 10\n');
     expect(gh.calls()).toEqual(['PATCH repos/owner/app/issues/comments/1']);
-    expect(gh.bodies()).toBe(
-      'body=<!-- pr-preview -->\nThe preview was removed.\n',
-    );
-    expect(readFileSync(log, 'utf8')).toBe('destroy 7\n');
+    expect(gh.bodies()).toBe(`body=${MARKER}\nThe preview was removed.\n`);
+  });
+
+  it('does nothing when the host runs no previews', () => {
+    const { result, commands } = reconcile(ghFixtures(), '');
+
+    expect(result.status).toBe(0);
+    expect(commands).toBe('list\n');
+  });
+
+  it('refuses a list that holds something other than pull request numbers', () => {
+    const { result, commands } = reconcile(ghFixtures(), '7\n../8\n');
+
+    expect(result.status).not.toBe(0);
+    expect(commands).toBe('list\n');
   });
 });
