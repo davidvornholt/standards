@@ -69,7 +69,7 @@ Previews come from the standards add-on `pr-preview`, which syncs `.github/workf
 
 - An artifact is named `pr-preview-<pr>-<head-sha>-<run-attempt>` and holds `images.tar.gz`, at most 1.5 GiB and 2 GiB unpacked, and `metadata.json`, `{ version: 1, repository, pullRequest, headSha, images: { app, migration } }`, at most 64 KiB. The deploy accepts nothing else and stops reading at each limit.
 - The archive may hold only `manifest.json`, `index.json`, `oci-layout`, `repositories`, and blobs under `blobs/sha256/`, each once. Every name that `manifest.json`, `index.json`, or `repositories` gives an image must be `pr-preview-app:build` or, when the default branch's configuration has a migration image, `pr-preview-migration:build`, so loading the archive can't retag another image.
-- Preview archives share the Actions artifact quota with production, so stale ones can block production publication. The deploy deletes the archive it consumed once the preview answers, and every deploy run deletes the archives of closed PRs and superseded heads. The build never gets deletion rights. Unconsumed archives expire after one day, as a fallback for interrupted cleanup.
+- Preview archives share the Actions artifact quota with production, so stale ones can block production publication. The deploy deletes the archive it consumed once the preview answers, and every run that deploys or removes a preview deletes the archives of closed PRs and superseded heads. The build never gets deletion rights. Unconsumed archives expire after one day, as a fallback for interrupted cleanup.
 
 ## Forced command
 
@@ -144,7 +144,7 @@ Destroy the preview when:
 
 A daily timer removes preview images that no state entry names and no container uses. On a shared host, it also keeps the digests that production's release state names, the serving one and its rollback target, so cleanup never removes an image production may need.
 
-A deploy, a failed build, and a refused change to the add-on's files create or update one PR comment with the URL or the failure. A hidden line in the comment records the head the host serves, so a failed build's comment says which head the preview still shows, or that there is none. A teardown updates an existing comment but never creates one, so cleanup for a PR that never requested a preview posts nothing. A deploy that never reached the host leaves the comment as it is. The workflow run still reports cleanup failures.
+A deploy, a failed build, and a refused change to the add-on's files create or update one PR comment with the URL or the failure. A failed build's comment says that any running preview keeps its last good build. A teardown updates an existing comment but never creates one, so cleanup for a PR that never requested a preview posts nothing. A deploy that never reached the host leaves the comment as it is. The workflow run still reports cleanup failures.
 
 ## DNS
 

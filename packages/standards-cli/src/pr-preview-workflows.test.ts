@@ -326,17 +326,17 @@ describe('pr-preview reconcile job', () => {
 
 describe('pr-preview host operations', () => {
   // Only a successful build or a pull request that stopped qualifying
-  // reaches the host. A failed build or a refused change to the add-on's
-  // files only updates the comment, and a teardown whose pull request
-  // qualifies again by the time SSH is set up does neither.
+  // reaches the host or deletes artifacts. A failed build or a refused change
+  // to the add-on's files only updates the comment, and a teardown whose pull
+  // request qualifies again by the time SSH is set up does neither.
   it.each<[string, string, ReadonlyArray<boolean>]>([
-    ['deploy', '', [true, false, true]],
-    ['destroy', '', [true, true, true]],
-    ['destroy', 'true', [true, false, false]],
-    ['comment', '', [false, false, true]],
+    ['deploy', '', [true, false, true, true]],
+    ['destroy', '', [true, true, true, true]],
+    ['destroy', 'true', [true, false, false, true]],
+    ['comment', '', [false, false, true, false]],
   ])(
-    'in mode %s with the recheck saying %p connects, removes, and comments: %p',
-    (mode, qualifies, [connects, removes, comments]) => {
+    'in mode %s with the recheck saying %p connects, removes, comments, and prunes artifacts: %p',
+    (mode, qualifies, [connects, removes, comments, prunes]) => {
       const preview = job(deploy, 'preview');
       const context = Object.fromEntries([
         ['steps.select.outputs.mode', mode],
@@ -353,6 +353,10 @@ describe('pr-preview host operations', () => {
       expect(holds(stepWithId(preview, 'ssh').if)).toBe(connects);
       expect(holds(stepWithId(preview, 'destroy').if)).toBe(removes);
       expect(holds(comment?.if)).toBe(comments);
+      const prune = preview.steps.find(
+        (step) => step.name === 'Delete stale preview artifacts',
+      );
+      expect(holds(prune?.if)).toBe(prunes);
     },
   );
 });
