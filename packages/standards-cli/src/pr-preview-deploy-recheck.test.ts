@@ -1,6 +1,7 @@
 // The deploy workflow checks the pull request again right before it streams
 // the archive to the host, because the pull request can close, lose its
-// label, or get a new head while the artifact downloads and validates.
+// label, or get a new head while the artifact downloads and validates. It
+// checks a teardown again too, because the label can come back meanwhile.
 
 import { afterEach, describe, expect, it } from 'bun:test';
 import process from 'node:process';
@@ -27,7 +28,7 @@ const qualifying = {
   head: { ref: 'feature', sha: HEAD, repo: { fullName: REPOSITORY } },
 };
 
-const recheck = (gh: GhFixtures) =>
+const recheck = (gh: GhFixtures, mode = 'deploy') =>
   runStep(
     {
       file: PR_PREVIEW_DEPLOY,
@@ -38,6 +39,7 @@ const recheck = (gh: GhFixtures) =>
         ['DEFAULT_BRANCH', 'main'],
         ['GH_TOKEN', 'token'],
         ['HEAD_SHA', HEAD],
+        ['MODE', mode],
         ['PR_NUMBER', '7'],
         ['REPOSITORY', REPOSITORY],
       ],
@@ -53,7 +55,7 @@ describe('pr-preview deploy recheck', () => {
     const { result, outputs } = recheck(gh);
 
     expect(result.status).toBe(0);
-    expect(outputs).toEqual({ current: 'true' });
+    expect(outputs).toEqual({ qualifies: 'true', current: 'true' });
   });
 
   // The selection saw the pull request qualify, and it changed before the
@@ -83,10 +85,34 @@ describe('pr-preview deploy recheck', () => {
     const { result, outputs } = recheck(gh);
 
     expect(result.status).toBe(0);
-    expect(outputs).toEqual({});
+    expect(outputs.current).toBeUndefined();
     expect(result.stdout).toContain(
       `::notice::Pull request 7 no longer qualifies for a preview of ${HEAD}`,
     );
+  });
+
+  // The teardown saw the label removed, and it was restored before SSH.
+  it('keeps the preview when a pull request qualifies again before its teardown', () => {
+    const gh = ghFixtures();
+    gh.set(PULL_REQUEST, qualifying);
+
+    const { result, outputs } = recheck(gh, 'destroy');
+
+    expect(result.status).toBe(0);
+    expect(outputs).toEqual({ qualifies: 'true' });
+    expect(result.stdout).toContain(
+      '::notice::Pull request 7 qualifies for a preview again, so it keeps its preview',
+    );
+  });
+
+  it('lets a teardown run while the pull request still lacks its label', () => {
+    const gh = ghFixtures();
+    gh.set(PULL_REQUEST, { ...qualifying, labels: [] });
+
+    const { result, outputs } = recheck(gh, 'destroy');
+
+    expect(result.status).toBe(0);
+    expect(outputs).toEqual({});
   });
 
   it('fails without deploying when reading the pull request fails', () => {

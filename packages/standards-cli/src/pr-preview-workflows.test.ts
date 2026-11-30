@@ -16,6 +16,7 @@ import {
   PR_PREVIEW_DEPLOY,
   PR_PREVIEW_SSH_ACTION,
 } from './pr-preview-test-support';
+import { evaluateCondition } from './workflow-condition-test-support';
 
 afterEach(cleanupTmpDirs);
 
@@ -24,58 +25,6 @@ const FORCED_COMMAND = /pr-preview \\?\n?\s*"(?<command>[^"]+)"/gu;
 const MKTEMP_TEMPLATE = /mktemp (?:-d )?"\$RUNNER_TEMP\/(?<template>[^"]+)"/gu;
 const CHECKED_FILE = /^\s+(?<path>\.github\/\S+?)(?: \\|; do)$/gmu;
 const expression = (body: string): string => `\${{ ${body} }}`;
-const CONTEXT_CLAUSE =
-  /(?<context>(?:github|steps)\.[a-z_.-]+) (?<operator>[!=]=) '(?<value>[^']*)'/gu;
-const BOOLEAN_TOKEN = /true|false|&&|\|\||\(|\)/gu;
-
-// Evaluates a condition made of `github.<field> == '<value>'` and
-// `steps.<id>.<field> == '<value>'` clauses, `!=`, `&&`, `||`, and
-// parentheses, the only forms the reconcile and the build's steps use.
-const evaluateCondition = (
-  condition: string,
-  context: Readonly<Record<string, string>>,
-): boolean => {
-  const booleans = condition.replace(
-    CONTEXT_CLAUSE,
-    (_match, field: string, operator: string, value: string) =>
-      String((context[field] === value) === (operator === '==')),
-  );
-  if (booleans.replace(BOOLEAN_TOKEN, '').trim() !== '') {
-    throw new Error(`unsupported condition: ${condition}`);
-  }
-  const tokens = booleans.match(BOOLEAN_TOKEN) ?? [];
-  let position = 0;
-  const either = (): boolean => {
-    let value = both();
-    while (tokens[position] === '||') {
-      position += 1;
-      const right = both();
-      value = value || right;
-    }
-    return value;
-  };
-  const both = (): boolean => {
-    let value = primary();
-    while (tokens[position] === '&&') {
-      position += 1;
-      const right = primary();
-      value = value && right;
-    }
-    return value;
-  };
-  const primary = (): boolean => {
-    const token = tokens[position];
-    position += 1;
-    if (token !== '(') {
-      return token === 'true';
-    }
-    const value = either();
-    position += 1;
-    return value;
-  };
-  return either();
-};
-
 type Step = {
   readonly name?: string;
   readonly id?: string;
@@ -314,7 +263,7 @@ describe('pr-preview reconcile job', () => {
     const recheck = preview.steps.indexOf(stepWithId(preview, 'recheck'));
     expect(preview.steps[recheck + 1]?.id).toBe('deploy');
     expect(stepWithId(preview, 'recheck').if).toBe(
-      "steps.select.outputs.mode == 'deploy'",
+      "steps.select.outputs.mode == 'deploy' || steps.select.outputs.reason == 'ineligible'",
     );
     expect(stepWithId(preview, 'deploy').if).toBe(
       "steps.recheck.outputs.current == 'true'",
@@ -324,9 +273,6 @@ describe('pr-preview reconcile job', () => {
     );
     expect(stepWithId(preview, 'cleanup').if).toBe(
       "always() && steps.deploy.outcome == 'success' && steps.verify.outcome != 'success'",
-    );
-    expect(stepWithId(preview, 'destroy').if).toBe(
-      "steps.select.outputs.mode == 'destroy'",
     );
   });
 
@@ -376,4 +322,34 @@ describe('pr-preview reconcile job', () => {
       ),
     );
   });
+});
+
+describe('pr-preview teardown recheck', () => {
+  // A teardown whose pull request qualifies again by the time SSH is set up
+  // neither removes the preview nor reports a removal.
+  it.each<[string, string, boolean]>([
+    ['ineligible', 'true', false],
+    ['ineligible', '', true],
+    ['build-failed', '', true],
+    ['preview-files', '', true],
+  ])(
+    'removes the preview for %s when the recheck says %p: %p',
+    (reason, qualifies, acts) => {
+      const preview = job(deploy, 'preview');
+      const context = Object.fromEntries([
+        ['steps.select.outputs.mode', 'destroy'],
+        ['steps.select.outputs.reason', reason],
+        ['steps.recheck.outputs.qualifies', qualifies],
+      ]);
+      const comment = preview.steps.find(
+        (step) => step.name === 'Update the preview comment',
+      );
+      for (const condition of [
+        stepWithId(preview, 'destroy').if ?? '',
+        (comment?.if ?? '').replace('always() && ', ''),
+      ]) {
+        expect(evaluateCondition(condition, context)).toBe(acts);
+      }
+    },
+  );
 });
