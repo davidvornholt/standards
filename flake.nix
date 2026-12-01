@@ -1,7 +1,7 @@
 {
   description = "Nix packages for the davidvornholt standards CLI and app-release host module";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
   outputs =
     { self, nixpkgs }:
