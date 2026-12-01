@@ -22,10 +22,9 @@ const RUN_ID = '100';
 const BRANCH = 'feature';
 const BUILD_PATH = '.github/workflows/pr-preview-build.yml';
 const PREVIEW_FILES = [
-  '.github/actions/pr-preview-buildx/Dockerfile',
-  '.github/actions/pr-preview-buildx/action.yml',
   '.github/actions/pr-preview-config/action.yml',
   '.github/actions/pr-preview-ssh/action.yml',
+  '.github/pr-preview-buildkit/Dockerfile',
   '.github/workflows/pr-preview-build.yml',
   '.github/workflows/pr-preview-deploy.yml',
 ];

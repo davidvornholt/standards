@@ -15,10 +15,6 @@ import {
 } from './cli-test-support';
 import { type Json, snakeCase } from './standards-workflow-test-support';
 
-export const PR_PREVIEW_BUILDX_ACTION = join(
-  ACTUAL_UPSTREAM,
-  '.github/actions/pr-preview-buildx/action.yml',
-);
 export const PR_PREVIEW_CONFIG_ACTION = join(
   ACTUAL_UPSTREAM,
   '.github/actions/pr-preview-config/action.yml',

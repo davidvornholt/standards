@@ -13,7 +13,6 @@ import {
 } from './cli-test-support';
 import {
   PR_PREVIEW_BUILD,
-  PR_PREVIEW_BUILDX_ACTION,
   PR_PREVIEW_DEPLOY,
   PR_PREVIEW_SSH_ACTION,
 } from './pr-preview-test-support';
@@ -134,13 +133,7 @@ describe('pr-preview build workflow', () => {
 
   it('writes neither Actions caches nor build records', () => {
     const { steps } = job(build, 'build');
-    expect(steps.map((step) => step.uses)).toContain(
-      './.github/actions/pr-preview-buildx',
-    );
-    const buildxAction = parseYaml(
-      readFileSync(PR_PREVIEW_BUILDX_ACTION, 'utf8'),
-    ) as { readonly runs: { readonly steps: ReadonlyArray<Step> } };
-    const buildx = buildxAction.runs.steps.find(
+    const buildx = steps.find(
       (candidate) => candidate.uses === 'docker/setup-buildx-action@v4',
     );
     expect(buildx?.with?.['cache-binary']).toBe(false);
@@ -162,6 +155,24 @@ describe('pr-preview build workflow', () => {
       );
       expect(image.with?.['cache-to']).toBeUndefined();
     }
+  });
+
+  // Buildx must start from the image the pull step fetched, because only that
+  // pull falls back to Docker Hub.
+  it('sets up Buildx with the pulled BuildKit image', () => {
+    const { steps } = job(build, 'build');
+    const pull = stepWithId(job(build, 'build'), 'buildkit');
+    const buildx = steps.find(
+      (candidate) => candidate.uses === 'docker/setup-buildx-action@v4',
+    );
+    expect(steps.indexOf(pull)).toBeLessThan(steps.indexOf(buildx ?? pull));
+    expect(buildx?.with).toEqual(
+      Object.fromEntries([
+        ['cache-binary', false],
+        ['endpoint', expression('steps.buildkit.outputs.endpoint')],
+        ['driver-opts', `image=${expression('steps.buildkit.outputs.image')}`],
+      ]),
+    );
   });
 
   it('uploads the archive and metadata the deploy expects', () => {

@@ -1,28 +1,29 @@
 // The preview build pulls its BuildKit image itself, so that a failing
 // Docker Hub mirror falls back to Docker Hub instead of stopping the preview.
 // These cases run the pull step against a docker stand-in whose first pulls
-// fail.
+// fail, with the pin served from the merge commit by a GitHub API stand-in.
 
 import { afterEach, describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import process from 'node:process';
-import { cleanupTmpDirs, mkTmp, write } from './cli-test-support';
+import { ACTUAL_UPSTREAM, cleanupTmpDirs, mkTmp } from './cli-test-support';
 import {
   ghFixtures,
-  PR_PREVIEW_BUILDX_ACTION,
+  PR_PREVIEW_BUILD,
   runStep,
 } from './pr-preview-test-support';
 
 afterEach(cleanupTmpDirs);
 
+const PIN_FILE = '.github/pr-preview-buildkit/Dockerfile';
+const PIN_TEXT = readFileSync(join(ACTUAL_UPSTREAM, PIN_FILE), 'utf8');
 const PIN = /^FROM moby\/buildkit:[^@\s]+@(?<digest>sha256:[0-9a-f]{64})$/mu;
-const digest =
-  PIN.exec(
-    readFileSync(join(dirname(PR_PREVIEW_BUILDX_ACTION), 'Dockerfile'), 'utf8'),
-  )?.groups?.digest ?? '';
+const digest = PIN.exec(PIN_TEXT)?.groups?.digest ?? '';
 const MIRROR = `mirror.gcr.io/moby/buildkit@${digest}`;
 const DOCKER_HUB = `registry-1.docker.io/moby/buildkit@${digest}`;
+const REPOSITORY = 'owner/app';
+const MERGE_SHA = 'd'.repeat(40);
 
 // Logs each call and fails the first $FAILED_PULLS pulls the way the mirror
 // did when it lacked a layer.
@@ -49,21 +50,26 @@ exec "$@"
 `;
 const SLEEP = '#!/usr/bin/env bash\nexit 0\n';
 
-const pull = (
-  failedPulls: number,
-  actionPath = dirname(PR_PREVIEW_BUILDX_ACTION),
-) => {
-  const calls = join(mkTmp('pr-preview-buildx-calls-'), 'calls');
+// Runs the pull step with the given pin at the merge commit, or with none.
+const pull = (failedPulls: number, pin: string | null = PIN_TEXT) => {
+  const calls = join(mkTmp('pr-preview-buildkit-calls-'), 'calls');
+  const gh = ghFixtures();
+  if (pin !== null) {
+    gh.set(`repos/${REPOSITORY}/contents/${PIN_FILE}?ref=${MERGE_SHA}`, {
+      content: Buffer.from(pin).toString('base64'),
+    });
+  }
   const run = runStep(
     {
-      file: PR_PREVIEW_BUILDX_ACTION,
+      file: PR_PREVIEW_BUILD,
       step: 'Pull the BuildKit image',
-      cwd: mkTmp('pr-preview-buildx-repository-'),
-      gh: ghFixtures(),
+      cwd: mkTmp('pr-preview-buildkit-repository-'),
+      gh,
       env: [
         ['CALLS', calls],
         ['FAILED_PULLS', String(failedPulls)],
-        ['GITHUB_ACTION_PATH', actionPath],
+        ['MERGE_SHA', MERGE_SHA],
+        ['REPOSITORY', REPOSITORY],
       ],
       tools: [
         ['docker', DOCKER],
@@ -118,17 +124,18 @@ describe('pr-preview BuildKit image', () => {
     );
   });
 
-  it.each([
-    'FROM moby/buildkit:buildx-stable-1',
-    `FROM other/buildkit:v1@${digest}`,
-    `FROM moby/buildkit:v1@${digest}\nFROM moby/buildkit:v2@${digest}`,
-  ])('refuses the pin %p before calling Docker', (pin) => {
-    const actionPath = mkTmp('pr-preview-buildx-action-');
-    write(actionPath, 'Dockerfile', `# A comment\n${pin}\n`);
+  it.each<[string, string | null]>([
+    ['a missing pin', null],
+    ['a moving tag', 'FROM moby/buildkit:buildx-stable-1\n'],
+    ['another image', `FROM other/buildkit:v1@${digest}\n`],
+    [
+      'two images',
+      `FROM moby/buildkit:v1@${digest}\nFROM moby/buildkit:v2@${digest}\n`,
+    ],
+  ])('refuses %s before calling Docker', (_case, pin) => {
+    const run = pull(0, pin);
 
-    const run = pull(0, actionPath);
-
-    expect(run.result.status).toBe(1);
+    expect(run.result.status).not.toBe(0);
     expect(run.pulls).toEqual([]);
     expect(run.outputs).toEqual({});
   });
