@@ -161,7 +161,16 @@ describe('pr-preview build workflow', () => {
   // pull falls back to Docker Hub.
   it('sets up Buildx with the pulled BuildKit image', () => {
     const { steps } = job(build, 'build');
-    const pull = stepWithId(job(build, 'build'), 'buildkit');
+    const pull = steps.find(
+      (candidate) => candidate.name === 'Pull the BuildKit image',
+    );
+    if (pull === undefined) {
+      throw new Error('missing step Pull the BuildKit image');
+    }
+    expect(pull.id).toBe('buildkit');
+    // The pin is read from the merge commit, because the checked-out head
+    // can predate the sync that added it.
+    expect(pull.env?.MERGE_SHA).toBe(expression('github.sha'));
     const buildx = steps.find(
       (candidate) => candidate.uses === 'docker/setup-buildx-action@v4',
     );

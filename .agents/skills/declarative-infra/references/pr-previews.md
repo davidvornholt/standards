@@ -93,7 +93,7 @@ A deploy runs these steps in order:
 5. For an app with a database, run migrations, then the [sample-data seed](#sign-in-and-sample-data).
 6. Restart the preview's units and check its health through the host's own Caddy.
 
-Migrations and the seed run as a one-shot container under the preview's UID, against the preview's own database over its PostgreSQL socket, with `--network=none`. A refusal at admission, or of the archive or its image, leaves the host as it was, including an earlier preview of the PR. Once the new state entry is written, any failure removes the PR's preview and deletes its data, also on a redeploy of a preview that was running. Destroy is idempotent: an unknown PR number succeeds.
+Migrations and then the seed each run in their own one-shot `podman run --rm` container with the same identity and constraints: the preview's UID, the preview's own database over its PostgreSQL socket, and `--network=none`. A refusal at admission, or of the archive or its image, leaves the host as it was, including an earlier preview of the PR. Once the new state entry is written, any failure starts the removal of the PR's preview and its data, also on a redeploy of a preview that was running. When the switch of that removal fails too, the preview's data and slot remain until a retry of the operation or a host-wide reconcile finishes the removal. Destroy is idempotent: an unknown PR number succeeds.
 
 ## Isolation
 
