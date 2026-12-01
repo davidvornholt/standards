@@ -75,3 +75,12 @@ updates:
       flake-inputs:
         patterns:
           - "*"
+  # The pr-preview add-on pins its BuildKit image in this directory's Dockerfile,
+  # which sync carries to every consumer that selects the add-on.
+  - package-ecosystem: "docker"
+    directory: "/.github/actions/pr-preview-buildx"
+    # Same supply-chain hold as the shared blocks above.
+    cooldown:
+      default-days: 3
+    schedule:
+      interval: "weekly"

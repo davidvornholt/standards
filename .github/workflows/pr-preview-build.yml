@@ -93,15 +93,8 @@ jobs:
           PREPARE_SCRIPT: ${{ steps.config.outputs.prepare-script }}
         run: bash "$PREPARE_SCRIPT"
 
-      # CodeBuild pulls BuildKit from Google's Docker Hub mirror, because
-      # Docker Hub rate-limits it and exempts GitHub-hosted runners. The build
-      # writes nothing, so it neither caches the Buildx binary nor uploads
-      # build records to the Actions cache and artifacts.
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-        with:
-          cache-binary: false
-          driver-opts: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'image=mirror.gcr.io/moby/buildkit:buildx-stable-1' || '' }}
+        uses: ./.github/actions/pr-preview-buildx
 
       # The layer cache only speeds the build up, so a registry outage or a
       # failed login builds without it instead of stopping the preview.
@@ -120,6 +113,8 @@ jobs:
         if: steps.cache-login.outcome != 'success'
         run: echo "::warning::Logging in to ghcr.io failed, so the preview images build without the layer cache"
 
+      # The build writes nothing, so it uploads no build records to the
+      # Actions cache and artifacts.
       - name: Build the app image
         uses: docker/build-push-action@v7
         env:

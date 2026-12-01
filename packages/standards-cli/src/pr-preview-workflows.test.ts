@@ -3,7 +3,7 @@
 // only default-branch code with the environment that holds the deploy key.
 
 import { afterEach, describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -13,6 +13,7 @@ import {
 } from './cli-test-support';
 import {
   PR_PREVIEW_BUILD,
+  PR_PREVIEW_BUILDX_ACTION,
   PR_PREVIEW_DEPLOY,
   PR_PREVIEW_SSH_ACTION,
 } from './pr-preview-test-support';
@@ -70,9 +71,7 @@ const stepWithId = (found: Job, id: string): Step => {
   return match;
 };
 const QUEUE = {
-  group: expression(
-    "vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository)",
-  ),
+  group: `pr-preview-${expression('github.repository')}`,
   'cancel-in-progress': false,
   queue: 'max',
 };
@@ -135,7 +134,13 @@ describe('pr-preview build workflow', () => {
 
   it('writes neither Actions caches nor build records', () => {
     const { steps } = job(build, 'build');
-    const buildx = steps.find(
+    expect(steps.map((step) => step.uses)).toContain(
+      './.github/actions/pr-preview-buildx',
+    );
+    const buildxAction = parseYaml(
+      readFileSync(PR_PREVIEW_BUILDX_ACTION, 'utf8'),
+    ) as { readonly runs: { readonly steps: ReadonlyArray<Step> } };
+    const buildx = buildxAction.runs.steps.find(
       (candidate) => candidate.uses === 'docker/setup-buildx-action@v4',
     );
     expect(buildx?.with?.['cache-binary']).toBe(false);
@@ -317,8 +322,12 @@ describe('pr-preview reconcile job', () => {
       (match) => match.groups?.path,
     );
     expect(checked).toEqual(
-      (manifest.addons['pr-preview']?.paths ?? []).map((path) =>
-        path.endsWith('.yml') ? path : `${path}/action.yml`,
+      (manifest.addons['pr-preview']?.paths ?? []).flatMap((path) =>
+        statSync(join(ACTUAL_UPSTREAM, path)).isDirectory()
+          ? readdirSync(join(ACTUAL_UPSTREAM, path))
+              .toSorted()
+              .map((file) => `${path}/${file}`)
+          : [path],
       ),
     );
   });
