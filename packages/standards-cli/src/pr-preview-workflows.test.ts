@@ -3,7 +3,7 @@
 // only default-branch code with the environment that holds the deploy key.
 
 import { afterEach, describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import {
@@ -70,9 +70,7 @@ const stepWithId = (found: Job, id: string): Step => {
   return match;
 };
 const QUEUE = {
-  group: expression(
-    "vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository)",
-  ),
+  group: `pr-preview-${expression('github.repository')}`,
   'cancel-in-progress': false,
   queue: 'max',
 };
@@ -157,6 +155,33 @@ describe('pr-preview build workflow', () => {
       );
       expect(image.with?.['cache-to']).toBeUndefined();
     }
+  });
+
+  // Buildx must start from the image the pull step fetched, because only that
+  // pull falls back to Docker Hub.
+  it('sets up Buildx with the pulled BuildKit image', () => {
+    const { steps } = job(build, 'build');
+    const pull = steps.find(
+      (candidate) => candidate.name === 'Pull the BuildKit image',
+    );
+    if (pull === undefined) {
+      throw new Error('missing step Pull the BuildKit image');
+    }
+    expect(pull.id).toBe('buildkit');
+    // The pin is read from the merge commit, because the checked-out head
+    // can predate the sync that added it.
+    expect(pull.env?.MERGE_SHA).toBe(expression('github.sha'));
+    const buildx = steps.find(
+      (candidate) => candidate.uses === 'docker/setup-buildx-action@v4',
+    );
+    expect(steps.indexOf(pull)).toBeLessThan(steps.indexOf(buildx ?? pull));
+    expect(buildx?.with).toEqual(
+      Object.fromEntries([
+        ['cache-binary', false],
+        ['endpoint', expression('steps.buildkit.outputs.endpoint')],
+        ['driver-opts', `image=${expression('steps.buildkit.outputs.image')}`],
+      ]),
+    );
   });
 
   it('uploads the archive and metadata the deploy expects', () => {
@@ -317,8 +342,12 @@ describe('pr-preview reconcile job', () => {
       (match) => match.groups?.path,
     );
     expect(checked).toEqual(
-      (manifest.addons['pr-preview']?.paths ?? []).map((path) =>
-        path.endsWith('.yml') ? path : `${path}/action.yml`,
+      (manifest.addons['pr-preview']?.paths ?? []).flatMap((path) =>
+        statSync(join(ACTUAL_UPSTREAM, path)).isDirectory()
+          ? readdirSync(join(ACTUAL_UPSTREAM, path))
+              .toSorted()
+              .map((file) => `${path}/${file}`)
+          : [path],
       ),
     );
   });

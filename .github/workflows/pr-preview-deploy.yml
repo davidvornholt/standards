@@ -37,11 +37,9 @@ jobs:
     runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 30
     # Host operations run one at a time in the order they were requested, so
-    # a late run for an older head can't overtake the newest. On a host that
-    # also serves production, PR_PREVIEW_CONCURRENCY_GROUP names the group of
-    # the production deploys, so their switches can't interleave.
+    # a late run for an older head can't overtake the newest.
     concurrency:
-      group: ${{ vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository) }}
+      group: pr-preview-${{ github.repository }}
       cancel-in-progress: false
       queue: max
     environment:
@@ -194,6 +192,7 @@ jobs:
               for path in \
                 .github/actions/pr-preview-config/action.yml \
                 .github/actions/pr-preview-ssh/action.yml \
+                .github/pr-preview-buildkit/Dockerfile \
                 .github/workflows/pr-preview-build.yml \
                 .github/workflows/pr-preview-deploy.yml; do
                 # Assigned first, because a failing command substitution
@@ -643,7 +642,7 @@ jobs:
     runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 30
     concurrency:
-      group: ${{ vars.PR_PREVIEW_CONCURRENCY_GROUP || format('pr-preview-{0}', github.repository) }}
+      group: pr-preview-${{ github.repository }}
       cancel-in-progress: false
       queue: max
     environment:

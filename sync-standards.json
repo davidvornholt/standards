@@ -53,6 +53,7 @@
       "paths": [
         ".github/actions/pr-preview-config",
         ".github/actions/pr-preview-ssh",
+        ".github/pr-preview-buildkit",
         ".github/workflows/pr-preview-build.yml",
         ".github/workflows/pr-preview-deploy.yml"
       ]

@@ -93,15 +93,68 @@ jobs:
           PREPARE_SCRIPT: ${{ steps.config.outputs.prepare-script }}
         run: bash "$PREPARE_SCRIPT"
 
-      # CodeBuild pulls BuildKit from Google's Docker Hub mirror, because
-      # Docker Hub rate-limits it and exempts GitHub-hosted runners. The build
-      # writes nothing, so it neither caches the Buildx binary nor uploads
-      # build records to the Actions cache and artifacts.
+      # A build stops if Buildx can't get its BuildKit image, so this step
+      # pulls the image before Buildx starts: first from Google's Docker Hub
+      # mirror, because Docker Hub rate-limits anonymous pulls from runners
+      # outside GitHub such as CodeBuild, and then from Docker Hub, because the
+      # mirror has failed with `unknown blob`. Both serve the image by the
+      # pinned digest. The pin is read from the merge commit, which this
+      # workflow comes from, because the checked-out head can predate the sync
+      # that added it.
+      - name: Pull the BuildKit image
+        id: buildkit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGE_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          pin_file=.github/pr-preview-buildkit/Dockerfile
+          pin=$(gh api "repos/$REPOSITORY/contents/$pin_file?ref=$MERGE_SHA" --jq .content | base64 --decode | sed '/^#/d; /^[[:space:]]*$/d')
+          if [[ ! "$pin" =~ ^FROM\ moby/buildkit:[A-Za-z0-9_.-]+@(sha256:[0-9a-f]{64})$ ]]; then
+            echo "::error file=$pin_file::$pin_file must hold exactly one digest-pinned moby/buildkit FROM line"
+            exit 1
+          fi
+          digest=${BASH_REMATCH[1]}
+          # Naming the Docker context as the builder's endpoint keeps
+          # setup-buildx-action from pulling the image again on its own,
+          # without a fallback.
+          context=$(docker context show)
+          if [[ ! "$context" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Docker named no usable context"
+            exit 1
+          fi
+          # registry-1.docker.io rather than docker.io, because a Docker daemon
+          # configured with a registry mirror would send a docker.io pull to
+          # that mirror first.
+          for registry in mirror.gcr.io registry-1.docker.io; do
+            image="$registry/moby/buildkit@$digest"
+            for attempt in 1 2; do
+              if timeout --signal=TERM --kill-after=10s 2m docker pull "$image"; then
+                {
+                  echo "image=$image"
+                  echo "endpoint=$context"
+                } >>"$GITHUB_OUTPUT"
+                exit 0
+              fi
+              echo "::warning::Pulling $image failed (attempt $attempt of 2)"
+              if [ "$attempt" = 1 ]; then
+                sleep 5
+              fi
+            done
+          done
+          echo "::error::Neither mirror.gcr.io nor registry-1.docker.io served moby/buildkit@$digest"
+          exit 1
+
+      # The build writes nothing, so it doesn't cache the Buildx binary. The
+      # container driver pulls the image again when it starts the builder, and
+      # uses the local copy when that pull fails.
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
         with:
           cache-binary: false
-          driver-opts: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'image=mirror.gcr.io/moby/buildkit:buildx-stable-1' || '' }}
+          endpoint: ${{ steps.buildkit.outputs.endpoint }}
+          driver-opts: image=${{ steps.buildkit.outputs.image }}
 
       # The layer cache only speeds the build up, so a registry outage or a
       # failed login builds without it instead of stopping the preview.
@@ -120,6 +173,8 @@ jobs:
         if: steps.cache-login.outcome != 'success'
         run: echo "::warning::Logging in to ghcr.io failed, so the preview images build without the layer cache"
 
+      # The build writes nothing, so it uploads no build records to the
+      # Actions cache and artifacts.
       - name: Build the app image
         uses: docker/build-push-action@v7
         env:
