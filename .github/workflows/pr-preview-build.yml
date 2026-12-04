@@ -76,14 +76,11 @@ jobs:
       # The database is set up the way the preview host sets up a preview's:
       # its own server without a network, run by the UID 201000, with the
       # host's settings, and reached only through a Unix socket that the
-      # preview's group 200000 may use. The image's init script creates the
-      # owner role pr_preview_0, which can log in but can't create roles, its
-      # database, and the configured NOLOGIN roles. Afterwards only the owner
-      # may log in, without a password, as the host's peer authentication
-      # allows only the preview's own role; the database image can't name the
-      # preview's UID for peer authentication, and the socket's group keeps
-      # other UIDs out. The image pulls and starts in the background while the
-      # images build.
+      # preview's group 200000 may use. Only the owner role may log in, without
+      # a password, as the host's peer authentication allows only the
+      # preview's own role; the database image can't name the preview's UID
+      # for peer authentication itself. The image pulls and starts in the
+      # background while the images build.
       - name: Start the preview database
         id: database
         if: steps.config.outputs.smoke-postgres == 'true'

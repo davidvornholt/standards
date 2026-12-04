@@ -3,10 +3,12 @@
 #   source .github/pr-preview-smoke/lib.sh
 #
 # They run the preview image the way the preview host does: under the preview
-# UID 200000 with a read-only root, no capabilities and the host's limits, the
-# migrations and the sample-data seed without a network, the app on a network
-# of its own, and all of them against the build's preview database when it
-# has one. Sourcing it sets an EXIT trap that removes the containers it starts.
+# UID 200000 with a read-only root, no capabilities and the host's limits for
+# each container, the migrations and the sample-data seed without a network,
+# and all of them against the build's preview database when it has one. Unlike
+# on the host, the app runs on Docker's default bridge, which can reach the
+# internet, and its memory isn't shared with the database. Sourcing it sets an
+# EXIT trap that removes the containers it starts.
 #
 # Synced from davidvornholt/standards as part of the pr-preview add-on; the
 # declarative-infra skill's pull request previews reference describes it.
