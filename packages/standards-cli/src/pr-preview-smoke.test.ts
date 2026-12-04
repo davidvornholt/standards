@@ -30,7 +30,8 @@ afterEach(cleanupTmpDirs);
 const LIBRARY = join(ACTUAL_UPSTREAM, '.github/pr-preview-smoke/lib.sh');
 const SOCKET_DIRECTORY = /^\/tmp\/pr-preview-postgres\.[A-Za-z0-9]{6}$/u;
 const EXECUTABLE_MODE = 0o755;
-const PERMISSION_BITS = 0o777;
+const OCTAL = 8;
+const PERMISSION_DIGITS = 3;
 const SHIM_WAIT_MS = 5000;
 const SHIM_POLL_MS = 20;
 
@@ -88,13 +89,18 @@ const dockerCalls = (calls: string): ReadonlyArray<ReadonlyArray<string>> =>
         .filter((line) => line.length > 0 && !line.startsWith('timeout ')),
     );
 
+// The database step starts docker in the background, so the stand-in may
+// still be running when the step returns.
 const waitFor = (path: string): void => {
+  const pause = new Int32Array(
+    new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT),
+  );
   const deadline = Date.now() + SHIM_WAIT_MS;
   while (!existsSync(path)) {
     if (Date.now() > deadline) {
       throw new Error(`${path} never appeared`);
     }
-    Bun.sleepSync(SHIM_POLL_MS);
+    Atomics.wait(pause, 0, 0, SHIM_POLL_MS);
   }
 };
 
@@ -117,22 +123,23 @@ const startDatabase = (extraRoles: string) => {
   );
   const socket = run.outputs.socket ?? '';
   if (SOCKET_DIRECTORY.test(socket)) {
-    const mode = statSync(socket).mode & PERMISSION_BITS;
+    const mode = statSync(socket)
+      .mode.toString(OCTAL)
+      .slice(-PERMISSION_DIGITS);
     rmSync(socket, { recursive: true });
     return { ...run, calls, socket, mode };
   }
-  return { ...run, calls, socket, mode: 0 };
+  return { ...run, calls, socket, mode: '' };
 };
 
 describe('pr-preview smoke database', () => {
   it('creates the owner, its database, and the extra roles', () => {
-    const { result, outputs, calls, socket, mode } = startDatabase(
-      'app_agent select',
-    );
+    const { result, outputs, calls, socket, mode } =
+      startDatabase('app_agent select');
 
     expect(result.status).toBe(0);
     expect(socket).toMatch(SOCKET_DIRECTORY);
-    expect(mode).toBe(PERMISSION_BITS);
+    expect(mode).toBe('777');
     expect(outputs.url).toBe(
       `postgresql://pr_preview_0@${socket.replaceAll('/', '%2F')}/pr_preview_0`,
     );
@@ -192,8 +199,14 @@ describe('pr-preview smoke database', () => {
     const sourced = runProcess(
       'bash',
       pgdata,
-      ['--noprofile', '--norc', '-eu', '-c', `. ${JSON.stringify(`${calls}.hba`)}`],
-      { ...process.env, PGDATA: pgdata },
+      [
+        '--noprofile',
+        '--norc',
+        '-eu',
+        '-c',
+        `. ${JSON.stringify(`${calls}.hba`)}`,
+      ],
+      { ...process.env, ...Object.fromEntries([['PGDATA', pgdata]]) },
     );
 
     expect(sourced.status).toBe(0);
@@ -233,14 +246,18 @@ const runLibrary = (commands: string, options: { healthy?: boolean } = {}) => {
     ],
     {
       ...process.env,
-      CALLS: calls,
-      PATH: `${bin}:${process.env.PATH ?? ''}`,
-      PR_PREVIEW_APP_IMAGE: 'pr-preview-app:build',
-      PR_PREVIEW_MIGRATION_IMAGE: 'pr-preview-app:build',
-      PR_PREVIEW_HEALTH_PATH: '/api/health',
-      PR_PREVIEW_DATABASE_SOCKET: '/tmp/pr-preview-postgres.abc123',
-      PR_PREVIEW_DATABASE_URL:
-        'postgresql://pr_preview_0@%2Ftmp%2Fpr-preview-postgres.abc123/pr_preview_0',
+      ...Object.fromEntries([
+        ['CALLS', calls],
+        ['PATH', `${bin}:${process.env.PATH ?? ''}`],
+        ['PR_PREVIEW_APP_IMAGE', 'pr-preview-app:build'],
+        ['PR_PREVIEW_MIGRATION_IMAGE', 'pr-preview-app:build'],
+        ['PR_PREVIEW_HEALTH_PATH', '/api/health'],
+        ['PR_PREVIEW_DATABASE_SOCKET', '/tmp/pr-preview-postgres.abc123'],
+        [
+          'PR_PREVIEW_DATABASE_URL',
+          'postgresql://pr_preview_0@%2Ftmp%2Fpr-preview-postgres.abc123/pr_preview_0',
+        ],
+      ]),
     },
   );
   return {
@@ -328,7 +345,9 @@ describe('pr-preview smoke library', () => {
     );
 
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain('pr_preview_one_shot needs -- and a command');
+    expect(result.stderr).toContain(
+      'pr_preview_one_shot needs -- and a command',
+    );
     expect(runs).toEqual([]);
   });
 

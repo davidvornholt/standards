@@ -167,34 +167,6 @@ describe('pr-preview configuration errors', () => {
       'smoke.postgres must be true or false',
     ],
     [
-      'extra roles without a database',
-      {
-        ...VALID,
-        smoke: { script: 'smoke.sh', postgres: false, extraRoles: ['agent'] },
-      },
-      'smoke.extraRoles needs smoke.postgres',
-    ],
-    ...[
-      ['a role name with SQL', ['agent; DROP ROLE x']],
-      ['a quoted role name', ['"Agent"']],
-      ['a reserved role name', ['pg_monitor']],
-      ['the owner role', ['pr_preview_0']],
-      ['the superuser', ['postgres']],
-      ['the reserved role public', ['public']],
-      ['the reserved role none', ['none']],
-      ['a role name with a trailing newline', ['agent\n', 'reader']],
-      ['a repeated role', ['agent', 'agent']],
-      ['no role', []],
-      ['a role string', 'agent'],
-    ].map(
-      ([label, extraRoles]) =>
-        [
-          label,
-          { ...VALID, smoke: { ...VALID.smoke, extraRoles } },
-          'smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres, public, and none that start with neither pg_ nor pr_preview_',
-        ] as const,
-    ),
-    [
       'a cache outside GHCR',
       { ...VALID, cache: 'docker.io/owner/app:buildcache' },
       'cache must be a GHCR :buildcache reference',
@@ -254,5 +226,45 @@ describe('pr-preview configuration errors', () => {
 
     expect(result.status).toBe(1);
     expect(result.stdout).toContain('must be a regular file');
+  });
+});
+
+describe('pr-preview smoke role errors', () => {
+  it('rejects extra roles without a database', () => {
+    const { result, outputs } = readConfig({
+      ...VALID,
+      smoke: { script: 'smoke.sh', postgres: false, extraRoles: ['agent'] },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(
+      '::error file=.github/pr-preview.json::smoke.extraRoles needs smoke.postgres',
+    );
+    expect(outputs).toEqual({});
+  });
+
+  it.each([
+    ['a role name with SQL', ['agent; DROP ROLE x']],
+    ['a quoted role name', ['"Agent"']],
+    ['a reserved role name', ['pg_monitor']],
+    ['the owner role', ['pr_preview_0']],
+    ['the superuser', ['postgres']],
+    ['the reserved role public', ['public']],
+    ['the reserved role none', ['none']],
+    ['a role name with a trailing newline', ['agent\n', 'reader']],
+    ['a repeated role', ['agent', 'agent']],
+    ['no role', []],
+    ['a role string', 'agent'],
+  ])('rejects %s', (_label, extraRoles) => {
+    const { result, outputs } = readConfig({
+      ...VALID,
+      smoke: { ...VALID.smoke, extraRoles },
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toContain(
+      '::error file=.github/pr-preview.json::smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres, public, and none that start with neither pg_ nor pr_preview_',
+    );
+    expect(outputs).toEqual({});
   });
 });
