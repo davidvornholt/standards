@@ -81,6 +81,7 @@ describe('pr-preview configuration', () => {
       'migration-target': '',
       'smoke-script': 'scripts/pr-preview-smoke.sh',
       'smoke-postgres': 'true',
+      'smoke-extra-roles': '',
       'prepare-script': '',
     });
   });
@@ -97,6 +98,16 @@ describe('pr-preview configuration', () => {
     expect(outputs['migration-dockerfile']).toBe('apps/db/Dockerfile');
     expect(outputs['migration-target']).toBe('');
     expect(outputs['prepare-script']).toBe('scripts/pr-preview-prepare.sh');
+  });
+
+  it('outputs the roles the smoke database creates', () => {
+    const { result, outputs } = readConfig({
+      ...VALID,
+      smoke: { ...VALID.smoke, extraRoles: ['app_agent', 'app_reader'] },
+    });
+
+    expect(result.status).toBe(0);
+    expect(outputs['smoke-extra-roles']).toBe('app_agent app_reader');
   });
 });
 
@@ -155,6 +166,30 @@ describe('pr-preview configuration errors', () => {
       { ...VALID, smoke: { script: 'smoke.sh', postgres: 'true' } },
       'smoke.postgres must be true or false',
     ],
+    [
+      'extra roles without a database',
+      {
+        ...VALID,
+        smoke: { script: 'smoke.sh', postgres: false, extraRoles: ['agent'] },
+      },
+      'smoke.extraRoles needs smoke.postgres',
+    ],
+    ...[
+      ['a role name with SQL', ['agent; DROP ROLE x']],
+      ['a quoted role name', ['"Agent"']],
+      ['a reserved role name', ['pg_monitor']],
+      ['the owner role', ['pr_preview_0']],
+      ['a repeated role', ['agent', 'agent']],
+      ['no role', []],
+      ['a role string', 'agent'],
+    ].map(
+      ([label, extraRoles]) =>
+        [
+          label,
+          { ...VALID, smoke: { ...VALID.smoke, extraRoles } },
+          'smoke.extraRoles must be a non-empty list of distinct lowercase role names that start with neither pg_ nor pr_preview_',
+        ] as const,
+    ),
     [
       'a cache outside GHCR',
       { ...VALID, cache: 'docker.io/owner/app:buildcache' },
