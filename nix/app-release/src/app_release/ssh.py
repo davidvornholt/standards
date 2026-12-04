@@ -251,7 +251,15 @@ def ssh_main(
             if unit is None:
                 return _reject(out, unit, environment, RejectedError(error.message))
             return _reject(out, unit, environment, error)
-        return _launch(environment, unit, request, verified.claims, name, delivered, stdout)
+        return _launch(
+            environment,
+            unit,
+            request,
+            verified.claims,
+            name=name,
+            delivered=delivered,
+            stdout=stdout,
+        )
     finally:
         delivery.remove(delivered)
 
@@ -261,6 +269,7 @@ def _launch(  # noqa: PLR0913 - the authorized request's parts
     unit: UnitConfig,
     request: Request,
     claims: Claims,
+    *,
     name: str,
     delivered: Path | None,
     stdout: TextIO,

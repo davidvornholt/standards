@@ -35,6 +35,8 @@ ignore = [
   "T201",
   # Subprocess calls always pass argument lists with pinned executables.
   "S603",
+  # The repository's LICENSE file carries the copyright for every file.
+  "CPY001",
 ]
 
 [tool.ruff.lint.per-file-ignores]

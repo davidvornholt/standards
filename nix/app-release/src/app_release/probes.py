@@ -28,7 +28,7 @@ class Prober(Protocol):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(  # noqa: PLR0913 - overrides the urllib signature
+    def redirect_request(  # noqa: PLR0913, PLR0917 - overrides the urllib signature
         self,
         req: urllib.request.Request,
         fp: object,
