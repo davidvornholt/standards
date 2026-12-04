@@ -52,6 +52,7 @@
         "$TURBO_ROOT$/.github/actions/sops-secret/action.yml",
         "$TURBO_ROOT$/.github/actions/app-release/**",
         "$TURBO_ROOT$/.github/pr-preview-buildkit/**",
+        "$TURBO_ROOT$/.github/pr-preview-smoke/**",
         "$TURBO_ROOT$/.github/actions/pr-preview-config/**",
         "$TURBO_ROOT$/.github/actions/pr-preview-ssh/**",
         "$TURBO_ROOT$/packages/typescript-config/*.json",

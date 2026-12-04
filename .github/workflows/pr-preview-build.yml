@@ -73,18 +73,69 @@ jobs:
         id: config
         uses: ./.github/actions/pr-preview-config
 
-      # The database image pulls and starts in the background while the
-      # images build. Host networking puts it on 127.0.0.1:5432 for the
-      # containers that the smoke test starts with --network host.
-      - name: Start the scratch database
+      # The database is set up the way the preview host sets up a preview's:
+      # its own server without a network, run by the UID 201000, with the
+      # host's settings, and reached only through a Unix socket that the
+      # preview's group 200000 may use. Only the owner role may log in, without
+      # a password, as the host's peer authentication allows only the
+      # preview's own role; the database image can't name the preview's UID
+      # for peer authentication itself. The image pulls and starts in the
+      # background while the images build.
+      - name: Start the preview database
+        id: database
         if: steps.config.outputs.smoke-postgres == 'true'
         env:
+          EXTRA_ROLES: ${{ steps.config.outputs.smoke-extra-roles }}
           POSTGRES_IMAGE: ${{ vars.CI_CODEBUILD_PROJECT != '' && 'public.ecr.aws/docker/library/postgres:18-alpine' || 'postgres:18-alpine' }}
         run: |
           set -euo pipefail
-          nohup docker run --detach --name pr-preview-postgres --network host \
-            --env POSTGRES_USER=app --env POSTGRES_PASSWORD=app --env POSTGRES_DB=app \
-            "$POSTGRES_IMAGE" >"$RUNNER_TEMP/pr-preview-postgres.log" 2>&1 &
+          # Under /tmp, because a socket path can't exceed 107 bytes, and with
+          # a name that needs no escaping in the database URL.
+          socket=$(mktemp -d /tmp/pr-preview-postgres.XXXXXX)
+          chmod 0777 "$socket"
+          init=$(mktemp -d "$RUNNER_TEMP/pr-preview-postgres-init.XXXXXX")
+          {
+            echo 'CREATE ROLE pr_preview_0 LOGIN CONNECTION LIMIT 8;'
+            echo 'CREATE DATABASE pr_preview_0 OWNER pr_preview_0;'
+            # The configuration action allows only plain lowercase names.
+            for role in $EXTRA_ROLES; do
+              echo "CREATE ROLE \"$role\" NOLOGIN;"
+            done
+          } >"$init/1-pr-preview.sql"
+          # The image runs this last, and the server reads the file only when
+          # it starts again after its setup.
+          # shellcheck disable=SC2016 # Expanded by the image's entrypoint.
+          printf '%s\n' 'printf "local all pr_preview_0 trust\n" >"$PGDATA/pg_hba.conf"' >"$init/2-pr-preview-hba.sh"
+          chmod -R a+rX "$init"
+          {
+            echo "socket=$socket"
+            echo "url=postgresql://pr_preview_0@${socket//\//%2F}/pr_preview_0"
+          } >>"$GITHUB_OUTPUT"
+          # The image's own setup connects through /var/run/postgresql, so the
+          # server listens there too, inside the container. Its superuser
+          # password is unused, because nothing connects over TCP.
+          nohup docker run --detach --name pr-preview-postgres --network none \
+            --user 201000:201000 --group-add 200000 \
+            --memory 256m --cpus 0.5 --pids-limit 96 \
+            --volume "$socket:$socket" \
+            --volume "$init:/docker-entrypoint-initdb.d:ro" \
+            --env POSTGRES_PASSWORD=unused \
+            --env POSTGRES_HOST_AUTH_METHOD=reject \
+            --env POSTGRES_INITDB_ARGS='--auth-local=trust --auth-host=reject --encoding=UTF8 --locale=C.UTF-8' \
+            "$POSTGRES_IMAGE" postgres \
+            -c "unix_socket_directories=$socket,/var/run/postgresql" \
+            -c unix_socket_group=200000 \
+            -c unix_socket_permissions=0770 \
+            -c listen_addresses= \
+            -c max_connections=12 \
+            -c shared_buffers=32MB \
+            -c work_mem=4MB \
+            -c maintenance_work_mem=32MB \
+            -c temp_file_limit=1GB \
+            -c statement_timeout=60s \
+            -c idle_in_transaction_session_timeout=60s \
+            -c max_parallel_workers_per_gather=0 \
+            >"$RUNNER_TEMP/pr-preview-postgres.log" 2>&1 &
 
       - name: Run the prepare hook
         if: steps.config.outputs.prepare-script != ''
@@ -220,7 +271,9 @@ jobs:
         env:
           PR_PREVIEW_APP_IMAGE: pr-preview-app:build
           PR_PREVIEW_MIGRATION_IMAGE: ${{ steps.config.outputs.migration == 'true' && 'pr-preview-migration:build' || 'pr-preview-app:build' }}
-          PR_PREVIEW_DATABASE_URL: ${{ steps.config.outputs.smoke-postgres == 'true' && 'postgresql://app:app@127.0.0.1:5432/app' || '' }}
+          PR_PREVIEW_DATABASE_SOCKET: ${{ steps.database.outputs.socket }}
+          PR_PREVIEW_DATABASE_URL: ${{ steps.database.outputs.url }}
+          PR_PREVIEW_HEALTH_PATH: ${{ steps.config.outputs.health-path }}
           PR_PREVIEW_URL: https://${{ github.event.pull_request.number }}.${{ steps.config.outputs.domain }}
           SMOKE_POSTGRES: ${{ steps.config.outputs.smoke-postgres }}
           SMOKE_SCRIPT: ${{ steps.config.outputs.smoke-script }}
@@ -231,16 +284,18 @@ jobs:
           if [ "$SMOKE_POSTGRES" = true ]; then
             ready=false
             for _ in $(seq 1 120); do
-              # Over TCP, because the image's first start runs its init
-              # scripts on a server that listens only on the socket.
-              if docker exec pr-preview-postgres pg_isready --host 127.0.0.1 --username app --dbname app >/dev/null 2>&1; then
+              # The image's first start runs its init script on a temporary
+              # server and then starts the real one as the container's first
+              # process.
+              # shellcheck disable=SC2016 # Expanded by the container's shell.
+              if docker exec pr-preview-postgres sh -c 'pg_isready --quiet --host "$1" --username pr_preview_0 --dbname pr_preview_0 && [ "$(head -n 1 "$PGDATA/postmaster.pid")" = 1 ]' sh "$PR_PREVIEW_DATABASE_SOCKET" >/dev/null 2>&1; then
                 ready=true
                 break
               fi
               sleep 0.5
             done
             if [ "$ready" != true ]; then
-              echo "::error::The scratch database didn't become ready within a minute"
+              echo "::error::The preview database didn't become ready within a minute"
               cat "$RUNNER_TEMP/pr-preview-postgres.log" || true
               docker logs pr-preview-postgres || true
               exit 1

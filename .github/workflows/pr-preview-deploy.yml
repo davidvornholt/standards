@@ -193,6 +193,7 @@ jobs:
                 .github/actions/pr-preview-config/action.yml \
                 .github/actions/pr-preview-ssh/action.yml \
                 .github/pr-preview-buildkit/Dockerfile \
+                .github/pr-preview-smoke/lib.sh \
                 .github/workflows/pr-preview-build.yml \
                 .github/workflows/pr-preview-deploy.yml; do
                 # Assigned first, because a failing command substitution

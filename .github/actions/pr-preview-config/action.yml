@@ -65,8 +65,11 @@ outputs:
     description: Bash script that smoke-tests the built images
     value: ${{ steps.read.outputs.smoke-script }}
   smoke-postgres:
-    description: true when the smoke test gets a scratch PostgreSQL database
+    description: true when the smoke test gets a PostgreSQL database set up like the preview host's
     value: ${{ steps.read.outputs.smoke-postgres }}
+  smoke-extra-roles:
+    description: Space-separated NOLOGIN roles that the smoke test's database creates, or empty
+    value: ${{ steps.read.outputs.smoke-extra-roles }}
   prepare-script:
     description: Bash script that runs before the images build, or empty
     value: ${{ steps.read.outputs.prepare-script }}
@@ -124,7 +127,7 @@ runs:
                 ["migrationImage", "prepare"])
               + (.host | keys_problems("host"; ["name", "publicKey", "user"]; []))
               + (.deployKey | keys_problems("deployKey"; ["file", "fingerprint", "path"]; []))
-              + (.smoke | keys_problems("smoke"; ["postgres", "script"]; []))
+              + (.smoke | keys_problems("smoke"; ["postgres", "script"]; ["extraRoles"]))
               + (.image | image_problems("image"))
               + (if has("migrationImage") then .migrationImage | image_problems("migrationImage") else [] end)
               + [
@@ -141,6 +144,12 @@ runs:
                   (if .cache | matches("^ghcr\\.io/[a-z0-9]([a-z0-9-]*[a-z0-9])?(/[a-z0-9]+([._-][a-z0-9]+)*)+:buildcache$") then empty else "cache must be a GHCR :buildcache reference, such as ghcr.io/owner/app:buildcache" end),
                   (if .smoke | object_or_empty | .script | path_like then empty else "smoke.script must be a repository-relative path" end),
                   (if .smoke | object_or_empty | .postgres | type == "boolean" then empty else "smoke.postgres must be true or false" end),
+                  (.smoke | object_or_empty
+                    | if has("extraRoles") | not then empty
+                      elif .postgres != true then "smoke.extraRoles needs smoke.postgres"
+                      elif (.extraRoles | type == "array" and length > 0 and all(matches("^[a-z][a-z0-9_]{0,62}\\z") and (. == "postgres" or . == "public" or . == "none" | not) and (startswith("pg_") or startswith("pr_preview_") | not)) and (unique | length) == length) then empty
+                      else "smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres, public, and none that start with neither pg_ nor pr_preview_"
+                      end),
                   (if (has("prepare") | not) or (.prepare | path_like) then empty else "prepare must be a repository-relative path" end)
                 ]
             end;
@@ -168,6 +177,7 @@ runs:
                 "migration-target": (.migrationImage.target // ""),
                 "smoke-script": .smoke.script,
                 "smoke-postgres": .smoke.postgres,
+                "smoke-extra-roles": (.smoke.extraRoles // [] | join(" ")),
                 "prepare-script": (.prepare // "")
               }
               | to_entries[]

@@ -15,7 +15,7 @@ Previews run on a host that runs nothing else, so unreviewed code never runs bes
 
 ## Workflows
 
-Previews come from the standards add-on `pr-preview`, which syncs `.github/workflows/pr-preview-build.yml`, `.github/workflows/pr-preview-deploy.yml`, `.github/actions/pr-preview-config`, `.github/actions/pr-preview-ssh`, and `.github/pr-preview-buildkit`. Every repository-specific value comes from [`.github/pr-preview.json`](#configuration), so never write or fork preview workflows in an app repository.
+Previews come from the standards add-on `pr-preview`, which syncs `.github/workflows/pr-preview-build.yml`, `.github/workflows/pr-preview-deploy.yml`, `.github/actions/pr-preview-config`, `.github/actions/pr-preview-ssh`, `.github/pr-preview-buildkit`, and `.github/pr-preview-smoke`. Every repository-specific value comes from [`.github/pr-preview.json`](#configuration), so never write or fork preview workflows in an app repository.
 
 - Build (`pull_request`) runs for same-repository, non-draft PRs labeled `pr-preview` against the default branch, with `contents: read`, `packages: read`, and no secret. It builds the app image and any migration image with the registry layer cache read-only. When logging in to the registry fails, it warns and builds without the cache, so a registry outage only slows the build. It runs the repository's smoke hook and uploads a gzipped `docker image save` archive with metadata JSON. It doesn't run the quality gate, which would delay the preview by minutes. A preview may therefore run code that fails the gate, which is acceptable because it holds only [sample data and its own sign-in](#sign-in-and-sample-data). A newer event of the PR cancels its running build.
 - The build pulls BuildKit by the digest in `.github/pr-preview-buildkit/Dockerfile`, first from Google's Docker Hub mirror and then from Docker Hub, so an outage of either doesn't stop the preview. Dependabot in the standards repository raises that pin, and a sync carries it to the consumers.
@@ -48,21 +48,39 @@ Previews come from the standards add-on `pr-preview`, which syncs `.github/workf
   "label": "io.example.app-preview",
   "cache": "ghcr.io/owner/app:buildcache",
   "image": { "dockerfile": "Dockerfile", "context": ".", "target": "runner" },
-  "smoke": { "script": "scripts/pr-preview-smoke.sh", "postgres": true },
+  "smoke": { "script": "scripts/pr-preview-smoke.sh", "postgres": true, "extraRoles": ["app_agent"] },
   "prepare": "scripts/pr-preview-prepare.sh"
 }
 ```
 
 - A preview's URL is `https://<pr>.<domain>`. `host.publicKey` is the host's SSH key without the host name, `deployKey.path` is the dotted key path in the SOPS file, and `label` is the OCI label set to `true` that the host requires on preview images. `cache` is the registry layer cache that production's image build writes. `target` is optional, and so is `prepare`. The optional `migrationImage`, with the same fields as `image`, builds the migrations into their own image, but the engine runs migrations in the app image and refuses a deploy with a separate one, so leave it out.
-- The smoke hook runs as `bash <script>` from the repository root after both images are built and loaded. It gets `PR_PREVIEW_APP_IMAGE` and `PR_PREVIEW_MIGRATION_IMAGE`, which names the app image when there is no migration image, `PR_PREVIEW_URL`, `PR_PREVIEW_HEAD_SHA`, and `PR_PREVIEW_PULL_REQUEST`. With `smoke.postgres`, it also gets `PR_PREVIEW_DATABASE_URL` for an empty PostgreSQL 18 database on `127.0.0.1:5432`, which containers reach with `--network host`. For an app with a database, it must run the migrations twice, because every redeploy runs them again, and the [sample-data seed](#sign-in-and-sample-data) twice if the app has one. Every hook starts the app as the host does and waits for its health check.
-- To start the app as the host does, give the migration, seed, and app containers the user, read-only root, tmpfs mounts, capabilities, security options, and CPU, memory, and pids limits that the engine's [`default.nix`](https://github.com/davidvornholt/personal-infra/blob/main/infra/modules/pr-previews/default.nix) and the app's entry in [`previews.nix`](https://github.com/davidvornholt/personal-infra/blob/main/infra/hosts/prod-2/previews.nix) set, and read them there rather than from another app's hook, because they change. With Docker, start the app with `--no-healthcheck` and have the hook request the health path itself, because the host decides readiness that way. Docker's `--health-cmd none` doesn't turn the image's health check off: it runs a command named `none`.
+- The smoke hook runs as `bash <script>` from the repository root after both images are built and loaded. It gets `PR_PREVIEW_APP_IMAGE` and `PR_PREVIEW_MIGRATION_IMAGE`, which names the app image when there is no migration image, `PR_PREVIEW_URL`, `PR_PREVIEW_HEALTH_PATH`, `PR_PREVIEW_HEAD_SHA`, and `PR_PREVIEW_PULL_REQUEST`. For an app with a database, it runs the migrations twice, because every redeploy runs them again, and the [sample-data seed](#sign-in-and-sample-data) twice if the app has one. Every hook starts the app as the host does and waits for its health check.
+- With `smoke.postgres`, the build starts a PostgreSQL 18 database set up like a preview's on the host: its own server without a network, with the host's settings and timeouts, an owner role `pr_preview_0` that owns its database and can't create roles, and the NOLOGIN roles in `smoke.extraRoles`, which must match the app's `database.extraRoles` in `previews.nix`. The hook gets the server's socket directory as `PR_PREVIEW_DATABASE_SOCKET` and the owner's passwordless socket URL as `PR_PREVIEW_DATABASE_URL`, the form the host gives the app as `DATABASE_URL`. Only the group 200000 may use the socket, so a container reaches it as the preview UID with the directory mounted at the same path. There is no superuser URL, so a hook never creates roles, databases, or timeouts itself.
+- The add-on's `.github/pr-preview-smoke/lib.sh` runs the images the way the engine's [`default.nix`](https://github.com/davidvornholt/personal-infra/blob/main/infra/modules/pr-previews/default.nix) does, with the preview UID, read-only root, tmpfs, capabilities, per-container limits, and no network for migrations, and the database when there is one. Unlike the host, it gives the app a route to the internet and doesn't count the database against the app's memory limit. When the engine changes them, change the library, not the hooks. A hook sources it and adds what is specific to the app, from its entry in [`previews.nix`](https://github.com/davidvornholt/personal-infra/blob/main/infra/hosts/prod-2/previews.nix):
+
+  ```bash
+  #!/usr/bin/env bash
+  set -euo pipefail
+  source .github/pr-preview-smoke/lib.sh
+
+  # The app's database.migrate and migrationEnvironment.
+  pr_preview_migrate_and_seed --env=APP_TIME_ZONE=Europe/Berlin -- bun run db:migrate:deploy
+  # The app's memory limit and environment, with inert values for its secrets.
+  pr_preview_start_app 768m \
+    --env=APP_URL="$PR_PREVIEW_URL" \
+    --env=AUTH_SECRET=0000000000000000000000000000000000000000000000000000000000000000
+  pr_preview_wait_healthy
+  test "$(jq -r .status <<<"$pr_preview_health_response")" = ok
+  ```
+
+  `pr_preview_one_shot <seconds> [options] -- <command>` runs any other command the way the host runs migrations, and `$pr_preview_app_url` is the started app's loopback URL for further checks. Sourcing the library sets an EXIT trap that removes its containers.
 - The prepare hook runs as `bash <script>` before the images build, for a file the build needs, such as build information. It gets `PR_PREVIEW_URL`, `PR_PREVIEW_HEAD_SHA`, and `PR_PREVIEW_PULL_REQUEST`.
 
 ### Adopting the add-on
 
 1. Move the repository's own preview smoke and build-preparation steps into the smoke and prepare hooks, and write `.github/pr-preview.json`.
 2. Delete the repository's own preview workflows and jobs, including a `pull_request_target` or `repository_dispatch` teardown and any Actions event policy rule that only they needed. Do this before the sync, because the sync overwrites a file at an add-on path without asking, such as an older `pr-preview-build.yml`.
-3. Raise `@davidvornholt/standards` to 0.48.2 or later, add `"addons": ["pr-preview"]` to `sync-standards.local.json`, and run `bun standards sync`.
+3. Raise `@davidvornholt/standards` to 0.49.0 or later, add `"addons": ["pr-preview"]` to `sync-standards.local.json`, and run `bun standards sync`.
 4. Keep the `pr-preview` environment limited to the default branch, and add a `.github/actionlint.yaml` ignore for `queue` in `pr-preview-deploy.yml`, which actionlint 1.7.12 doesn't know.
 5. Add the app to `previews.nix` with its deploy key, and deploy the host before the first preview deploys.
 
