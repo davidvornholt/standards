@@ -105,7 +105,7 @@ jobs:
           # The image runs this last, and the server reads the file only when
           # it starts again after its setup.
           # shellcheck disable=SC2016 # Expanded by the image's entrypoint.
-          echo 'printf "local all pr_preview_0 trust\n" >"$PGDATA/pg_hba.conf"' >"$init/2-pr-preview-hba.sh"
+          printf '%s\n' 'printf "local all pr_preview_0 trust\n" >"$PGDATA/pg_hba.conf"' >"$init/2-pr-preview-hba.sh"
           chmod -R a+rX "$init"
           {
             echo "socket=$socket"
