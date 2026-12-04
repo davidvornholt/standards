@@ -484,8 +484,8 @@ class DeliveredSshTest(SshTestCase):
         out = io.StringIO()
         seen: list[Path] = []
 
-        def launch(*args: object) -> int:
-            delivered = args[5]
+        def launch(*_args: object, **kwargs: object) -> int:
+            delivered = kwargs["delivered"]
             assert isinstance(delivered, Path)
             seen.extend(sorted(blobs_dir(delivered).iterdir()))
             return ExitCode.OK

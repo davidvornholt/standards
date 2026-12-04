@@ -164,7 +164,12 @@ in
         diskSize = 4096;
         podman.enable = true;
         oci-containers.backend = "podman";
-        containers.registries.insecure = [ registry ];
+        containers.registries.settings.registry = [
+          {
+            location = registry;
+            insecure = true;
+          }
+        ];
       };
 
       environment.systemPackages = [
