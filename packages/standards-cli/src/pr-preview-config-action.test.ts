@@ -180,6 +180,8 @@ describe('pr-preview configuration errors', () => {
       ['a reserved role name', ['pg_monitor']],
       ['the owner role', ['pr_preview_0']],
       ['the superuser', ['postgres']],
+      ['the reserved role public', ['public']],
+      ['the reserved role none', ['none']],
       ['a role name with a trailing newline', ['agent\n', 'reader']],
       ['a repeated role', ['agent', 'agent']],
       ['no role', []],
@@ -189,7 +191,7 @@ describe('pr-preview configuration errors', () => {
         [
           label,
           { ...VALID, smoke: { ...VALID.smoke, extraRoles } },
-          'smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres that start with neither pg_ nor pr_preview_',
+          'smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres, public, and none that start with neither pg_ nor pr_preview_',
         ] as const,
     ),
     [

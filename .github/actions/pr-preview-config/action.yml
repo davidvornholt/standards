@@ -147,8 +147,8 @@ runs:
                   (.smoke | object_or_empty
                     | if has("extraRoles") | not then empty
                       elif .postgres != true then "smoke.extraRoles needs smoke.postgres"
-                      elif (.extraRoles | type == "array" and length > 0 and all(matches("^[a-z][a-z0-9_]{0,62}\\z") and . != "postgres" and (startswith("pg_") or startswith("pr_preview_") | not)) and (unique | length) == length) then empty
-                      else "smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres that start with neither pg_ nor pr_preview_"
+                      elif (.extraRoles | type == "array" and length > 0 and all(matches("^[a-z][a-z0-9_]{0,62}\\z") and (. == "postgres" or . == "public" or . == "none" | not) and (startswith("pg_") or startswith("pr_preview_") | not)) and (unique | length) == length) then empty
+                      else "smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres, public, and none that start with neither pg_ nor pr_preview_"
                       end),
                   (if (has("prepare") | not) or (.prepare | path_like) then empty else "prepare must be a repository-relative path" end)
                 ]
