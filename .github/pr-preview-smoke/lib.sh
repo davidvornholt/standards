@@ -91,9 +91,10 @@ pr_preview_migrate_and_seed() {
     options+=("$1")
     shift
   done
+  # A hook that calls this in a condition turns errexit off inside it.
   for _ in 1 2; do
-    pr_preview_one_shot 300s "${options[@]}" "$@"
-    pr_preview_one_shot 120s "${options[@]}" -- bun run --if-present db:seed:preview
+    pr_preview_one_shot 300s "${options[@]}" "$@" || return
+    pr_preview_one_shot 120s "${options[@]}" -- bun run --if-present db:seed:preview || return
   done
 }
 

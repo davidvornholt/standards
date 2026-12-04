@@ -78,11 +78,12 @@ jobs:
       # host's settings, and reached only through a Unix socket that the
       # preview's group 200000 may use. The image's init script creates the
       # owner role pr_preview_0, which can log in but can't create roles, its
-      # database, and the configured NOLOGIN roles. Local connections use trust
-      # instead of the host's peer authentication, because the database image
-      # can't name the preview's UID, and the socket's group still keeps other
-      # UIDs out. The image pulls and starts in the background while the images
-      # build.
+      # database, and the configured NOLOGIN roles. Afterwards only the owner
+      # may log in, without a password, as the host's peer authentication
+      # allows only the preview's own role; the database image can't name the
+      # preview's UID for peer authentication, and the socket's group keeps
+      # other UIDs out. The image pulls and starts in the background while the
+      # images build.
       - name: Start the preview database
         id: database
         if: steps.config.outputs.smoke-postgres == 'true'
@@ -101,9 +102,13 @@ jobs:
             echo 'CREATE DATABASE pr_preview_0 OWNER pr_preview_0;'
             # The configuration action allows only plain lowercase names.
             for role in $EXTRA_ROLES; do
-              echo "CREATE ROLE $role NOLOGIN;"
+              echo "CREATE ROLE \"$role\" NOLOGIN;"
             done
-          } >"$init/pr-preview.sql"
+          } >"$init/1-pr-preview.sql"
+          # The image runs this last, and the server reads the file only when
+          # it starts again after its setup.
+          # shellcheck disable=SC2016 # Expanded by the image's entrypoint.
+          echo 'printf "local all pr_preview_0 trust\n" >"$PGDATA/pg_hba.conf"' >"$init/2-pr-preview-hba.sh"
           chmod -R a+rX "$init"
           {
             echo "socket=$socket"
@@ -286,7 +291,7 @@ jobs:
               # server and then starts the real one as the container's first
               # process.
               # shellcheck disable=SC2016 # Expanded by the container's shell.
-              if docker exec pr-preview-postgres sh -c 'pg_isready --quiet --host "$1" --username postgres --dbname postgres && [ "$(head -n 1 "$PGDATA/postmaster.pid")" = 1 ]' sh "$PR_PREVIEW_DATABASE_SOCKET" >/dev/null 2>&1; then
+              if docker exec pr-preview-postgres sh -c 'pg_isready --quiet --host "$1" --username pr_preview_0 --dbname pr_preview_0 && [ "$(head -n 1 "$PGDATA/postmaster.pid")" = 1 ]' sh "$PR_PREVIEW_DATABASE_SOCKET" >/dev/null 2>&1; then
                 ready=true
                 break
               fi

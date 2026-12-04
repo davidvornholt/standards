@@ -103,11 +103,11 @@ describe('pr-preview configuration', () => {
   it('outputs the roles the smoke database creates', () => {
     const { result, outputs } = readConfig({
       ...VALID,
-      smoke: { ...VALID.smoke, extraRoles: ['app_agent', 'app_reader'] },
+      smoke: { ...VALID.smoke, extraRoles: ['app_agent', 'select'] },
     });
 
     expect(result.status).toBe(0);
-    expect(outputs['smoke-extra-roles']).toBe('app_agent app_reader');
+    expect(outputs['smoke-extra-roles']).toBe('app_agent select');
   });
 });
 
@@ -179,6 +179,8 @@ describe('pr-preview configuration errors', () => {
       ['a quoted role name', ['"Agent"']],
       ['a reserved role name', ['pg_monitor']],
       ['the owner role', ['pr_preview_0']],
+      ['the superuser', ['postgres']],
+      ['a role name with a trailing newline', ['agent\n', 'reader']],
       ['a repeated role', ['agent', 'agent']],
       ['no role', []],
       ['a role string', 'agent'],
@@ -187,7 +189,7 @@ describe('pr-preview configuration errors', () => {
         [
           label,
           { ...VALID, smoke: { ...VALID.smoke, extraRoles } },
-          'smoke.extraRoles must be a non-empty list of distinct lowercase role names that start with neither pg_ nor pr_preview_',
+          'smoke.extraRoles must be a non-empty list of distinct lowercase role names other than postgres that start with neither pg_ nor pr_preview_',
         ] as const,
     ),
     [

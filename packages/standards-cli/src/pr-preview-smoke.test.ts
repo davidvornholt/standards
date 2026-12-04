@@ -35,8 +35,9 @@ const SHIM_WAIT_MS = 5000;
 const SHIM_POLL_MS = 20;
 
 // Logs each call's arguments, one per line after a `call` line, copies the
-// init script a database start mounts, and answers `docker port` and
-// `docker inspect` the way a running container would.
+// init scripts a database start mounts, fails each `docker run` while
+// $CALLS.fail exists, and answers `docker port` and `docker inspect` the way
+// a running container would.
 const DOCKER = `#!/usr/bin/env bash
 set -euo pipefail
 {
@@ -45,9 +46,15 @@ set -euo pipefail
 } >>"$CALLS"
 for argument in "$@"; do
   case "$argument" in
-    *:/docker-entrypoint-initdb.d:ro) cp "\${argument%%:*}/pr-preview.sql" "$CALLS.sql" ;;
+    *:/docker-entrypoint-initdb.d:ro)
+      cp "\${argument%%:*}/1-pr-preview.sql" "$CALLS.sql"
+      cp "\${argument%%:*}/2-pr-preview-hba.sh" "$CALLS.hba"
+      ;;
   esac
 done
+if [ "$1" = run ] && [ -f "$CALLS.fail" ]; then
+  exit 3
+fi
 case "$1" in
   port) echo 127.0.0.1:49153 ;;
   inspect) cat "$CALLS.state" 2>/dev/null || echo true ;;
@@ -120,7 +127,7 @@ const startDatabase = (extraRoles: string) => {
 describe('pr-preview smoke database', () => {
   it('creates the owner, its database, and the extra roles', () => {
     const { result, outputs, calls, socket, mode } = startDatabase(
-      'app_agent app_reader',
+      'app_agent select',
     );
 
     expect(result.status).toBe(0);
@@ -134,8 +141,8 @@ describe('pr-preview smoke database', () => {
       [
         'CREATE ROLE pr_preview_0 LOGIN CONNECTION LIMIT 8;',
         'CREATE DATABASE pr_preview_0 OWNER pr_preview_0;',
-        'CREATE ROLE app_agent NOLOGIN;',
-        'CREATE ROLE app_reader NOLOGIN;',
+        'CREATE ROLE "app_agent" NOLOGIN;',
+        'CREATE ROLE "select" NOLOGIN;',
         '',
       ].join('\n'),
     );
@@ -172,6 +179,26 @@ describe('pr-preview smoke database', () => {
     }
     expect(readFileSync(`${calls}.sql`, 'utf8')).toBe(
       'CREATE ROLE pr_preview_0 LOGIN CONNECTION LIMIT 8;\nCREATE DATABASE pr_preview_0 OWNER pr_preview_0;\n',
+    );
+  });
+
+  it('lets only the owner log in once the setup is done', () => {
+    const { result, calls } = startDatabase('');
+
+    expect(result.status).toBe(0);
+    waitFor(`${calls}.done`);
+    const pgdata = mkTmp('pr-preview-smoke-pgdata-');
+    writeFileSync(join(pgdata, 'pg_hba.conf'), 'local all all trust\n');
+    const sourced = runProcess(
+      'bash',
+      pgdata,
+      ['--noprofile', '--norc', '-eu', '-c', `. ${JSON.stringify(`${calls}.hba`)}`],
+      { ...process.env, PGDATA: pgdata },
+    );
+
+    expect(sourced.status).toBe(0);
+    expect(readFileSync(join(pgdata, 'pg_hba.conf'), 'utf8')).toBe(
+      'local all pr_preview_0 trust\n',
     );
   });
 });
@@ -280,6 +307,19 @@ describe('pr-preview smoke library', () => {
     expect(
       log.split('\n').filter((line) => line.startsWith('timeout ')),
     ).toEqual(['timeout 300s', 'timeout 120s', 'timeout 300s', 'timeout 120s']);
+  });
+
+  it('stops at a failed migration even when a hook calls it in a condition', () => {
+    const { result, runs } = runLibrary(
+      [
+        'touch "$CALLS.fail"',
+        'if pr_preview_migrate_and_seed -- bun run db:migrate; then echo migrated; else echo "failed $?"; fi',
+      ].join('\n'),
+    );
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('failed 3\n');
+    expect(runs).toHaveLength(1);
   });
 
   it('refuses a one-shot command without its separator', () => {
