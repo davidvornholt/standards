@@ -11,9 +11,9 @@ Work in a dedicated worktree on a draft pull request. Add commits rather than am
 
 ## Reviewers
 
-Reviewers use GPT-6.2 Astra at medium effort unless the user names another model. Use `delegate_task` if your harness can't run it. If nothing can, stop and say why. Never substitute a model.
+Reviewers use GPT-6.2 Astra at medium effort unless the user names another model. If your harness can't run it, use T3 Code's `delegate_task`. If nothing can, stop and ask the user to name a model you can run. Never substitute a model yourself.
 
-Each reviewer is a separate read-only agent that follows the [review skill](../review/SKILL.md) and looks for one kind of failure:
+Each reviewer is a separate read-only agent that follows the [review skill](review.md) and looks for one kind of failure:
 
 - Behavior: correctness, error paths, edge cases, and whether the tests can fail.
 - Premise: whether the change solves the problem its description states and fits the architecture and operational contracts. This reviewer also owns documentation cuts and anything no other reviewer covers.
@@ -38,7 +38,7 @@ Run the full gate after the last change.
 
 ## Report
 
-File an issue with the [issues skill](../issues/SKILL.md) for each deferred finding that someone would otherwise run into.
+File an issue for each deferred finding that someone would otherwise run into.
 
 Post one comment on the pull request, leaving out any part with nothing in it:
 
@@ -49,4 +49,4 @@ Post one comment on the pull request, leaving out any part with nothing in it:
 - Any risk that remains. If it would show only after deployment, name the check that covers it or file an issue for one.
 - Last, the line `Reviewed through <full SHA of the head the review covers>.`, which `standards land` looks for. It counts the line only in a comment by the repository's owner or the account running `land`.
 
-Run `gh pr ready` unless an `ask` is open. If the user asked you to land the pull request when you're confident, and you are, land it as the [prs skill](../prs/SKILL.md) describes. Otherwise report CI as pending, and stop.
+Run `gh pr ready` unless an `ask` is open. If the user asked you to land the pull request when you're confident, and you are, land it. Otherwise report CI as pending, and stop.
