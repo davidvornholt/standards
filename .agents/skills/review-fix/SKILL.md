@@ -13,7 +13,7 @@ Work in a dedicated worktree on a draft pull request. Add commits rather than am
 
 Reviewers use GPT-6.2 Astra at medium effort unless the user names another model. If your harness can't run it, use T3 Code's `delegate_task`. If nothing can, stop and ask the user to name a model you can run. Never substitute a model yourself.
 
-Each reviewer is a separate read-only agent that follows the [review skill](review.md) and looks for one kind of failure:
+Each reviewer is a separate read-only agent that follows the [review instructions](review.md) and looks for one kind of failure:
 
 - Behavior: correctness, error paths, edge cases, and whether the tests can fail.
 - Premise: whether the change solves the problem its description states and fits the architecture and operational contracts. This reviewer also owns documentation cuts and anything no other reviewer covers.

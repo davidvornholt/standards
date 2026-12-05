@@ -24,13 +24,11 @@ The reviewers run on GPT-6.2 Astra at medium effort. In [a comparison of four mo
 
 The skill works in a separate Git worktree and pushes its fixes to the pull request's branch as new commits, without rewriting earlier ones. It opens an issue for each finding it defers that someone would otherwise run into. At the end it marks the pull request ready for review unless it has a question for you, and it merges only if you asked it to.
 
-For a read-only review without fixes, install the `review` skill with `--skill review`.
-
 ## Adopt all of the standards
 
 A repository can take one of two sets of files:
 
-- `core`, for a repository in any language: an `AGENTS.md` with rules for agents, the skills `ci-pipelines`, `declarative-infra`, `issues`, `prs`, `review`, `review-fix`, `secrets-and-config`, and `standards-sync` in `.agents/skills` (linked from `.claude/skills`), a weekly GitHub Actions workflow that opens a pull request when the standards change, a CI workflow that runs `check`, declared GitHub repository settings, and a workflow that auto-merges the weekly pull request.
+- `core`, for a repository in any language: an `AGENTS.md` with rules for agents, the skills `ci-pipelines`, `declarative-infra`, `issues`, `prs`, `review-fix`, `secrets-and-config`, and `standards-sync` in `.agents/skills` (linked from `.claude/skills`), a weekly GitHub Actions workflow that opens a pull request when the standards change, a CI workflow that runs `check`, declared GitHub repository settings, and a workflow that auto-merges the weekly pull request.
 - `bun`, the default, for a TypeScript monorepo that uses Bun: everything in `core`, plus more skills, a strict Biome and TypeScript configuration, a CI workflow that runs the whole quality gate in place of `check` alone, a Dependabot configuration, and a `justfile`.
 
 The CLI, [`@davidvornholt/standards`](packages/standards-cli), copies the files into a repository and records what it copied in `sync-standards.lock`, so `check` reports any synced file that was edited by hand. A repository adds its own agent rules below the `## Project-specific rules` heading at the end of `AGENTS.md`, which sync never changes.
