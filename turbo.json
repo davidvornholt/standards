@@ -30,7 +30,6 @@
         "$TURBO_ROOT$/.agents/skills/issues/**",
         "$TURBO_ROOT$/.agents/skills/nextjs/**",
         "$TURBO_ROOT$/.agents/skills/prs/**",
-        "$TURBO_ROOT$/.agents/skills/review/**",
         "$TURBO_ROOT$/.agents/skills/review-fix/**",
         "$TURBO_ROOT$/.agents/skills/secrets-and-config/**",
         "$TURBO_ROOT$/.agents/skills/screenshots-in-prs/**",

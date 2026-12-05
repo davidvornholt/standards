@@ -11,7 +11,6 @@
         ".agents/skills/declarative-infra",
         ".agents/skills/issues",
         ".agents/skills/prs",
-        ".agents/skills/review",
         ".agents/skills/review-fix",
         ".agents/skills/secrets-and-config",
         ".agents/skills/standards-sync",

@@ -1,8 +1,3 @@
----
-name: review
-description: Use when asked for a read-only review of code, documentation, configuration, or workflows.
----
-
 # Review
 
 Review the change without editing it, so that someone can decide whether to merge it. Read the whole diff against the base you were given. If you need to change files to test something, do it in a disposable worktree. If you were given a gate result, don't rerun the gate.
