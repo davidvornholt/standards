@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { basename, extname, join } from 'node:path';
+import { lstatSync, readFileSync, readlinkSync } from 'node:fs';
+import { basename, extname, join, posix } from 'node:path';
 import { isContainedPath } from './contained-path';
 
 const sourceExtensions = new Set(
@@ -49,6 +49,30 @@ export const inspectSourceText = (
   return `${JSON.stringify(path)}:${line}: raw control character U+${point}; use an escaped representation (only tab and LF are allowed)`;
 };
 
+// A relative symlink to another tracked source file, such as a skill that
+// carries a sibling skill it needs, holds no text of its own. Its target is
+// checked in its own right, so the link is read only as a path.
+const linksToTrackedSource = (
+  root: string,
+  path: string,
+  paths: ReadonlySet<string>,
+): boolean => {
+  try {
+    const link = join(root, path);
+    if (!lstatSync(link).isSymbolicLink()) {
+      return false;
+    }
+    const target = readlinkSync(link);
+    if (posix.isAbsolute(target)) {
+      return false;
+    }
+    const resolved = posix.normalize(posix.join(posix.dirname(path), target));
+    return paths.has(resolved) && isContainedPath(root, resolved, 'file');
+  } catch {
+    return false;
+  }
+};
+
 export const collectSourceTextProblems = (
   root: string,
 ): ReadonlyArray<string> => {
@@ -88,9 +112,9 @@ export const collectSourceTextProblems = (
           `${JSON.stringify(path)}: cannot read tracked source text`,
         );
       }
-    } else {
+    } else if (!linksToTrackedSource(root, path, paths)) {
       problems.push(
-        `${JSON.stringify(path)}: tracked source must be a contained regular file`,
+        `${JSON.stringify(path)}: tracked source must be a contained regular file or a relative symlink to one`,
       );
     }
   }

@@ -87,18 +87,6 @@ describe('tracked source text', () => {
     expect(collectSourceTextProblems(root)).toEqual([]);
   });
 
-  it('rejects a missing tracked source and a symlink without reading its target', () => {
-    const root = repository();
-    track(root, 'missing.ts', 'export {};\n');
-    rmSync(join(root, 'missing.ts'));
-    symlinkSync('/outside/private', join(root, 'linked.ts'));
-    execFileSync('git', ['add', '--', 'linked.ts'], { cwd: root });
-    expect(collectSourceTextProblems(root)).toEqual([
-      '"linked.ts": tracked source must be a contained regular file',
-      '"missing.ts": tracked source must be a contained regular file',
-    ]);
-  });
-
   it('fails closed outside a readable Git tree', () => {
     const root = repository();
     rmSync(join(root, '.git'), { recursive: true });
@@ -117,5 +105,50 @@ describe('tracked source text', () => {
     );
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('U+0000');
+  });
+});
+
+describe('tracked source that is missing or a symlink', () => {
+  it('rejects a missing tracked source and a symlink without reading its target', () => {
+    const root = repository();
+    track(root, 'missing.ts', 'export {};\n');
+    rmSync(join(root, 'missing.ts'));
+    symlinkSync('/outside/private', join(root, 'linked.ts'));
+    execFileSync('git', ['add', '--', 'linked.ts'], { cwd: root });
+    expect(collectSourceTextProblems(root)).toEqual([
+      '"linked.ts": tracked source must be a contained regular file or a relative symlink to one',
+      '"missing.ts": tracked source must be a contained regular file or a relative symlink to one',
+    ]);
+  });
+
+  it('checks a relative symlink to tracked source through its target', () => {
+    const root = repository();
+    track(root, 'target.md', '# fine\n');
+    symlinkSync('target.md', join(root, 'linked.md'));
+    execFileSync('git', ['add', '--', 'linked.md'], { cwd: root });
+    expect(collectSourceTextProblems(root)).toEqual([]);
+
+    writeFileSync(join(root, 'target.md'), bytes('# bad\0'));
+    expect(collectSourceTextProblems(root)).toEqual([
+      '"target.md":1: raw control character U+0000; use an escaped representation (only tab and LF are allowed)',
+    ]);
+  });
+
+  it.each([
+    ['an untracked file', 'untracked.md'],
+    ['a path outside the repository', '../outside.md'],
+    ['another symlink', 'chained.md'],
+  ])('rejects a symlink to %s', (_case, target) => {
+    const root = repository();
+    track(root, 'tracked.md', '# fine\n');
+    writeFileSync(join(root, 'untracked.md'), bytes('# fine\n'));
+    symlinkSync('tracked.md', join(root, 'chained.md'));
+    symlinkSync(target, join(root, 'linked.md'));
+    execFileSync('git', ['add', '--', 'chained.md', 'linked.md'], {
+      cwd: root,
+    });
+    expect(collectSourceTextProblems(root)).toEqual([
+      '"linked.md": tracked source must be a contained regular file or a relative symlink to one',
+    ]);
   });
 });
