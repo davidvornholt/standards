@@ -204,3 +204,56 @@ describe('runOnFreshDatabase', () => {
     expect(calls).toHaveLength(3);
   });
 });
+
+describe('runOnFreshDatabase safeguards', () => {
+  it.each([
+    'postgresql://app@127.0.0.1/app?dbname=existing',
+    'postgresql://app@127.0.0.1/app?database=existing',
+    'postgresql://app@127.0.0.1/app?host=db.example.com',
+    'postgresql://app@127.0.0.1/app?hostaddr=8.8.8.8',
+  ])(
+    'refuses %s, whose parameters choose another server or database',
+    async (url) => {
+      const { admin, calls } = recordingAdmin();
+      const preparedUrls: Array<string> = [];
+      await expect(
+        runOnFreshDatabase(
+          {
+            databasePrefix: 'app_browser',
+            prepare: (fresh) => {
+              preparedUrls.push(fresh);
+              return Promise.resolve();
+            },
+            command: ['true'],
+          },
+          { adminUrl: url, admin, stop: never },
+        ),
+      ).rejects.toThrow('in the host and path');
+      expect(calls).toEqual([]);
+      expect(preparedUrls).toEqual([]);
+    },
+  );
+
+  it('drops the database without starting the server when asked to stop during prepare', async () => {
+    const { admin, calls } = recordingAdmin();
+    const { promise: stopped, resolve: stop } = Promise.withResolvers<void>();
+    const migration = Promise.withResolvers<void>();
+    const marker = `/tmp/fresh-database-test-${crypto.randomUUID()}`;
+    const running = runOnFreshDatabase(
+      {
+        databasePrefix: 'app_browser',
+        prepare: () => migration.promise,
+        command: ['touch', marker],
+      },
+      { adminUrl, admin, stop: stopped },
+    );
+    await globalThis.Bun.sleep(50);
+    stop();
+    expect(await running).toBe(0);
+    expect(calls).toHaveLength(3);
+    expect(calls.slice(1, 2)).toEqual([calls[0]?.replace('create', 'drop')]);
+    migration.resolve();
+    await globalThis.Bun.sleep(50);
+    expect(await globalThis.Bun.file(marker).exists()).toBe(false);
+  });
+});

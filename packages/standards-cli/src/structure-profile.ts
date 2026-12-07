@@ -29,7 +29,6 @@ export type RootScriptExpectation = {
   readonly name: string;
   readonly commands: ReadonlyArray<string>;
   readonly exact: boolean;
-  // Other command lists that satisfy the expectation as well.
   readonly alternatives?: ReadonlyArray<ReadonlyArray<string>>;
 };
 

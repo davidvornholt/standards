@@ -42,10 +42,10 @@ describe('collectStructureProblems browser suites', () => {
     );
   });
 
-  it('requires the gate to run both suites while an app moves to a browser suite', async () => {
+  it('requires the gate to run both suites while one workspace still has the old one', async () => {
     const consumer = buildConsumer();
     write(consumer, 'apps/web/a11y/home.a11y.ts', 'export {};\n');
-    write(consumer, 'apps/web/browser/sign-in.browser.ts', 'export {};\n');
+    write(consumer, 'packages/ui/browser/menu.browser.ts', 'export {};\n');
     expect(await collect(consumer)).toContain(
       'package.json: root script "check" must run turbo run lint check-types test build test:browser test:a11y --output-logs=errors-only',
     );

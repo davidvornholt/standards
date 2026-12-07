@@ -228,11 +228,15 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
     },
   );
 
-  it('requires each suite to have its own script while an app moves to a browser suite', async () => {
+  it('rejects a workspace that holds both kinds of suite', async () => {
     const ws = makeWorkspace(
       {
         ...baseManifest(),
-        scripts: { ...CANONICAL_SCRIPTS, 'test:a11y': 'playwright test' },
+        scripts: {
+          ...CANONICAL_SCRIPTS,
+          'test:a11y': 'playwright test',
+          'test:browser': 'playwright test',
+        },
         devDependencies: {
           '@axe-core/playwright': '^4.0.0',
           '@playwright/test': '^1.0.0',
@@ -246,7 +250,7 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
     );
     expect(await inspect(ws)).toEqual({
       problems: [
-        'apps/web: a *.browser.ts suite requires a non-empty "test:browser" script that runs playwright test or isolated-playwright',
+        "apps/web: move the *.a11y.ts suite into the *.browser.ts suite in one change; a workspace can't hold both",
       ],
       browserSuiteScripts: ['test:browser', 'test:a11y'],
     });

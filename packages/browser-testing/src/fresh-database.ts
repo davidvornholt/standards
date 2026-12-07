@@ -41,9 +41,31 @@ const DATABASE_PREFIX = /^[a-z][a-z0-9_]{0,29}$/u;
 const PRIVATE_HOST =
   /^(?:|localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+)$/u;
 
+// Connection parameters that choose the server or the database. A driver
+// honors them over the URL's host and path, so the checked host and the fresh
+// database's name would no longer be the ones it connects to.
+const TARGET_PARAMETERS = [
+  'database',
+  'db',
+  'dbname',
+  'host',
+  'hostaddr',
+  'hostname',
+  'path',
+  'service',
+];
+
 /** Checks DATABASE_URL and gives the URL of a database `name` on the same server. */
 export const freshDatabaseUrl = (adminUrl: string, name: string): string => {
   const url = new URL(adminUrl);
+  const target = TARGET_PARAMETERS.filter((parameter) =>
+    url.searchParams.has(parameter),
+  );
+  if (target.length > 0) {
+    throw new Error(
+      `DATABASE_URL must name its server and database in the host and path, not with ${target.join(', ')}.`,
+    );
+  }
   if (!PRIVATE_HOST.test(url.hostname)) {
     throw new Error(
       `DATABASE_URL must point to a local or private PostgreSQL server, not ${url.hostname}.`,
@@ -62,9 +84,7 @@ export const freshDatabaseName = (prefix: string): string => {
   return `${prefix}_${randomUUID().replaceAll('-', '')}`;
 };
 
-const exitCodeOf = (code: number | null, signal: NodeJS.Signals | null) =>
-  // A server that the stop signal ended has done what it was asked.
-  code ?? (signal === 'SIGTERM' || signal === 'SIGINT' ? 0 : 1);
+const stopRequested = Symbol('stop requested');
 
 /**
  * Creates the database, prepares it, and runs the server until it exits or
@@ -84,9 +104,17 @@ export const runOnFreshDatabase = async (
   if (program === undefined) {
     throw new Error('The server command must name a program.');
   }
+  const stop = host.stop.then(() => stopRequested);
   await host.admin.create(name);
   try {
-    await options.prepare(databaseUrl);
+    // Playwright stops the server after a grace period, so a stop during a
+    // slow migration ends the run at once; dropping the database with
+    // `force` ends the migration's connections.
+    const preparation = options.prepare(databaseUrl);
+    if ((await Promise.race([preparation, stop])) === stopRequested) {
+      preparation.catch(() => undefined);
+      return 0;
+    }
     const { environment = {} } = options;
     const server = spawn(program, args, {
       env: {
@@ -105,9 +133,13 @@ export const runOnFreshDatabase = async (
         );
         resolve(1);
       });
-      server.once('exit', (code, signal) => resolve(exitCodeOf(code, signal)));
+      // Playwright stops the whole process group, so the server can get the
+      // stop signal before this process does.
+      server.once('exit', (code, signal) =>
+        resolve(code ?? (signal === 'SIGTERM' || signal === 'SIGINT' ? 0 : 1)),
+      );
     });
-    const stopped = host.stop.then(() => {
+    const stopped = stop.then(() => {
       server.kill('SIGTERM');
       return exited;
     });

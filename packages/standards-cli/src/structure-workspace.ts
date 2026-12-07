@@ -165,6 +165,14 @@ const inspectBrowserSuites = async (
   const declared = new Set(
     declaredDependencies(ws.manifest).map(([name]) => name),
   );
+  // Both scripts would run the workspace's one Playwright configuration, which
+  // finds only one kind of file, so the other suite would never run.
+  const mixed =
+    suites.length > 1
+      ? [
+          `${ws.rel}: move the *.a11y.ts suite into the *.browser.ts suite in one change; a workspace can't hold both`,
+        ]
+      : [];
   const problems = suites.flatMap(({ suffix, script }) => [
     ...(hasSafePlaywrightCommand(scriptOf(ws.manifest, script))
       ? []
@@ -176,7 +184,10 @@ const inspectBrowserSuites = async (
         `${ws.rel}: a *${suffix} suite requires a direct dependency on ${dep}`,
     ),
   ]);
-  return { problems, scripts: suites.map(({ script }) => script) };
+  return {
+    problems: [...mixed, ...problems],
+    scripts: suites.map(({ script }) => script),
+  };
 };
 export const inspectWorkspace = async (
   ws: Workspace,

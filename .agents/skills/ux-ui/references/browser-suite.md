@@ -1,6 +1,6 @@
 # Set up a browser suite
 
-These steps give an app the browser suite that the ux-ui skill describes. `apps/web` stands for the app's workspace.
+`apps/web` stands for the app's workspace. The steps need `@davidvornholt/standards` 0.50.0 or later in the root `package.json`, because older CLIs reject a gate that runs `test:browser`. The weekly standards sync raises the pin; otherwise raise it and run `bun install`.
 
 ## Serve the app on a fresh database
 
@@ -49,11 +49,11 @@ The configuration runs `browser/*.browser.ts`, starts the web server, and stops 
 
 ## Move an old accessibility suite
 
-An app whose suite is still in `a11y/*.a11y.ts`, run by `test:a11y` with `@davidvornholt/a11y-testing`, moves in one pull request:
+An app whose suite is still in `a11y/*.a11y.ts`, run by `test:a11y` with `@davidvornholt/a11y-testing`, moves in one pull request, because one workspace can't hold both kinds of suite:
 
-1. Set up the fresh database, configuration, and scripts above, in place of the old fixture pages, fixture servers, faked backends, and `test:a11y` wiring.
+1. Set up the fresh database, configuration, and scripts above, in place of the old fixture pages, fixture servers, faked backends, and `test:a11y` wiring. If the workspace's `tsconfig.json` lists `a11y` in `include`, list `browser` instead, so the journeys and `serve.ts` stay type-checked.
 2. Turn the old per-state tests into journeys in `browser/*.browser.ts`, each with a scan at every screen or state it reaches. Keep a test of a state the real backend rarely produces, forced with `page.route`, and an isolated test of a complex widget, named for what it tests.
-3. Delete `a11y/`, the `test:a11y` scripts and Turbo task, the `test:a11y` in `check` and `check:fix`, and the dependency on `@davidvornholt/a11y-testing`.
+3. Delete `a11y/`, the workspace's `test:a11y` script, and its dependency on `@davidvornholt/a11y-testing`.
 4. Compare the duration of the pull request's Standards run with recent runs on main, and say in the pull request how the suite's coverage and duration changed.
 
-`standards check` accepts both shapes, and both at once while an app moves, so every workspace with `*.a11y.ts` files keeps its `test:a11y` script until those files are gone. `@davidvornholt/a11y-testing` remains only for apps that haven't moved yet.
+While other workspaces in the repository still have `*.a11y.ts` files, keep the root `test:a11y` script and Turbo task, and run both suites in `check` and `check:fix`: `standards check && turbo run lint check-types test build test:browser test:a11y --output-logs=errors-only`. The last workspace to move removes them.
