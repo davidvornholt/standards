@@ -519,6 +519,8 @@ with subtest("a rollback and a reconcile use the kept images without the registr
     machine.succeed("systemctl restart app-release-depot.service")
     assert served(8202) == "v1"
     machine.succeed("systemctl start docker-registry.service")
+    # The unit counts as started before the registry listens.
+    machine.wait_for_open_port(5000)
 
 with subtest("the image prune keeps the images that releases own"):
     # The images of one version share their ID across repositories, and no unit runs v4.
