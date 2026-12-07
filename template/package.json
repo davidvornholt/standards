@@ -10,8 +10,8 @@
   "scripts": {
     "dev": "turbo run dev --filter=./apps/*",
     "standards": "standards",
-    "check": "standards check && turbo run lint check-types test build test:a11y --output-logs=errors-only",
-    "check:fix": "standards check && turbo run lint:fix check-types test build test:a11y --output-logs=errors-only",
+    "check": "standards check && turbo run lint check-types test build test:browser --output-logs=errors-only",
+    "check:fix": "standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only",
     "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write --error-on-warnings ."
   },

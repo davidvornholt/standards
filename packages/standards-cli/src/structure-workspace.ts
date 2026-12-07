@@ -19,7 +19,18 @@ const WORKSPACE_SCRIPTS: ReadonlyArray<readonly [string, string]> = [
 // Turbo runs only that root task. A workspace copy would be a stale second
 // entry point, so declaring one fails instead of being silently ignored.
 const ROOT_ONLY_SCRIPTS = ['lint', 'lint:fix'] as const;
-const A11Y_DEPENDENCIES = ['@axe-core/playwright', '@playwright/test'] as const;
+const BROWSER_SUITE_DEPENDENCIES = [
+  '@axe-core/playwright',
+  '@playwright/test',
+] as const;
+// A browser suite is a workspace's `browser/*.browser.ts` files, run by its
+// `test:browser` script. Accessibility suites in `a11y/*.a11y.ts`, run by
+// `test:a11y`, are the old shape, accepted until every app has moved.
+export const BROWSER_SUITES = [
+  { suffix: '.browser.ts', script: 'test:browser' },
+  { suffix: '.a11y.ts', script: 'test:a11y' },
+] as const;
+export type BrowserSuiteScript = (typeof BROWSER_SUITES)[number]['script'];
 const DEPENDENCY_FIELDS =
   'dependencies devDependencies peerDependencies optionalDependencies'.split(
     ' ',
@@ -27,7 +38,7 @@ const DEPENDENCY_FIELDS =
 const SHARED_TSCONFIG_PACKAGE = '@davidvornholt/typescript-config';
 const SHARED_TSCONFIG_PATH =
   /^@davidvornholt\/typescript-config\/(?:base|next|react-library|tanstack-start)$/u;
-const NON_EXECUTING_A11Y_OPTION =
+const NON_EXECUTING_PLAYWRIGHT_OPTION =
   /^(?:-h|-V|--(?:debug|help|last-failed|list|only-changed|ui|version))(?:=|$)/u;
 const IGNORED_DIRS = new Set('.git,.next,.turbo,dist,node_modules'.split(','));
 const scriptOf = (
@@ -38,38 +49,43 @@ const scriptOf = (
   const script = scripts[name];
   return typeof script === 'string' ? script : null;
 };
-// `a11y-playwright` from @davidvornholt/a11y-testing runs `playwright test`
-// with the same arguments, network-isolated where the host allows it. Apps
-// whose a11y web server needs the host network call `playwright test`.
-const a11yRunOptions = (
+// `isolated-playwright` from @davidvornholt/browser-testing, and its old name
+// `a11y-playwright`, run `playwright test` with the same arguments,
+// network-isolated where the host allows it. Apps whose web server needs the
+// host network call `playwright test`.
+const ISOLATED_RUNNERS = new Set(['isolated-playwright', 'a11y-playwright']);
+const playwrightRunOptions = (
   tokens: ReadonlyArray<string>,
 ): ReadonlyArray<string> | null => {
-  if (tokens[0] === 'a11y-playwright') {
+  if (ISOLATED_RUNNERS.has(tokens[0] ?? '')) {
     return tokens.slice(1);
   }
   return tokens[0] === 'playwright' && tokens[1] === 'test'
     ? tokens.slice(2)
     : null;
 };
-const hasSafeA11yCommand = (script: string | null): boolean =>
+const hasSafePlaywrightCommand = (script: string | null): boolean =>
   parseSafeCommands(script)?.some((tokens) =>
-    a11yRunOptions(tokens)?.every(
-      (token) => !NON_EXECUTING_A11Y_OPTION.test(token),
+    playwrightRunOptions(tokens)?.every(
+      (token) => !NON_EXECUTING_PLAYWRIGHT_OPTION.test(token),
     ),
   ) ?? false;
-const containsA11ySuite = async (dir: string): Promise<boolean> => {
+// The suffixes of the browser suite files under `dir`.
+const browserSuiteSuffixes = async (
+  dir: string,
+): Promise<ReadonlySet<string>> => {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  if (
-    entries.some((entry) => entry.isFile() && entry.name.endsWith('.a11y.ts'))
-  ) {
-    return true;
-  }
+  const found = new Set(
+    BROWSER_SUITES.filter(({ suffix }) =>
+      entries.some((entry) => entry.isFile() && entry.name.endsWith(suffix)),
+    ).map(({ suffix }) => suffix),
+  );
   const nested = await Promise.all(
     entries
       .filter((entry) => entry.isDirectory() && !IGNORED_DIRS.has(entry.name))
-      .map((entry) => containsA11ySuite(join(dir, entry.name))),
+      .map((entry) => browserSuiteSuffixes(join(dir, entry.name))),
   );
-  return nested.includes(true);
+  return new Set([...found, ...nested.flatMap((suffixes) => [...suffixes])]);
 };
 const inspectScripts = (ws: Workspace): ReadonlyArray<string> => {
   const scripts = isRecord(ws.manifest.scripts) ? ws.manifest.scripts : {};
@@ -138,44 +154,45 @@ const inspectTsconfig = async (
   }
   return [];
 };
-const inspectA11y = async (
+const inspectBrowserSuites = async (
   ws: Workspace,
-): Promise<{ problems: ReadonlyArray<string>; hasSuite: boolean }> => {
-  const hasSuite = await containsA11ySuite(ws.dir);
-  if (!hasSuite) {
-    return { problems: [], hasSuite };
-  }
+): Promise<{
+  problems: ReadonlyArray<string>;
+  scripts: ReadonlyArray<BrowserSuiteScript>;
+}> => {
+  const suffixes = await browserSuiteSuffixes(ws.dir);
+  const suites = BROWSER_SUITES.filter(({ suffix }) => suffixes.has(suffix));
   const declared = new Set(
     declaredDependencies(ws.manifest).map(([name]) => name),
   );
-  const problems = [
-    ...(hasSafeA11yCommand(scriptOf(ws.manifest, 'test:a11y'))
+  const problems = suites.flatMap(({ suffix, script }) => [
+    ...(hasSafePlaywrightCommand(scriptOf(ws.manifest, script))
       ? []
       : [
-          `${ws.rel}: a *.a11y.ts suite requires a non-empty "test:a11y" script that runs a11y-playwright or playwright test`,
+          `${ws.rel}: a *${suffix} suite requires a non-empty "${script}" script that runs playwright test or isolated-playwright`,
         ]),
-    ...A11Y_DEPENDENCIES.filter((dep) => !declared.has(dep)).map(
+    ...BROWSER_SUITE_DEPENDENCIES.filter((dep) => !declared.has(dep)).map(
       (dep) =>
-        `${ws.rel}: a *.a11y.ts suite requires a direct dependency on ${dep}`,
+        `${ws.rel}: a *${suffix} suite requires a direct dependency on ${dep}`,
     ),
-  ];
-  return { problems, hasSuite };
+  ]);
+  return { problems, scripts: suites.map(({ script }) => script) };
 };
 export const inspectWorkspace = async (
   ws: Workspace,
   workspaceNames: ReadonlySet<string>,
   profile: StructureProfile,
 ) => {
-  const [tsconfigProblems, a11y] = await Promise.all([
+  const [tsconfigProblems, browserSuites] = await Promise.all([
     inspectTsconfig(ws),
-    inspectA11y(ws),
+    inspectBrowserSuites(ws),
   ]);
   const problems = [
     ...inspectScripts(ws),
     ...inspectVersionAndExports(profile, ws.rel, ws.manifest),
     ...inspectInternalDeps(ws, workspaceNames),
     ...tsconfigProblems,
-    ...a11y.problems,
+    ...browserSuites.problems,
   ];
-  return { problems, hasA11ySuite: a11y.hasSuite };
+  return { problems, browserSuiteScripts: browserSuites.scripts };
 };

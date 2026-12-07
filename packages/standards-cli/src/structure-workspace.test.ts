@@ -43,9 +43,9 @@ const baseManifest = (): Record<string, unknown> => ({
 });
 
 describe('inspectWorkspace manifest rules', () => {
-  it('accepts a canonical workspace without an a11y suite', async () => {
+  it('accepts a canonical workspace without a browser suite', async () => {
     const result = await inspect(makeWorkspace(baseManifest()));
-    expect(result).toEqual({ problems: [], hasA11ySuite: false });
+    expect(result).toEqual({ problems: [], browserSuiteScripts: [] });
   });
 
   it('reports every missing or divergent canonical script', async () => {
@@ -142,7 +142,7 @@ describe('inspectWorkspace root-only lint scripts', () => {
   });
 });
 
-describe('inspectWorkspace tsconfig and a11y wiring', () => {
+describe('inspectWorkspace tsconfig and browser suite wiring', () => {
   it('requires tsconfig.json to extend the shared config', async () => {
     const missing = makeWorkspace(baseManifest(), {});
     const standalone = makeWorkspace(baseManifest(), {
@@ -155,7 +155,7 @@ describe('inspectWorkspace tsconfig and a11y wiring', () => {
   });
 
   it.each(['', 'playwright test --list', 'a11y-playwright --ui'])(
-    'rejects a non-executing a11y gate %#',
+    'rejects a non-executing accessibility gate %#',
     async (testA11y) => {
       const ws = makeWorkspace(
         {
@@ -168,9 +168,9 @@ describe('inspectWorkspace tsconfig and a11y wiring', () => {
         },
       );
       const result = await inspect(ws);
-      expect(result.hasA11ySuite).toBe(true);
+      expect(result.browserSuiteScripts).toEqual(['test:a11y']);
       expect(result.problems).toEqual([
-        'apps/web: a *.a11y.ts suite requires a non-empty "test:a11y" script that runs a11y-playwright or playwright test',
+        'apps/web: a *.a11y.ts suite requires a non-empty "test:a11y" script that runs playwright test or isolated-playwright',
         'apps/web: a *.a11y.ts suite requires a direct dependency on @axe-core/playwright',
         'apps/web: a *.a11y.ts suite requires a direct dependency on @playwright/test',
       ]);
@@ -197,18 +197,71 @@ describe('inspectWorkspace tsconfig and a11y wiring', () => {
       },
     );
     const result = await inspect(ws);
-    expect(result).toEqual({ problems: [], hasA11ySuite: true });
+    expect(result).toEqual({
+      problems: [],
+      browserSuiteScripts: ['test:a11y'],
+    });
   });
 
-  it('only activates a11y wiring for explicit suites in source', async () => {
+  it.each(['playwright test', 'isolated-playwright --workers=50%'])(
+    'accepts a fully wired browser suite %#',
+    async (testBrowser) => {
+      const ws = makeWorkspace(
+        {
+          ...baseManifest(),
+          scripts: { ...CANONICAL_SCRIPTS, 'test:browser': testBrowser },
+          devDependencies: {
+            '@axe-core/playwright': '^4.0.0',
+            '@playwright/test': '^1.0.0',
+          },
+        },
+        {
+          'tsconfig.json': TSCONFIG,
+          'playwright.config.ts': 'export {};\n',
+          'browser/sign-in.browser.ts': 'export {};\n',
+        },
+      );
+      expect(await inspect(ws)).toEqual({
+        problems: [],
+        browserSuiteScripts: ['test:browser'],
+      });
+    },
+  );
+
+  it('requires each suite to have its own script while an app moves to a browser suite', async () => {
+    const ws = makeWorkspace(
+      {
+        ...baseManifest(),
+        scripts: { ...CANONICAL_SCRIPTS, 'test:a11y': 'playwright test' },
+        devDependencies: {
+          '@axe-core/playwright': '^4.0.0',
+          '@playwright/test': '^1.0.0',
+        },
+      },
+      {
+        'tsconfig.json': TSCONFIG,
+        'a11y/home.a11y.ts': 'export {};\n',
+        'browser/sign-in.browser.ts': 'export {};\n',
+      },
+    );
+    expect(await inspect(ws)).toEqual({
+      problems: [
+        'apps/web: a *.browser.ts suite requires a non-empty "test:browser" script that runs playwright test or isolated-playwright',
+      ],
+      browserSuiteScripts: ['test:browser', 'test:a11y'],
+    });
+  });
+
+  it('only activates browser suite wiring for explicit suites in source', async () => {
     const ws = makeWorkspace(baseManifest(), {
       'tsconfig.json': TSCONFIG,
       'playwright.config.ts': 'export {};\n',
       'node_modules/pkg/home.a11y.ts': 'export {};\n',
+      'node_modules/pkg/home.browser.ts': 'export {};\n',
     });
     expect(await inspect(ws)).toEqual({
       problems: [],
-      hasA11ySuite: false,
+      browserSuiteScripts: [],
     });
   });
 });
