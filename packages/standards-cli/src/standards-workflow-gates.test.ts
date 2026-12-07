@@ -20,8 +20,14 @@ const CACHE_PREFIX_ENVIRONMENT = [
 // Main publishes a Next.js compiler snapshot only when it compiled an app, so
 // a dispatched run whose builds all hit the Turbo cache publishes none. A
 // missing Next.js snapshot therefore cannot request publication: the request
-// would repeat on every reused push without ever producing one.
-const UNTRACKED_CACHE_PREFIXES = ['next-trusted-v1-'] as const;
+// would repeat on every reused push without ever producing one. The
+// Playwright system package snapshot only saves a download: a stale one makes
+// apt fetch the changed packages, as it would without the snapshot, so it never
+// justifies a publication run either.
+const UNTRACKED_CACHE_PREFIXES = [
+  'next-trusted-v1-',
+  'playwright-apt-v1-',
+] as const;
 
 type Step = {
   readonly env?: Record<string, string>;

@@ -848,16 +848,15 @@ jobs:
           done
           debs=("$dir"/*.deb)
           if [ "${#debs[@]}" -gt 0 ]; then
-            set_hash=$(printf '%s\n' "${debs[@]##*/}" | sha256sum | cut -c1-16)
-            echo "key=playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${set_hash}" >> "$GITHUB_OUTPUT"
+            echo "set=$(printf '%s\n' "${debs[@]##*/}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Save the Playwright system package cache
-        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-apt.outputs.key != '' && steps.playwright-apt.outputs.key != steps.playwright-apt-cache.outputs.cache-matched-key
+        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-apt.outputs.set != '' && !endsWith(steps.playwright-apt-cache.outputs.cache-matched-key, steps.playwright-apt.outputs.set)
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/playwright-apt
-          key: ${{ steps.playwright-apt.outputs.key }}
+          key: playwright-apt-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-apt.outputs.set }}
 
       # A Next.js app writes its compiler cache only when `next build` ran,
       # not when Turbo restored the build, so main publishes a snapshot only

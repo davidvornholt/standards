@@ -327,8 +327,7 @@ for deb in /var/cache/apt/archives/*.deb; do
 done
 debs=("$dir"/*.deb)
 if [ "\${#debs[@]}" -gt 0 ]; then
-  set_hash=$(printf '%s\\n' "\${debs[@]##*/}" | sha256sum | cut -c1-16)
-  echo "key=playwright-apt-v1-\${RUNNER_OS}-\${RUNNER_ARCH}-\${set_hash}" >> "$GITHUB_OUTPUT"
+  echo "set=$(printf '%s\\n' "\${debs[@]##*/}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
 fi
 `;
 const NEXT_CACHE_KEY = `next-trusted-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('github.sha')}`;
@@ -718,11 +717,11 @@ const EXPECTED_QUALITY_CACHE_STEPS = [
   },
   {
     name: 'Save the Playwright system package cache',
-    if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.key != '' && steps.playwright-apt.outputs.key != steps.playwright-apt-cache.outputs.cache-matched-key`,
+    if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.set != '' && !endsWith(steps.playwright-apt-cache.outputs.cache-matched-key, steps.playwright-apt.outputs.set)`,
     uses: 'actions/cache/save@v6',
     with: {
       path: PLAYWRIGHT_APT_CACHE_PATH,
-      key: githubExpression('steps.playwright-apt.outputs.key'),
+      key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('steps.playwright-apt.outputs.set')}`,
     },
   },
   {
