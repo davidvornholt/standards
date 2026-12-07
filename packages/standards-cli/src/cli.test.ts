@@ -650,6 +650,95 @@ const assertNextCacheDetection = (workflow: ParsedWorkflow): void => {
   }
 };
 
+const EXPECTED_QUALITY_CACHE_STEPS = [
+  {
+    name: 'Restore the Turbo cache',
+    id: 'turbo-cache',
+    if: BUN_PAYLOAD_CONDITION,
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: '.turbo/cache',
+      key: TURBO_CACHE_KEY,
+      'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
+    },
+  },
+  {
+    name: 'Restore the Next.js build cache',
+    if: NEXT_CACHE_RESTORE_CONDITION,
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: NEXT_CACHE_PATH,
+      key: NEXT_CACHE_KEY,
+      'restore-keys': `${NEXT_CACHE_RESTORE_PREFIX}\n`,
+    },
+  },
+  {
+    name: 'Restore the Bun package cache',
+    id: 'bun-cache',
+    if: BUN_PAYLOAD_CONDITION,
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: BUN_CACHE_PATH,
+      key: BUN_CACHE_KEY,
+      'restore-keys': BUN_CACHE_RESTORE_KEYS,
+    },
+  },
+  {
+    name: 'Restore the Playwright browser cache',
+    if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+    id: 'playwright-cache',
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: PLAYWRIGHT_CACHE_PATH,
+      key: PLAYWRIGHT_CACHE_KEY,
+      'restore-keys': PLAYWRIGHT_CACHE_RESTORE_KEYS,
+    },
+  },
+  {
+    name: 'Restore the Playwright system package cache',
+    if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+    id: 'playwright-apt-cache',
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: PLAYWRIGHT_APT_CACHE_PATH,
+      key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`,
+    },
+  },
+  {
+    name: 'Save the Bun package cache',
+    if: BUN_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: BUN_CACHE_PATH, key: BUN_CACHE_KEY },
+  },
+  {
+    name: 'Save the Playwright browser cache',
+    if: PLAYWRIGHT_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: PLAYWRIGHT_CACHE_PATH, key: PLAYWRIGHT_CACHE_KEY },
+  },
+  {
+    name: 'Save the Playwright system package cache',
+    if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.key != '' && steps.playwright-apt.outputs.key != steps.playwright-apt-cache.outputs.cache-matched-key`,
+    uses: 'actions/cache/save@v6',
+    with: {
+      path: PLAYWRIGHT_APT_CACHE_PATH,
+      key: githubExpression('steps.playwright-apt.outputs.key'),
+    },
+  },
+  {
+    name: 'Save the Next.js build cache',
+    if: NEXT_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: NEXT_CACHE_PATH, key: NEXT_CACHE_KEY },
+  },
+  {
+    name: 'Save the Turbo cache',
+    if: TURBO_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: '.turbo/cache', key: TURBO_CACHE_KEY },
+  },
+];
+
 const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
   assertQualityWorkflowContract(workflow);
   const steps = workflowSteps(workflow.jobs.quality, 'quality');
@@ -660,95 +749,7 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
   );
   assertNoQualityLocalActions(steps);
   assertExactMainCacheCleanup(workflow);
-  const expectedCacheSteps = [
-    {
-      name: 'Restore the Turbo cache',
-      id: 'turbo-cache',
-      if: BUN_PAYLOAD_CONDITION,
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: '.turbo/cache',
-        key: TURBO_CACHE_KEY,
-        'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
-      },
-    },
-    {
-      name: 'Restore the Next.js build cache',
-      if: NEXT_CACHE_RESTORE_CONDITION,
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: NEXT_CACHE_PATH,
-        key: NEXT_CACHE_KEY,
-        'restore-keys': `${NEXT_CACHE_RESTORE_PREFIX}\n`,
-      },
-    },
-    {
-      name: 'Restore the Bun package cache',
-      id: 'bun-cache',
-      if: BUN_PAYLOAD_CONDITION,
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: BUN_CACHE_PATH,
-        key: BUN_CACHE_KEY,
-        'restore-keys': BUN_CACHE_RESTORE_KEYS,
-      },
-    },
-    {
-      name: 'Restore the Playwright browser cache',
-      if: onBunPayload("steps.a11y.outputs.present == 'true'"),
-      id: 'playwright-cache',
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: PLAYWRIGHT_CACHE_PATH,
-        key: PLAYWRIGHT_CACHE_KEY,
-        'restore-keys': PLAYWRIGHT_CACHE_RESTORE_KEYS,
-      },
-    },
-    {
-      name: 'Restore the Playwright system package cache',
-      if: onBunPayload("steps.a11y.outputs.present == 'true'"),
-      id: 'playwright-apt-cache',
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: PLAYWRIGHT_APT_CACHE_PATH,
-        key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`,
-      },
-    },
-    {
-      name: 'Save the Bun package cache',
-      if: BUN_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: BUN_CACHE_PATH, key: BUN_CACHE_KEY },
-    },
-    {
-      name: 'Save the Playwright browser cache',
-      if: PLAYWRIGHT_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: PLAYWRIGHT_CACHE_PATH, key: PLAYWRIGHT_CACHE_KEY },
-    },
-    {
-      name: 'Save the Playwright system package cache',
-      if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.key != '' && steps.playwright-apt.outputs.key != steps.playwright-apt-cache.outputs.cache-matched-key`,
-      uses: 'actions/cache/save@v6',
-      with: {
-        path: PLAYWRIGHT_APT_CACHE_PATH,
-        key: githubExpression('steps.playwright-apt.outputs.key'),
-      },
-    },
-    {
-      name: 'Save the Next.js build cache',
-      if: NEXT_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: NEXT_CACHE_PATH, key: NEXT_CACHE_KEY },
-    },
-    {
-      name: 'Save the Turbo cache',
-      if: TURBO_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: '.turbo/cache', key: TURBO_CACHE_KEY },
-    },
-  ];
-  if (!isDeepStrictEqual(cacheSteps, expectedCacheSteps)) {
+  if (!isDeepStrictEqual(cacheSteps, EXPECTED_QUALITY_CACHE_STEPS)) {
     throw new Error('Quality cache actions do not match the approved contract');
   }
   assertQualityCacheConsumers(workflow);
@@ -795,6 +796,10 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
     );
   }
   assertNextCacheDetection(workflow);
+  assertPlaywrightAptCollection(workflow);
+};
+
+const assertPlaywrightAptCollection = (workflow: ParsedWorkflow): void => {
   if (
     !isDeepStrictEqual(qualityStep(workflow, PLAYWRIGHT_APT_COLLECT_STEP), {
       name: PLAYWRIGHT_APT_COLLECT_STEP,
