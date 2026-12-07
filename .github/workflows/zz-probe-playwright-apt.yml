@@ -7,8 +7,9 @@ permissions:
 jobs:
   baseline:
     strategy:
+      fail-fast: false
       matrix:
-        n: [1, 2, 3]
+        n: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     steps:
       - name: Show apt config
@@ -19,14 +20,17 @@ jobs:
         run: |
           sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
           start=$(date +%s.%N)
-          npx -y playwright@1.65.0 install --with-deps chromium
+          npx -y playwright@1.65.0 install-deps chromium
+          echo "DEPS $(echo "$(date +%s.%N) - $start" | bc)"
+          npx -y playwright@1.65.0 install chromium
           echo "TOTAL $(echo "$(date +%s.%N) - $start" | bc)"
       - name: Debs kept
-        run: ls -la /var/cache/apt/archives | head -60; du -sh /var/cache/apt/archives
+        run: ls -la /var/cache/apt/archives | head -60; sudo du -sh /var/cache/apt/archives
   cached:
     strategy:
+      fail-fast: false
       matrix:
-        n: [1, 2, 3]
+        n: [1, 2, 3, 4, 5]
     runs-on: ubuntu-latest
     steps:
       - name: Identify OS release
@@ -43,7 +47,9 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
           start=$(date +%s.%N)
           if compgen -G "$HOME/.cache/playwright-apt/*.deb" > /dev/null; then sudo cp -- "$HOME"/.cache/playwright-apt/*.deb /var/cache/apt/archives/; fi
-          npx -y playwright@1.65.0 install --with-deps chromium
+          npx -y playwright@1.65.0 install-deps chromium
+          echo "DEPS $(echo "$(date +%s.%N) - $start" | bc)"
+          npx -y playwright@1.65.0 install chromium
           echo "TOTAL $(echo "$(date +%s.%N) - $start" | bc)"
       - name: Collect
         id: collect
