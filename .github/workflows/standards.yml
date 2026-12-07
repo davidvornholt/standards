@@ -693,16 +693,11 @@ jobs:
         if: steps.payload.outputs.payload == 'bun' && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: rm -rf -- "$HOME/.cache/ms-playwright"
 
-      # `--with-deps` installs about 35 MB of system packages (Mesa, fonts)
-      # missing from the runner image. The Ubuntu mirror sometimes serves them
-      # at tens of kB/s, which held Install Playwright Chromium for 2 to 12
-      # minutes in about one run in ten. The installation step copies the .deb
-      # files restored here into apt's archive directory, where apt uses any
-      # file whose name and size match the package index instead of
-      # downloading it, and downloads the rest. The key's prefix restores the
-      # newest snapshot on every ref: main publishes only the files of the
-      # package versions its run left installed, so superseded versions drop
-      # out instead of accumulating, and a changed set gets a new key.
+      # `--with-deps` downloads about 35 MB of system packages from a mirror
+      # that is sometimes very slow. The installation step copies these .deb
+      # files into apt's archive directory, where apt uses each one whose name
+      # and size match the package index and downloads the rest, so the newest
+      # snapshot is restored by prefix even when some versions have changed.
       - name: Restore the Playwright system package cache
         if: steps.payload.outputs.payload == 'bun' && steps.a11y.outputs.present == 'true'
         id: playwright-apt-cache
@@ -828,8 +823,8 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
 
-      # Keeps only the .deb files whose package version is installed, and
-      # names the snapshot after them, so an unchanged set is not saved again.
+      # Drops superseded package versions so each snapshot stays small, and
+      # names the snapshot after its files so an unchanged set is not saved again.
       - name: Collect the Playwright system packages
         id: playwright-apt
         if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true'
