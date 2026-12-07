@@ -103,8 +103,8 @@ describe('source profile', () => {
 
   it('keeps rejecting the source shape under the consumer profile', async () => {
     expect(await collectStructureProblems(buildSource(), 'consumer')).toEqual([
-      'package.json: root script "check" must run turbo run lint check-types test build test:a11y --output-logs=errors-only',
-      'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:a11y --output-logs=errors-only',
+      'package.json: root script "check" must run turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
       'packages/standards-cli: internal workspace version must be "0.0.0"',
       'packages/standards-cli: package must define its public API with "exports"',
     ]);
@@ -114,9 +114,9 @@ describe('source profile', () => {
     const scripts = {
       standards: `true && ${CLI}`,
       check:
-        'standards check && turbo run lint check-types test build test:a11y --output-logs=errors-only',
+        'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
       'check:fix':
-        'standards check && turbo run lint:fix check-types test build test:a11y --output-logs=errors-only',
+        'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
       lint: `true && ${ROOT_LINT_SCRIPTS.lint}`,
     };
     const problems = await collectStructureProblems(

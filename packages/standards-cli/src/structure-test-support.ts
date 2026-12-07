@@ -90,15 +90,15 @@ export const consumerRootManifest = (
   scripts: {
     standards: 'standards',
     check:
-      'standards check && turbo run lint check-types test build test:a11y --output-logs=errors-only',
+      'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
     'check:fix':
-      'standards check && turbo run lint:fix check-types test build test:a11y --output-logs=errors-only',
+      'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
     ...ROOT_LINT_SCRIPTS,
   },
   ...overrides,
 });
 
-// A consumer with one app and one package, both canonical, no a11y suite.
+// A consumer with one app and one package, both canonical, no browser suite.
 export const buildConsumer = (
   root: Record<string, unknown> = consumerRootManifest(),
 ): string => {

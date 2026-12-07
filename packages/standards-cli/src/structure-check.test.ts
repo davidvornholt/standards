@@ -52,8 +52,8 @@ describe('collectStructureProblems basics and scripts', () => {
 
   it('rejects fail-open root gate scripts', async () => {
     const expected = [
-      'package.json: root script "check" must run turbo run lint check-types test build test:a11y --output-logs=errors-only',
-      'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:a11y --output-logs=errors-only',
+      'package.json: root script "check" must run turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
     ];
     const scripts = rootManifest().scripts as Record<string, string>;
     scripts.check =
@@ -117,19 +117,6 @@ describe('collectStructureProblems basics and scripts', () => {
       aliasProblem('db'),
       aliasSyntaxProblem('preview'),
     ]);
-  });
-
-  it('requires a safe root test:a11y script once a workspace has a suite', async () => {
-    const scripts = {
-      ...(rootManifest().scripts as Record<string, string>),
-      'test:a11y': '',
-    };
-    const consumer = buildConsumer(rootManifest({ scripts }));
-    write(consumer, 'apps/web/a11y/home.a11y.ts', 'export {};\n');
-    const problems = await collect(consumer);
-    expect(problems).toContain(
-      'package.json: root script "test:a11y" must run turbo run test:a11y',
-    );
   });
 });
 

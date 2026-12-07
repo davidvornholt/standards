@@ -1,0 +1,30 @@
+{
+  "name": "@davidvornholt/browser-testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./axe": "./src/axe.ts",
+    "./fresh-database": "./src/fresh-database.ts",
+    "./isolated-playwright": "./src/isolated-playwright.ts",
+    "./network-isolation": "./src/network-isolation.ts",
+    "./playwright-config": "./src/playwright-config.ts"
+  },
+  "bin": {
+    "isolated-playwright": "./src/isolated-playwright.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@davidvornholt/typescript-config": "workspace:*",
+    "@types/bun": "^1.4.3",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "1.65.0",
+    "playwright-core": "1.65.0"
+  }
+}
