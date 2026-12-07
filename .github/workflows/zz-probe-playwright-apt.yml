@@ -1,0 +1,62 @@
+name: Probe Playwright apt cache (temporary)
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  cached:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Restore
+        id: playwright-apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/playwright-apt
+          key: probe2-playwright-apt-v1-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install
+        run: |
+          set -euo pipefail
+          sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
+          shopt -s nullglob
+          debs=("$HOME"/.cache/playwright-apt/*.deb)
+          if [ "${#debs[@]}" -gt 0 ]; then
+            sudo cp -- "${debs[@]}" /var/cache/apt/archives/
+          fi
+          start=$(date +%s)
+          npx -y playwright@1.65.0 install --with-deps chromium
+          echo "TOTAL $(( $(date +%s) - start ))"
+      - name: Collect the Playwright system packages
+        id: playwright-apt
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          dir="$HOME/.cache/playwright-apt"
+          rm -rf -- "$dir"
+          mkdir -p -- "$dir"
+          for deb in /var/cache/apt/archives/*.deb; do
+            read -r package version architecture < <(dpkg-deb --show --showformat="\${Package} \${Version} \${Architecture}\n" "$deb")
+            installed=$(dpkg-query --show --showformat="\${Version}" "$package:$architecture" 2>/dev/null || true)
+            if [ -n "$version" ] && [ "$installed" = "$version" ]; then
+              cp -- "$deb" "$dir/"
+            fi
+          done
+          debs=("$dir"/*.deb)
+          if [ "${#debs[@]}" -gt 0 ]; then
+            set_hash=$(printf '%s\n' "${debs[@]##*/}" | sha256sum | cut -c1-16)
+            echo "key=probe2-playwright-apt-v1-${RUNNER_OS}-${RUNNER_ARCH}-${set_hash}" >> "$GITHUB_OUTPUT"
+          fi
+
+
+      - name: Show
+        run: ls ~/.cache/playwright-apt | wc -l; echo "key=${{ steps.playwright-apt.outputs.key }} matched=${{ steps.playwright-apt-cache.outputs.cache-matched-key }}"
+      - name: Save
+        if: steps.playwright-apt.outputs.key != '' && steps.playwright-apt.outputs.key != steps.playwright-apt-cache.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/playwright-apt
+          key: ${{ steps.playwright-apt.outputs.key }}
