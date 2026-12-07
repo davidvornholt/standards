@@ -4,16 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 
-const runner = join(import.meta.dir, 'a11y-playwright.ts');
+const runner = join(import.meta.dir, 'isolated-playwright.ts');
 const fallbackNotice =
-  /^a11y-playwright: no private network namespace \(.+\); running on the host network\n$/u;
+  /^isolated-playwright: no private network namespace \(.+\); running on the host network\n$/u;
 const scratchDirectories: Array<string> = [];
 
 // Stand-ins for the host: `unshare` fails as it does where unprivileged user
 // namespaces are restricted, so the runner takes its fallback path on any
 // platform, and `playwright` reports what it received.
 const startRunner = (playwright: string, args: ReadonlyArray<string> = []) => {
-  const directory = mkdtempSync(join(tmpdir(), 'a11y-playwright-'));
+  const directory = mkdtempSync(join(tmpdir(), 'isolated-playwright-'));
   scratchDirectories.push(directory);
   const programs = {
     unshare:
@@ -43,7 +43,7 @@ afterEach(() => {
   }
 });
 
-describe('a11y-playwright', () => {
+describe('isolated-playwright', () => {
   it('passes arguments, stdin, working directory, and exit code through', async () => {
     const run = startRunner(
       'printf "%s\\n" "$(basename "$PWD")" "$@"; cat; exit 7',

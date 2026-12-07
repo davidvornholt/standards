@@ -17,7 +17,7 @@ const readJson = (relativePath: string): unknown =>
 const canonicalPaths = (): ReadonlyArray<string> =>
   manifestPaths(join(ACTUAL_UPSTREAM, 'sync-standards.json'));
 
-// Three manifest directories are deliberately declared as a set of narrower
+// Four manifest directories are deliberately declared as a set of narrower
 // inputs, so installed dependencies and build output under them stay out of the
 // cache key. Each set is pinned exactly: an input root deeper than the manifest
 // path covers only part of it, so accepting one on its own would let any of
@@ -33,6 +33,11 @@ const NARROWED: Readonly<Record<string, ReadonlyArray<string>>> = {
     'packages/a11y-testing/package.json',
     'packages/a11y-testing/tsconfig.json',
     'packages/a11y-testing/src/**',
+  ],
+  'packages/browser-testing': [
+    'packages/browser-testing/package.json',
+    'packages/browser-testing/tsconfig.json',
+    'packages/browser-testing/src/**',
   ],
 };
 

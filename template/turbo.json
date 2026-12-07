@@ -25,9 +25,10 @@
     "test": {
       "outputs": []
     },
-    "test:a11y": {
+    "test:browser": {
       "dependsOn": ["build"],
-      "cache": false
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL"]
     }
   }
 }

@@ -249,14 +249,13 @@ jobs:
 
   # Canonical quality gate synced from davidvornholt/standards. `bun run check`
   # runs the sync drift-check first, then lint, types, tests, build, and the
-  # browser a11y suite. This is meant to be a consumer's WHOLE quality gate; a
+  # browser suite. This is meant to be a consumer's WHOLE quality gate; a
   # repo with a deploy pipeline keeps that in its own workflow and stops running
   # the gate there.
   #
-  # A Postgres service is always provisioned because the mandatory a11y gate
-  # renders real routes, and on this stack routes are Server Components that
-  # query the database at request time — without a live DB they throw before Axe
-  # can scan them. Repos with no database simply never connect to it (an idle
+  # A Postgres service is always provisioned because the browser suite runs
+  # the production build against a fresh database that it creates on this
+  # service, and on this stack routes query the database at request time. Repos with no database simply never connect to it (an idle
   # service container costs a few seconds and nothing else); making it
   # conditional would fork this file per-repo and defeat a single uniform gate.
   #
@@ -276,8 +275,8 @@ jobs:
   # These are non-secret configuration; leaking them enables nothing.
   #
   # Playwright's Chromium, unlike the Postgres service, is installed only when the
-  # repo actually has a browser a11y suite (a playwright.config.* or *.a11y.ts
-  # spec). Two asymmetries justify the difference: the install is an active
+  # repo actually has a browser suite (a playwright.config.*, *.browser.ts, or
+  # *.a11y.ts spec). Two asymmetries justify the difference: the install is an active
   # per-run download rather than an idle service container, and a step can carry
   # an `if:` whereas a service cannot. So gating it keeps one uniform file while
   # skipping a pointless download in repos with nothing to render.
@@ -487,12 +486,12 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/just-bin" just
           echo "$RUNNER_TEMP/just-bin" >> "$GITHUB_PATH"
 
-      - name: Detect browser a11y suite
+      - name: Detect browser suite
         id: a11y
         if: steps.payload.outputs.payload == 'bun'
         run: |
           if find . -path ./node_modules -prune -o \
-            \( -name 'playwright.config.*' -o -name '*.a11y.ts' \) -print | grep -q .; then
+            \( -name 'playwright.config.*' -o -name '*.browser.ts' -o -name '*.a11y.ts' \) -print | grep -q .; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
@@ -674,7 +673,7 @@ jobs:
           cd "$STANDARDS_SOURCE"
           bun install --frozen-lockfile --filter @davidvornholt/standards --production --ignore-scripts
 
-      # Run the *installed* binary, never `bunx playwright`: a11y suites live in
+      # Run the *installed* binary, never `bunx playwright`: browser suites live in
       # a workspace, Bun keeps that workspace's binaries under it rather than at
       # the repo root, so bunx would find nothing there and silently resolve the
       # npm-latest CLI instead. That CLI downloads the browser build matching
@@ -699,7 +698,7 @@ jobs:
           set -euo pipefail
           playwright=$(find . -path '*/node_modules/.bin/playwright' -print -quit)
           if [ -z "$playwright" ]; then
-            echo "::error::Found a browser a11y suite but no installed playwright binary. Declare @playwright/test in the workspace that owns the suite."
+            echo "::error::Found a browser suite but no installed playwright binary. Declare @playwright/test in the workspace that owns the suite."
             exit 1
           fi
           # Playwright downloads its own Chromium. The runner's unused Chrome APT

@@ -497,7 +497,7 @@ const assertQualityCacheConsumers = (
       run: `set -euo pipefail
 playwright=$(find . -path '*/node_modules/.bin/playwright' -print -quit)
 if [ -z "$playwright" ]; then
-  echo "::error::Found a browser a11y suite but no installed playwright binary. Declare @playwright/test in the workspace that owns the suite."
+  echo "::error::Found a browser suite but no installed playwright binary. Declare @playwright/test in the workspace that owns the suite."
   exit 1
 fi
 # Playwright downloads its own Chromium. The runner's unused Chrome APT

@@ -19,7 +19,7 @@ const scratchDirectories: Array<string> = [];
 // A directory of stand-in programs, so tests decide what `unshare` and `ip`
 // do without creating real namespaces.
 const programsDirectory = (programs: Record<string, string>): string => {
-  const directory = mkdtempSync(join(tmpdir(), 'a11y-network-isolation-'));
+  const directory = mkdtempSync(join(tmpdir(), 'browser-network-isolation-'));
   scratchDirectories.push(directory);
   for (const [name, script] of Object.entries(programs)) {
     const path = join(directory, name);

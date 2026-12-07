@@ -14,10 +14,14 @@ import {
 import { filteredTurboAliasProblem, hasSafeCommands } from './structure-script';
 import { collectCiSecretsProblems } from './structure-secrets';
 import { collectTurboLintProblems } from './structure-turbo';
-import { inspectWorkspace, type Workspace } from './structure-workspace';
+import {
+  BROWSER_SUITES,
+  inspectWorkspace,
+  type Workspace,
+} from './structure-workspace';
 
 const ROOT_FIXED_SCRIPTS = new Set(
-  'standards,check,check:fix,lint,lint:fix,test:a11y'.split(','),
+  'standards,check,check:fix,lint,lint:fix,test:a11y,test:browser'.split(','),
 );
 const GLOB_SUFFIX = '/*';
 const WORKSPACES_REQUIREMENT =
@@ -129,15 +133,18 @@ const loadWorkspace = async (
 const inspectRootScripts = (
   root: Record<string, unknown>,
   profile: StructureProfile,
-  requireA11y: boolean,
+  suiteScripts: ReadonlyArray<string>,
 ): ReadonlyArray<string> => {
   const scripts = isRecord(root.scripts) ? root.scripts : {};
-  const expectations = rootScriptExpectations(profile, requireA11y);
-  const gateProblems = expectations.flatMap(({ name, commands, exact }) => {
+  const expectations = rootScriptExpectations(profile, suiteScripts);
+  const gateProblems = expectations.flatMap((expectation) => {
+    const { name, commands, exact, alternatives = [] } = expectation;
     const { [name]: script } = scripts;
     const requirement = commands.join(' && ');
     return typeof script === 'string' &&
-      hasSafeCommands(script, commands, exact)
+      [commands, ...alternatives].some((accepted) =>
+        hasSafeCommands(script, accepted, exact),
+      )
       ? []
       : [
           `package.json: root script "${name}" must run ${exact ? 'exactly ' : ''}${requirement}`,
@@ -200,14 +207,16 @@ export const collectStructureProblems = async (
   const inspections = await Promise.all(
     workspaces.map((ws) => inspectWorkspace(ws, workspaceNames, profile)),
   );
-  const requireA11y = inspections.some((i) => i.hasA11ySuite);
+  const suiteScripts = BROWSER_SUITES.map(({ script }) => script).filter(
+    (script) => inspections.some((i) => i.browserSuiteScripts.includes(script)),
+  );
   return [
     ...declaration.problems,
     ...resolved.flatMap((r) => (r.problem === null ? [] : [r.problem])),
     ...loaded.flatMap((l) => (l.problem === null ? [] : [l.problem])),
     ...missingPublishedCliProblems(profile, workspaces),
     ...collectBunVersionProblems(root),
-    ...inspectRootScripts(root, profile, requireA11y),
+    ...inspectRootScripts(root, profile, suiteScripts),
     ...turboProblems,
     ...inspections.flatMap((i) => [...i.problems]),
     ...secretsProblems,
