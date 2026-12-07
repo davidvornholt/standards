@@ -319,7 +319,7 @@ dir="$HOME/.cache/playwright-apt"
 rm -rf -- "$dir"
 mkdir -p -- "$dir"
 for deb in /var/cache/apt/archives/*.deb; do
-  read -r package version architecture < <(dpkg-deb --show --showformat="\\\${Package} \\\${Version} \\\${Architecture}\\n" "$deb")
+  read -r package version architecture < <(dpkg-deb --show --showformat="\\\${Package} \\\${Version} \\\${Architecture}\\n" "$deb") || continue
   installed=$(dpkg-query --show --showformat="\\\${Version}" "$package:$architecture" 2>/dev/null || true)
   if [ -n "$version" ] && [ "$installed" = "$version" ]; then
     cp -- "$deb" "$dir/"
