@@ -52,6 +52,7 @@ const TARGET_PARAMETERS = [
   'hostaddr',
   'hostname',
   'path',
+  'port',
   'service',
 ];
 

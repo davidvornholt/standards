@@ -211,6 +211,7 @@ describe('runOnFreshDatabase safeguards', () => {
     'postgresql://app@127.0.0.1/app?database=existing',
     'postgresql://app@127.0.0.1/app?host=db.example.com',
     'postgresql://app@127.0.0.1/app?hostaddr=8.8.8.8',
+    'postgresql://app@127.0.0.1:5432/app?port=5433',
   ])(
     'refuses %s, whose parameters choose another server or database',
     async (url) => {

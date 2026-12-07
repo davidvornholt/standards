@@ -56,4 +56,4 @@ An app whose suite is still in `a11y/*.a11y.ts`, run by `test:a11y` with `@david
 3. Delete `a11y/`, the workspace's `test:a11y` script, and its dependency on `@davidvornholt/a11y-testing`.
 4. Compare the duration of the pull request's Standards run with recent runs on main, and say in the pull request how the suite's coverage and duration changed.
 
-While other workspaces in the repository still have `*.a11y.ts` files, keep the root `test:a11y` script and Turbo task, and run both suites in `check` and `check:fix`: `standards check && turbo run lint check-types test build test:browser test:a11y --output-logs=errors-only`. The last workspace to move removes them.
+While other workspaces in the repository still have `*.a11y.ts` files, keep the root `test:a11y` script and Turbo task, and run both suites in `check` and `check:fix` by writing `test:browser test:a11y` where the commands above have `test:browser`. The last workspace to move removes them.
