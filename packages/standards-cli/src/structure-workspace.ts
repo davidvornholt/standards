@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isRecord } from './github-settings-parse';
 import {
+  BROWSER_SUITE_SCRIPT,
   inspectVersionAndExports,
   type StructureProfile,
 } from './structure-profile';
@@ -37,13 +38,8 @@ const BROWSER_SUITE_DEPENDENCIES = [
   '@playwright/test',
 ] as const;
 // A browser suite is a workspace's `browser/*.browser.ts` files, run by its
-// `test:browser` script. Accessibility suites in `a11y/*.a11y.ts`, run by
-// `test:a11y`, are the old shape, accepted until every app has moved.
-export const BROWSER_SUITES = [
-  { suffix: '.browser.ts', script: 'test:browser' },
-  { suffix: '.a11y.ts', script: 'test:a11y' },
-] as const;
-export type BrowserSuiteScript = (typeof BROWSER_SUITES)[number]['script'];
+// `test:browser` script.
+const BROWSER_SUITE_SUFFIX = '.browser.ts';
 const DEPENDENCY_FIELDS =
   'dependencies devDependencies peerDependencies optionalDependencies'.split(
     ' ',
@@ -82,22 +78,21 @@ const hasSafePlaywrightCommand = (script: string | null): boolean =>
       (token) => !NON_EXECUTING_PLAYWRIGHT_OPTION.test(token),
     ),
   ) ?? false;
-// The suffixes of the browser suite files under `dir`.
-const browserSuiteSuffixes = async (
-  dir: string,
-): Promise<ReadonlySet<string>> => {
+const containsBrowserSuite = async (dir: string): Promise<boolean> => {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-  const found = new Set(
-    BROWSER_SUITES.filter(({ suffix }) =>
-      entries.some((entry) => entry.isFile() && entry.name.endsWith(suffix)),
-    ).map(({ suffix }) => suffix),
-  );
+  if (
+    entries.some(
+      (entry) => entry.isFile() && entry.name.endsWith(BROWSER_SUITE_SUFFIX),
+    )
+  ) {
+    return true;
+  }
   const nested = await Promise.all(
     entries
       .filter((entry) => entry.isDirectory() && !IGNORED_DIRS.has(entry.name))
-      .map((entry) => browserSuiteSuffixes(join(dir, entry.name))),
+      .map((entry) => containsBrowserSuite(join(dir, entry.name))),
   );
-  return new Set([...found, ...nested.flatMap((suffixes) => [...suffixes])]);
+  return nested.includes(true);
 };
 const inspectScripts = (ws: Workspace): ReadonlyArray<string> => {
   const scripts = isRecord(ws.manifest.scripts) ? ws.manifest.scripts : {};
@@ -165,56 +160,37 @@ const inspectTsconfig = async (
   }
   return [];
 };
-const inspectBrowserSuites = async (
-  ws: Workspace,
-): Promise<{
-  problems: ReadonlyArray<string>;
-  scripts: ReadonlyArray<BrowserSuiteScript>;
-}> => {
-  const suffixes = await browserSuiteSuffixes(ws.dir);
-  const suites = BROWSER_SUITES.filter(({ suffix }) => suffixes.has(suffix));
+const inspectBrowserSuite = (ws: Workspace): ReadonlyArray<string> => {
   const declared = new Set(
     declaredDependencies(ws.manifest).map(([name]) => name),
   );
-  // Both scripts would run the workspace's one Playwright configuration, which
-  // finds only one kind of file, so the other suite would never run.
-  const mixed =
-    suites.length > 1
-      ? [
-          `${ws.rel}: move the *.a11y.ts suite into the *.browser.ts suite in one change; a workspace can't hold both`,
-        ]
-      : [];
-  const problems = suites.flatMap(({ suffix, script }) => [
-    ...(hasSafePlaywrightCommand(scriptOf(ws.manifest, script))
+  return [
+    ...(hasSafePlaywrightCommand(scriptOf(ws.manifest, BROWSER_SUITE_SCRIPT))
       ? []
       : [
-          `${ws.rel}: a *${suffix} suite requires a non-empty "${script}" script that runs playwright test or isolated-playwright`,
+          `${ws.rel}: a *${BROWSER_SUITE_SUFFIX} suite requires a non-empty "${BROWSER_SUITE_SCRIPT}" script that runs playwright test or isolated-playwright`,
         ]),
     ...BROWSER_SUITE_DEPENDENCIES.filter((dep) => !declared.has(dep)).map(
       (dep) =>
-        `${ws.rel}: a *${suffix} suite requires a direct dependency on ${dep}`,
+        `${ws.rel}: a *${BROWSER_SUITE_SUFFIX} suite requires a direct dependency on ${dep}`,
     ),
-  ]);
-  return {
-    problems: [...mixed, ...problems],
-    scripts: suites.map(({ script }) => script),
-  };
+  ];
 };
 export const inspectWorkspace = async (
   ws: Workspace,
   workspaceNames: ReadonlySet<string>,
   profile: StructureProfile,
 ) => {
-  const [tsconfigProblems, browserSuites] = await Promise.all([
+  const [tsconfigProblems, hasBrowserSuite] = await Promise.all([
     inspectTsconfig(ws),
-    inspectBrowserSuites(ws),
+    containsBrowserSuite(ws.dir),
   ]);
   const problems = [
     ...inspectScripts(ws),
     ...inspectVersionAndExports(profile, ws.rel, ws.manifest),
     ...inspectInternalDeps(ws, workspaceNames),
     ...tsconfigProblems,
-    ...browserSuites.problems,
+    ...(hasBrowserSuite ? inspectBrowserSuite(ws) : []),
   ];
-  return { problems, browserSuiteScripts: browserSuites.scripts };
+  return { problems, hasBrowserSuite };
 };

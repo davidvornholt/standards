@@ -311,8 +311,8 @@ jobs:
   # These are non-secret configuration; leaking them enables nothing.
   #
   # Playwright's Chromium, unlike the Postgres service, is installed only when the
-  # repo actually has a browser suite (a playwright.config.*, *.browser.ts, or
-  # *.a11y.ts spec). Two asymmetries justify the difference: the install is an active
+  # repo actually has a browser suite (a playwright.config.* or *.browser.ts
+  # file). Two asymmetries justify the difference: the install is an active
   # per-run download rather than an idle service container, and a step can carry
   # an `if:` whereas a service cannot. So gating it keeps one uniform file while
   # skipping a pointless download in repos with nothing to render.
@@ -523,11 +523,11 @@ jobs:
           echo "$RUNNER_TEMP/just-bin" >> "$GITHUB_PATH"
 
       - name: Detect browser suite
-        id: a11y
+        id: browser-suite
         if: steps.payload.outputs.payload == 'bun'
         run: |
           if find . -path ./node_modules -prune -o \
-            \( -name 'playwright.config.*' -o -name '*.browser.ts' -o -name '*.a11y.ts' \) -print | grep -q .; then
+            \( -name 'playwright.config.*' -o -name '*.browser.ts' \) -print | grep -q .; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
@@ -716,7 +716,7 @@ jobs:
       # itself, not the one the pinned @playwright/test launches, and every spec
       # then fails on a missing executable the moment upstream ships a release.
       - name: Locate Playwright
-        if: steps.payload.outputs.payload == 'bun' && steps.a11y.outputs.present == 'true'
+        if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         id: playwright
         run: |
           set -euo pipefail
@@ -733,7 +733,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Restore the Playwright browser cache
-        if: steps.payload.outputs.payload == 'bun' && steps.a11y.outputs.present == 'true'
+        if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         id: playwright-cache
         uses: actions/cache/restore@v6
         with:
@@ -742,7 +742,7 @@ jobs:
           restore-keys: ${{ github.ref != 'refs/heads/main' && format('playwright-v2-{0}-{1}-', runner.os, runner.arch) || '' }}
 
       - name: Discard non-exact main Playwright restore
-        if: steps.payload.outputs.payload == 'bun' && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        if: steps.payload.outputs.payload == 'bun' && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: rm -rf -- "$HOME/.cache/ms-playwright"
 
       # `--with-deps` runs `apt-get update` and downloads about 35 MB of system
@@ -752,7 +752,7 @@ jobs:
       # without touching the mirror. A snapshot of another Playwright version
       # is the fallback, because most of its packages still apply.
       - name: Restore the Playwright system package cache
-        if: steps.payload.outputs.payload == 'bun' && steps.a11y.outputs.present == 'true'
+        if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         id: playwright-apt-cache
         uses: actions/cache/restore@v6
         with:
@@ -770,7 +770,7 @@ jobs:
       # instead of the runner's regional mirror, because a slow mirror tends
       # to stay slow.
       - name: Install Playwright Chromium
-        if: steps.payload.outputs.payload == 'bun' && steps.a11y.outputs.present == 'true'
+        if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         timeout-minutes: 15
         env:
           PLAYWRIGHT: ${{ steps.playwright.outputs.bin }}
@@ -912,7 +912,7 @@ jobs:
           key: bun-packages-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
 
       - name: Save the Playwright browser cache
-        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
+        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/ms-playwright
@@ -922,7 +922,7 @@ jobs:
       # names the snapshot after its files so an unchanged set is not saved again.
       - name: Collect the Playwright system packages
         id: playwright-apt
-        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true'
+        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true'
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -942,7 +942,7 @@ jobs:
           fi
 
       - name: Save the Playwright system package cache
-        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-apt.outputs.set != '' && steps.playwright-apt-cache.outputs.cache-matched-key != format('playwright-apt-v2-{0}-{1}-{2}-{3}-{4}', runner.os, runner.arch, steps.playwright.outputs.distro, steps.playwright.outputs.version, steps.playwright-apt.outputs.set)
+        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true' && steps.playwright-apt.outputs.set != '' && steps.playwright-apt-cache.outputs.cache-matched-key != format('playwright-apt-v2-{0}-{1}-{2}-{3}-{4}', runner.os, runner.arch, steps.playwright.outputs.distro, steps.playwright.outputs.version, steps.playwright-apt.outputs.set)
         uses: actions/cache/save@v6
         with:
           path: ~/.cache/playwright-apt

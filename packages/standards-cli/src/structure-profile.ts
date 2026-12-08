@@ -8,15 +8,9 @@ import { isRecord } from './github-settings-parse';
 // drifting silently while the normal quality gate stays green.
 export type StructureProfile = 'consumer' | 'source';
 
-const consumerGate = (lint: string, tasks: ReadonlyArray<string>) =>
-  `turbo run ${lint} check-types test build ${tasks.join(' ')} --output-logs=errors-only`;
-// The browser suite tasks a consumer's gate may run, the canonical one first.
-// `test:a11y` runs the old accessibility suites until every app has moved.
-const GATE_BROWSER_TASKS: ReadonlyArray<ReadonlyArray<string>> = [
-  ['test:browser'],
-  ['test:a11y'],
-  ['test:browser', 'test:a11y'],
-];
+export const BROWSER_SUITE_SCRIPT = 'test:browser';
+const consumerGate = (lint: string) =>
+  `turbo run ${lint} check-types test build ${BROWSER_SUITE_SCRIPT} --output-logs=errors-only`;
 const ROOT_LINT = 'biome check --error-on-warnings .';
 const ROOT_LINT_FIX = 'biome check --write --error-on-warnings .';
 
@@ -29,7 +23,6 @@ export type RootScriptExpectation = {
   readonly name: string;
   readonly commands: ReadonlyArray<string>;
   readonly exact: boolean;
-  readonly alternatives?: ReadonlyArray<ReadonlyArray<string>>;
 };
 
 const SOURCE_ROOT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
@@ -66,39 +59,28 @@ const ROOT_LINT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
   { name: 'lint:fix', commands: [ROOT_LINT_FIX], exact: true },
 ];
 
-// The gate runs every browser suite task that a workspace's suites need.
-const consumerGateExpectations = (
-  suiteScripts: ReadonlyArray<string>,
-): ReadonlyArray<RootScriptExpectation> => {
-  const [canonical = [], ...others] = GATE_BROWSER_TASKS.filter((tasks) =>
-    suiteScripts.every((script) => tasks.includes(script)),
-  );
-  return (
-    [
-      ['check', 'lint'],
-      ['check:fix', 'lint:fix'],
-    ] as const
-  ).map(([name, lint]) => ({
-    name,
-    commands: [consumerGate(lint, canonical)],
-    exact: false,
-    alternatives: others.map((tasks) => [consumerGate(lint, tasks)]),
-  }));
-};
+const CONSUMER_GATE_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
+  { name: 'check', commands: [consumerGate('lint')], exact: false },
+  { name: 'check:fix', commands: [consumerGate('lint:fix')], exact: false },
+];
 
 export const rootScriptExpectations = (
   profile: StructureProfile,
-  suiteScripts: ReadonlyArray<string>,
+  hasBrowserSuite: boolean,
 ): ReadonlyArray<RootScriptExpectation> => [
   ...(profile === 'source'
     ? SOURCE_ROOT_EXPECTATIONS
-    : consumerGateExpectations(suiteScripts)),
+    : CONSUMER_GATE_EXPECTATIONS),
   ...ROOT_LINT_EXPECTATIONS,
-  ...suiteScripts.map((script) => ({
-    name: script,
-    commands: [`turbo run ${script}`],
-    exact: false,
-  })),
+  ...(hasBrowserSuite
+    ? [
+        {
+          name: BROWSER_SUITE_SCRIPT,
+          commands: [`turbo run ${BROWSER_SUITE_SCRIPT}`],
+          exact: false,
+        },
+      ]
+    : []),
 ];
 
 // The published CLI ships as a released bin-only package: it carries a release

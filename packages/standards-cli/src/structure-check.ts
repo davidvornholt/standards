@@ -8,6 +8,7 @@ import { readJsonFile } from './json-file';
 import { collectSopsActionCallerProblems } from './sops-action-callers';
 import { collectBunVersionProblems } from './structure-bun-version';
 import {
+  BROWSER_SUITE_SCRIPT,
   missingPublishedCliProblems,
   rootScriptExpectations,
   type StructureProfile,
@@ -15,15 +16,12 @@ import {
 import { filteredTurboAliasProblem, hasSafeCommands } from './structure-script';
 import { collectCiSecretsProblems } from './structure-secrets';
 import { collectTurboLintProblems } from './structure-turbo';
-import {
-  BROWSER_SUITES,
-  inspectWorkspace,
-  type Workspace,
-} from './structure-workspace';
+import { inspectWorkspace, type Workspace } from './structure-workspace';
 
-const ROOT_FIXED_SCRIPTS = new Set(
-  'standards,check,check:fix,lint,lint:fix,test:a11y,test:browser'.split(','),
-);
+const ROOT_FIXED_SCRIPTS = new Set([
+  ...'standards,check,check:fix,lint,lint:fix'.split(','),
+  BROWSER_SUITE_SCRIPT,
+]);
 const GLOB_SUFFIX = '/*';
 const WORKSPACES_REQUIREMENT =
   'package.json: "workspaces" must be a non-empty array of literal paths or one-level "<dir>/*" patterns';
@@ -171,18 +169,16 @@ export const listWorkspaces = async (
 const inspectRootScripts = (
   root: Record<string, unknown>,
   profile: StructureProfile,
-  suiteScripts: ReadonlyArray<string>,
+  hasBrowserSuite: boolean,
 ): ReadonlyArray<string> => {
   const scripts = isRecord(root.scripts) ? root.scripts : {};
-  const expectations = rootScriptExpectations(profile, suiteScripts);
+  const expectations = rootScriptExpectations(profile, hasBrowserSuite);
   const gateProblems = expectations.flatMap((expectation) => {
-    const { name, commands, exact, alternatives = [] } = expectation;
+    const { name, commands, exact } = expectation;
     const { [name]: script } = scripts;
     const requirement = commands.join(' && ');
     return typeof script === 'string' &&
-      [commands, ...alternatives].some((accepted) =>
-        hasSafeCommands(script, accepted, exact),
-      )
+      hasSafeCommands(script, commands, exact)
       ? []
       : [
           `package.json: root script "${name}" must run ${exact ? 'exactly ' : ''}${requirement}`,
@@ -242,14 +238,12 @@ export const collectStructureProblems = async (
     consumer,
     workspaces,
   );
-  const suiteScripts = BROWSER_SUITES.map(({ script }) => script).filter(
-    (script) => inspections.some((i) => i.browserSuiteScripts.includes(script)),
-  );
+  const hasBrowserSuite = inspections.some((i) => i.hasBrowserSuite);
   return [
     ...workspaceProblems,
     ...missingPublishedCliProblems(profile, workspaces),
     ...collectBunVersionProblems(root),
-    ...inspectRootScripts(root, profile, suiteScripts),
+    ...inspectRootScripts(root, profile, hasBrowserSuite),
     ...turboProblems,
     ...inspections.flatMap((i) => [...i.problems]),
     ...containerProblems,
