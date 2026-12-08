@@ -159,7 +159,7 @@
   ],
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test --parallel"
   },
   "devDependencies": {
     "@davidvornholt/typescript-config": "workspace:*",
