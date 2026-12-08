@@ -26,7 +26,7 @@ const CACHE_PREFIX_ENVIRONMENT = [
 // justifies a publication run either.
 const UNTRACKED_CACHE_PREFIXES = [
   'next-trusted-v1-',
-  'playwright-apt-v1-',
+  'playwright-apt-v2-',
 ] as const;
 
 type Step = {
@@ -151,13 +151,13 @@ describe('main-push reuse wiring', () => {
       proven: expression('steps.proof.outputs.proven'),
     });
     expect(reuse?.steps.map((step) => step.name)).toEqual([
-      'Checkout the lockfile and sync policy',
+      'Checkout the lockfile, Turbo configuration, and sync policy',
       PROOF_STEP,
       REQUEST_STEP,
     ]);
     expect(reuse?.steps[0]?.with).toEqual({
       'persist-credentials': false,
-      'sparse-checkout': 'bun.lock\nsync-standards.local.json\n',
+      'sparse-checkout': 'bun.lock\nsync-standards.local.json\nturbo.json\n',
       'sparse-checkout-cone-mode': false,
     });
     // A proof error must select the full gate, never fail the run, and cache
