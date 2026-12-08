@@ -598,6 +598,7 @@ exit 1
     },
     {
       name: 'Check',
+      id: 'check',
       env: {
         PAYLOAD: githubExpression('steps.payload.outputs.payload'),
         STANDARDS_SKIP_GITHUB_CHECK: 'true',

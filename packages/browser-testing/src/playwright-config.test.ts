@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { createBrowserTestConfig, mobileDeviceTag } from './playwright-config';
 
 const expectedBrowserSpecPattern = /.*\.browser\.ts/u;
@@ -45,6 +46,7 @@ describe('createBrowserTestConfig', () => {
     expect(config.workers).toBeUndefined();
     expect(config.use).toEqual({
       baseURL: 'http://127.0.0.1:3000',
+      trace: 'on-first-retry',
     });
     expect(config.webServer).toMatchObject({
       command: 'bun run start',
@@ -53,6 +55,7 @@ describe('createBrowserTestConfig', () => {
       timeout: 120_000,
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
     });
+    expect(config.webServer).not.toHaveProperty('stdout');
     expect(config.projects?.map((project) => project.name)).toEqual([
       'desktop-chromium',
       'mobile-chromium',
@@ -89,7 +92,11 @@ describe('createBrowserTestConfig', () => {
 
     expect(config.forbidOnly).toBe(true);
     expect(config.retries).toBe(1);
-    expect(config.reporter).toBe('dot');
+    expect(config.reporter).toEqual([
+      ['dot'],
+      [fileURLToPath(new URL('./server-output-reporter.ts', import.meta.url))],
+    ]);
+    expect(config.webServer).toMatchObject({ stdout: 'pipe' });
     expect(config.workers).toBe('100%');
   });
 });

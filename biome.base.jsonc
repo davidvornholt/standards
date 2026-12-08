@@ -503,6 +503,17 @@
       }
     },
     {
+      // Playwright loads a custom reporter through its module's default export.
+      "includes": ["packages/browser-testing/src/server-output-reporter.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDefaultExport": "off"
+          }
+        }
+      }
+    },
+    {
       // Vite loads its config through a default export; every TanStack Start
       // (or other Vite-bundled) consumer hits this.
       "includes": ["**/vite.config.ts"],
