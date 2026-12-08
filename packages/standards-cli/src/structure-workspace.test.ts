@@ -59,7 +59,7 @@ describe('inspectWorkspace manifest rules', () => {
     const { problems } = await inspect(ws);
     expect(problems).toEqual([
       'apps/web: script "check-types" must run tsc --noEmit',
-      'apps/web: script "test" must run bun test or bun test --isolate',
+      'apps/web: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
     ]);
   });
 
@@ -270,14 +270,22 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
   });
 });
 
-describe('isolated workspace tests', () => {
-  it('accepts the native Bun isolation flag without changing test discovery', async () => {
-    const ws = makeWorkspace({
-      ...baseManifest(),
-      scripts: { ...CANONICAL_SCRIPTS, test: 'bun test --isolate' },
+describe('isolated and parallel workspace tests', () => {
+  for (const test of [
+    'bun test --isolate',
+    'bun test --parallel',
+    'bun test --parallel=4',
+    'bun test --parallel --isolate',
+    'bun test --isolate --parallel=2',
+  ]) {
+    it(`accepts a Bun runner option that keeps every test and coverage: ${test}`, async () => {
+      const ws = makeWorkspace({
+        ...baseManifest(),
+        scripts: { ...CANONICAL_SCRIPTS, test },
+      });
+      expect((await inspect(ws)).problems).toEqual([]);
     });
-    expect((await inspect(ws)).problems).toEqual([]);
-  });
+  }
 
   for (const test of [
     'bun test --isolate --help',
@@ -286,14 +294,22 @@ describe('isolated workspace tests', () => {
     'bun test --isolate || true',
     'bun test --isolate; true',
     'echo bun test --isolate',
+    'bun test --parallel 4',
+    'bun test --parallel=0',
+    'bun test --parallel=-1',
+    'bun test --parallel=',
+    'bun test --parallel --parallel=2',
+    'bun test --isolate --isolate',
+    'bun test --parallel --bail',
+    'bun test --parallel=4 src',
   ]) {
-    it(`rejects an isolated test gate that skips coverage or execution: ${test}`, async () => {
+    it(`rejects a test gate that skips coverage or execution: ${test}`, async () => {
       const ws = makeWorkspace({
         ...baseManifest(),
         scripts: { ...CANONICAL_SCRIPTS, test },
       });
       expect((await inspect(ws)).problems).toContain(
-        'apps/web: script "test" must run bun test or bun test --isolate',
+        'apps/web: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
       );
     });
   }
