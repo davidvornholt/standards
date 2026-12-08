@@ -62,15 +62,14 @@ const scriptOf = (
   const script = scripts[name];
   return typeof script === 'string' ? script : null;
 };
-// `isolated-playwright` from @davidvornholt/browser-testing, and its old name
-// `a11y-playwright`, run `playwright test` with the same arguments,
-// network-isolated where the host allows it. Apps whose web server needs the
-// host network call `playwright test`.
-const ISOLATED_RUNNERS = new Set(['isolated-playwright', 'a11y-playwright']);
+// `isolated-playwright` from @davidvornholt/browser-testing runs
+// `playwright test` with the same arguments, network-isolated where the host
+// allows it. Apps whose web server needs the host network call
+// `playwright test`.
 const playwrightRunOptions = (
   tokens: ReadonlyArray<string>,
 ): ReadonlyArray<string> | null => {
-  if (ISOLATED_RUNNERS.has(tokens[0] ?? '')) {
+  if (tokens[0] === 'isolated-playwright') {
     return tokens.slice(1);
   }
   return tokens[0] === 'playwright' && tokens[1] === 'test'

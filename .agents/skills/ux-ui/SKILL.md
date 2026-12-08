@@ -23,4 +23,4 @@ Use `page.route` only to force a state the real backend rarely produces, such as
 
 The suite must not make the pull-request gate slower: one journey replaces several tests that each load a page, so merging tests into journeys should make it faster.
 
-To set up a suite, or to move an app's old `a11y/*.a11y.ts` accessibility suite to this design, follow [Set up a browser suite](references/browser-suite.md).
+To set up a suite, follow [Set up a browser suite](references/browser-suite.md).
