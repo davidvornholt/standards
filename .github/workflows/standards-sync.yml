@@ -692,7 +692,8 @@ jobs:
           fi
           if [ "$SYNC_MANUAL" = true ]; then
             enabled_by=$(gh pr view "$PR_NUMBER" --json autoMergeRequest --jq '.autoMergeRequest.enabledBy.login // ""')
-            if [ "$enabled_by" = "$APP_SLUG" ]; then
+            # gh names an App app/<slug> here.
+            if [ "$enabled_by" = "app/$APP_SLUG" ]; then
               gh pr merge "$PR_NUMBER" --disable-auto
               echo "Turned auto-merge off for standards sync PR #$PR_NUMBER"
             else

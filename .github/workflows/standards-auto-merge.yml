@@ -218,7 +218,8 @@ jobs:
               *) reason="its update type is ${UPDATE_TYPE:-not a semantic version}" ;;
             esac
           fi
-          if [ "$enabled_by" = "$APP_SLUG" ]; then
+          # gh names an App app/<slug> here, unlike the GraphQL and REST APIs.
+          if [ "$enabled_by" = "app/$APP_SLUG" ]; then
             gh pr merge "$PR_URL" --disable-auto
             echo "::notice::Turned auto-merge off because $reason."
           else
@@ -293,7 +294,8 @@ jobs:
             exit 0
           fi
           enabled_by=$(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest.enabledBy.login // ""')
-          if [ "$enabled_by" = "$APP_SLUG" ]; then
+          # gh names an App app/<slug> here, unlike the event's sender.
+          if [ "$enabled_by" = "app/$APP_SLUG" ]; then
             gh pr merge "$PR_URL" --disable-auto
             echo "::notice::Turned auto-merge off because $EVENT_SENDER pushed to the sync branch."
           else

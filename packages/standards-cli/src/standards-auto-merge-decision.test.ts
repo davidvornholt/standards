@@ -3,6 +3,7 @@ import process from 'node:process';
 import { cleanupTmpDirs } from './cli-test-support';
 import {
   APP,
+  APP_IN_PR_VIEW,
   AUTO_MERGE,
   autoMergeGate,
   autoMergeSetting,
@@ -116,19 +117,19 @@ describe('Dependabot auto-merge decision', () => {
       [['UPDATE_TYPE', 'version-update:semver-patch']],
       enable,
     ],
-    ['an update it already enabled', APP, [], ''],
+    ['an update it already enabled', APP_IN_PR_VIEW, [], ''],
     ['an update a person enabled', 'maintainer', [], ''],
-    ['a major update it enabled', APP, major, disable],
+    ['a major update it enabled', APP_IN_PR_VIEW, major, disable],
     ['a major update a person enabled', 'maintainer', major, ''],
     [
       'an update without a semantic version',
-      APP,
+      APP_IN_PR_VIEW,
       [['UPDATE_TYPE', '']],
       disable,
     ],
     [
       'an update the metadata check rejected',
-      APP,
+      APP_IN_PR_VIEW,
       [
         ['METADATA_OUTCOME', 'failure'],
         ['UPDATE_TYPE', ''],
@@ -155,7 +156,7 @@ describe('Dependabot auto-merge decision', () => {
       }),
       listedCommit({ sha: '1'.repeat(40), login: `${APP}[bot]` }),
     ];
-    const result = decide(APP, [], {
+    const result = decide(APP_IN_PR_VIEW, [], {
       commitPages: [[DEPENDABOT_COMMIT, ...others], [APP_MERGE]],
     });
     expect(result.status).toBe(0);
@@ -192,7 +193,7 @@ describe('Dependabot auto-merge decision', () => {
         parents: 2,
       }),
     ];
-    const result = decide(APP, [], {
+    const result = decide(APP_IN_PR_VIEW, [], {
       commitPages: [[DEPENDABOT_COMMIT, ...recommitted], [APP_MERGE]],
     });
     expect(result.status).toBe(0);
@@ -203,7 +204,7 @@ describe('Dependabot auto-merge decision', () => {
   });
 
   it('leaves a pull request manual when its commit list does not end at its head', () => {
-    const result = decide(APP, [], {
+    const result = decide(APP_IN_PR_VIEW, [], {
       pullRequest: { headRefOid: 'b'.repeat(40) },
     });
     expect(result.status).toBe(0);
@@ -211,7 +212,7 @@ describe('Dependabot auto-merge decision', () => {
   });
 
   it('does nothing for a closed pull request', () => {
-    const result = decide(APP, [['METADATA_OUTCOME', 'failure']], {
+    const result = decide(APP_IN_PR_VIEW, [['METADATA_OUTCOME', 'failure']], {
       pullRequest: { state: 'CLOSED' },
     });
     expect(result.status).toBe(0);
