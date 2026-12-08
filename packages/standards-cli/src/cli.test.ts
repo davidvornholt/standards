@@ -309,6 +309,7 @@ const PLAYWRIGHT_CACHE_SAVE_CONDITION = onBunPayload(
   "success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'",
 );
 const PLAYWRIGHT_APT_CACHE_PATH = '~/.cache/playwright-apt';
+const PLAYWRIGHT_APT_CACHE_DISTRO_PREFIX = `playwright-apt-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('steps.playwright.outputs.distro')}-`;
 const PLAYWRIGHT_APT_COLLECT_STEP = 'Collect the Playwright system packages';
 const PLAYWRIGHT_APT_COLLECT_CONDITION = onBunPayload(
   "success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true'",
@@ -514,32 +515,77 @@ const assertQualityCacheConsumers = (
       run: 'bun install --frozen-lockfile',
     },
     {
-      name: 'Install Playwright Chromium',
+      name: 'Locate Playwright',
       if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+      id: 'playwright',
       run: `set -euo pipefail
 playwright=$(find . -path '*/node_modules/.bin/playwright' -print -quit)
 if [ -z "$playwright" ]; then
   echo "::error::Found a browser suite but no installed playwright binary. Declare @playwright/test in the workspace that owns the suite."
   exit 1
 fi
+version=$("$playwright" --version)
+{
+  echo "bin=$(realpath -s -- "$playwright")"
+  echo "version=\${version##* }"
+  echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")"
+} >> "$GITHUB_OUTPUT"
+`,
+    },
+    {
+      name: 'Install Playwright Chromium',
+      if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+      'timeout-minutes': 15,
+      env: { PLAYWRIGHT: githubExpression('steps.playwright.outputs.bin') },
+      run: `set -euo pipefail
 # Playwright downloads its own Chromium. The runner's unused Chrome APT
 # repository can break dependency installation with inconsistent metadata.
 sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
+# Images built from Ubuntu's container image, such as CodeBuild's,
+# delete downloaded packages after every install, which would leave
+# main nothing to publish.
+sudo rm -f /etc/apt/apt.conf.d/docker-clean
+system_packages=missing
 shopt -s nullglob
 debs=("$HOME"/.cache/playwright-apt/*.deb)
 if [ "\${#debs[@]}" -gt 0 ]; then
+  # apt takes a package from its archive directory when the index
+  # lists the same version, and otherwise from the given file.
   sudo cp -- "\${debs[@]}" /var/cache/apt/archives/
+  if sudo apt-get install -y -q --no-download --no-install-recommends "\${debs[@]/#"$HOME"\\/.cache\\/playwright-apt/\\/var\\/cache\\/apt\\/archives}" &&
+    "$PLAYWRIGHT" install-deps --dry-run chromium; then
+    system_packages=installed
+  else
+    echo "::notice::The cached system packages are incomplete; installing from the mirror."
+  fi
 fi
-# Other third-party repositories on runner images publish their indexes
-# non-atomically, so apt-get update fails while a mirror syncs. Retry that
-# short window instead of failing the gate; a lasting failure still fails.
+# Playwright runs as root so that the timeout also ends apt.
+install_system_packages() {
+  sudo env "PATH=$PATH" timeout --kill-after=10s 3m "$PLAYWRIGHT" install-deps chromium
+}
+use_main_archive() {
+  sources=(/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources)
+  for source in "\${sources[@]}"; do
+    [ -f "$source" ] || continue
+    sudo sed -i -E 's#https?://[a-z0-9.-]+\\.(archive|ports)\\.ubuntu\\.com/#http://\\1.ubuntu.com/#g' "$source"
+  done
+}
+# Third-party repositories on runner images publish their indexes
+# non-atomically, so apt-get update fails while a mirror syncs. Retry
+# that short window instead of failing the gate; a lasting failure
+# still fails.
 for attempt in 1 2 3; do
-  if "$playwright" install --with-deps chromium; then
-    exit 0
+  if [ "$system_packages" = installed ] || { install_system_packages && system_packages=installed; }; then
+    if "$PLAYWRIGHT" install chromium; then
+      exit 0
+    fi
   fi
   if [ "$attempt" -lt 3 ]; then
     echo "::warning::Playwright install attempt $attempt failed; retrying in 30 seconds."
     sleep 30
+    # Finishes packages that a timeout interrupted.
+    sudo dpkg --configure -a
+    use_main_archive
   fi
 done
 echo "::error::Playwright could not install Chromium and its system dependencies."
@@ -700,7 +746,8 @@ const EXPECTED_QUALITY_CACHE_STEPS = [
     uses: 'actions/cache/restore@v6',
     with: {
       path: PLAYWRIGHT_APT_CACHE_PATH,
-      key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`,
+      key: `${PLAYWRIGHT_APT_CACHE_DISTRO_PREFIX}${githubExpression('steps.playwright.outputs.version')}-`,
+      'restore-keys': `${PLAYWRIGHT_APT_CACHE_DISTRO_PREFIX}\n`,
     },
   },
   {
@@ -717,11 +764,11 @@ const EXPECTED_QUALITY_CACHE_STEPS = [
   },
   {
     name: 'Save the Playwright system package cache',
-    if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.set != '' && !endsWith(steps.playwright-apt-cache.outputs.cache-matched-key, steps.playwright-apt.outputs.set)`,
+    if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.set != '' && steps.playwright-apt-cache.outputs.cache-matched-key != format('playwright-apt-v2-{0}-{1}-{2}-{3}-{4}', runner.os, runner.arch, steps.playwright.outputs.distro, steps.playwright.outputs.version, steps.playwright-apt.outputs.set)`,
     uses: 'actions/cache/save@v6',
     with: {
       path: PLAYWRIGHT_APT_CACHE_PATH,
-      key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('steps.playwright-apt.outputs.set')}`,
+      key: `${PLAYWRIGHT_APT_CACHE_DISTRO_PREFIX}${githubExpression('steps.playwright.outputs.version')}-${githubExpression('steps.playwright-apt.outputs.set')}`,
     },
   },
   {
@@ -758,6 +805,7 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
     'Restore the Next.js build cache',
     'Restore the Bun package cache',
     'Install dependencies',
+    'Locate Playwright',
     'Restore the Playwright browser cache',
     'Restore the Playwright system package cache',
     'Install Playwright Chromium',

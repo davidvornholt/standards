@@ -18,22 +18,49 @@ const EXECUTABLE_MODE = 0o755;
 const SHA_LENGTH = 40;
 const SECONDS_PER_HOUR = 3600;
 const MILLISECONDS_PER_SECOND = 1000;
-const STALE_TURBO_HOURS = 48;
+const FRESH_TURBO_HOURS = 0.25;
+const STALE_TURBO_HOURS = 2;
+// GitHub's comparison lists at most this many changed files.
+const COMPARISON_FILE_LIMIT = 300;
 const REPOSITORY = 'owner/repo';
 const REF = 'refs/heads/main';
+const SHA = 'e'.repeat(SHA_LENGTH);
+const SNAPSHOT_SHA = 'f'.repeat(SHA_LENGTH);
 const LOCK_HASH = 'd'.repeat(SHA_LENGTH);
 const ENDPOINT_SEPARATOR = /[^A-Za-z0-9]/gu;
 const DISPATCH = `POST repos/${REPOSITORY}/actions/workflows/standards.yml/dispatches ref=main\n`;
-// GitHub serves cache lists in snake_case.
-const field = { caches: 'actions_caches', createdAt: 'created_at' } as const;
+// GitHub serves cache lists and comparisons in snake_case.
+const field = {
+  caches: 'actions_caches',
+  createdAt: 'created_at',
+  previousFilename: 'previous_filename',
+} as const;
 
 const hoursAgo = (hours: number): string =>
   new Date(
     Date.now() - hours * SECONDS_PER_HOUR * MILLISECONDS_PER_SECOND,
   ).toISOString();
 
-const cacheList = (keys: ReadonlyArray<string>, createdAt = hoursAgo(1)) => ({
+const cacheList = (
+  keys: ReadonlyArray<string>,
+  createdAt = hoursAgo(FRESH_TURBO_HOURS),
+) => ({
   [field.caches]: keys.map((key) => ({ [field.createdAt]: createdAt, key })),
+});
+
+const COMPARE_ENDPOINT = `repos/${REPOSITORY}/compare/${SNAPSHOT_SHA}...${SHA}`;
+
+// A pair lists a renamed file as its new and its previous name.
+const comparison = (
+  files: ReadonlyArray<string | readonly [string, string]>,
+  status = 'ahead',
+) => ({
+  files: files.map((file) =>
+    typeof file === 'string'
+      ? { filename: file }
+      : { filename: file[0], [field.previousFilename]: file[1] },
+  ),
+  status,
 });
 
 const cachesEndpoint = (prefix: string): string =>
@@ -46,8 +73,9 @@ const currentCaches = (): Record<string, unknown> => ({
   ]),
   [cachesEndpoint('playwright-v2-')]: cacheList([]),
   [cachesEndpoint('turbo-trusted-v2-')]: cacheList([
-    'turbo-trusted-v2-Linux-X64-commit',
+    `turbo-trusted-v2-Linux-X64-${SNAPSHOT_SHA}`,
   ]),
+  [COMPARE_ENDPOINT]: comparison(['apps/web/src/page.tsx']),
 });
 
 // Serves cache lists from fixtures and records workflow dispatches.
@@ -101,15 +129,20 @@ const request = (
     lockHash = LOCK_HASH,
     policy,
     refuseDispatch = false,
+    turbo,
   }: {
     readonly lockHash?: string;
     readonly policy?: string;
     readonly refuseDispatch?: boolean;
+    readonly turbo?: string;
   } = {},
 ) => {
   const fixture = mkTmp('standards-cache-publication-');
   if (policy !== undefined) {
     write(fixture, 'sync-standards.local.json', policy);
+  }
+  if (turbo !== undefined) {
+    write(fixture, 'turbo.json', turbo);
   }
   for (const [endpoint, body] of Object.entries(api)) {
     write(
@@ -136,6 +169,7 @@ const request = (
         ['PATH', `${join(fixture, 'bin')}:${process.env.PATH ?? ''}`],
         ['REF', REF],
         ['REPOSITORY', REPOSITORY],
+        ['SHA', SHA],
       ]),
     },
   );
@@ -197,13 +231,83 @@ describe('stale cache publication request', () => {
       'a stale Turbo snapshot',
       {
         [cachesEndpoint('turbo-trusted-v2-')]: cacheList(
-          ['turbo-trusted-v2-Linux-X64-commit'],
+          [`turbo-trusted-v2-Linux-X64-${SNAPSHOT_SHA}`],
           hoursAgo(STALE_TURBO_HOURS),
         ),
       },
     ],
   ])('dispatches one main gate run for %s', (_label, overrides) => {
     expect(request({ ...currentCaches(), ...overrides })).toEqual({
+      dispatches: DISPATCH,
+      status: 0,
+    });
+  });
+});
+
+// The comment line checks that a turbo.json with comments, which Turbo
+// accepts and jq does not, still yields its global dependencies.
+const TURBO_CONFIG = `{
+  // Every task depends on the shared lint configuration.
+  "globalDependencies": ["biome.jsonc", "patches/**", "**/.env.ci", "$TURBO_ROOT$/tsconfig.base.json"]
+}
+`;
+
+describe('stale cache publication after changes to global Turbo inputs', () => {
+  it.each([
+    ['a package manifest', 'apps/web/package.json'],
+    ['a file that only resembles a global input', 'apps/web/biome.jsonc'],
+    ['a file outside every global pattern', 'packages/ui/src/patches.ts'],
+  ])('requests nothing for a change to %s', (_label, file) => {
+    expect(
+      request(
+        { ...currentCaches(), [COMPARE_ENDPOINT]: comparison([file]) },
+        { turbo: TURBO_CONFIG },
+      ),
+    ).toEqual({ dispatches: '', status: 0 });
+  });
+
+  it.each([
+    ['turbo.json', ['turbo.json']],
+    ['the root package.json', ['package.json']],
+    ['a listed global dependency', ['biome.jsonc']],
+    ['a global dependency under $TURBO_ROOT$', ['tsconfig.base.json']],
+    ['a file under a global glob', ['patches/next/fix.patch']],
+    ['a root file matching a `**/` glob', ['.env.ci']],
+    ['a nested file matching a `**/` glob', ['apps/web/.env.ci']],
+    [
+      'a global dependency renamed away',
+      [['biome.json', 'biome.jsonc'] as const],
+    ],
+  ])('dispatches one main gate run after a change to %s', (_label, files) => {
+    expect(
+      request(
+        { ...currentCaches(), [COMPARE_ENDPOINT]: comparison(files) },
+        { turbo: TURBO_CONFIG },
+      ),
+    ).toEqual({ dispatches: DISPATCH, status: 0 });
+  });
+
+  it.each([
+    ['turbo.json has no readable global dependencies', {}, 'not json\n'],
+    [
+      "the snapshot's commit is not an ancestor",
+      { [COMPARE_ENDPOINT]: comparison([], 'diverged') },
+      TURBO_CONFIG,
+    ],
+    [
+      'GitHub may have left changed files unlisted',
+      {
+        [COMPARE_ENDPOINT]: comparison(
+          Array.from(
+            { length: COMPARISON_FILE_LIMIT },
+            (_, index) => `apps/web/src/${index}.ts`,
+          ),
+        ),
+      },
+      TURBO_CONFIG,
+    ],
+  ])('dispatches one main gate run when %s', (_label, overrides, turbo) => {
+    expect(request({ ...currentCaches(), ...overrides }, { turbo })).toEqual({
       dispatches: DISPATCH,
       status: 0,
     });
@@ -240,6 +344,13 @@ describe('stale cache publication request errors', () => {
       without(currentCaches(), cachesEndpoint('turbo-trusted-v2-')),
     );
     expect(result).toEqual({ dispatches: '', status: 1 });
+  });
+
+  it('fails without dispatching when the comparison fails', () => {
+    expect(request(without(currentCaches(), COMPARE_ENDPOINT))).toEqual({
+      dispatches: '',
+      status: 1,
+    });
   });
 
   it('fails without dispatching when the lockfile hash is missing', () => {
