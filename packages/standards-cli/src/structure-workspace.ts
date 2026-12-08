@@ -11,10 +11,23 @@ export type Workspace = {
   readonly dir: string;
   readonly manifest: Record<string, unknown>;
 };
-const WORKSPACE_SCRIPTS: ReadonlyArray<readonly [string, string]> = [
-  ['check-types', 'tsc --noEmit'],
-  ['test', 'bun test'],
-];
+const TEST_SCRIPT = 'bun test, optionally with --isolate and --parallel[=<n>]';
+// `--isolate` and `--parallel` change only how Bun runs the test files: every
+// file still runs, and Bun merges coverage and applies its threshold across
+// the workers. `--parallel <n>` with a space is a file filter, so it fails.
+const TEST_OPTION = /^--(?:isolate|parallel(?:=[1-9]\d*)?)$/u;
+const isTestCommand = (tokens: ReadonlyArray<string>): boolean => {
+  const [runner, subcommand, ...options] = tokens;
+  const names = options.map((option) => option.split('=')[0]);
+  return (
+    runner === 'bun' &&
+    subcommand === 'test' &&
+    options.every((option) => TEST_OPTION.test(option)) &&
+    new Set(names).size === names.length
+  );
+};
+const hasTestCommand = (script: string | null): boolean =>
+  parseSafeCommands(script)?.some(isTestCommand) ?? false;
 // Biome lints the whole repository once from the root "lint" scripts, and
 // Turbo runs only that root task. A workspace copy would be a stale second
 // entry point, so declaring one fails instead of being silently ignored.
@@ -89,15 +102,14 @@ const browserSuiteSuffixes = async (
 };
 const inspectScripts = (ws: Workspace): ReadonlyArray<string> => {
   const scripts = isRecord(ws.manifest.scripts) ? ws.manifest.scripts : {};
-  const required = WORKSPACE_SCRIPTS.flatMap(([name, command]) => {
-    const script = scriptOf(ws.manifest, name);
-    const accepted =
-      hasSafeCommand(script, command) ||
-      (name === 'test' && hasSafeCommand(script, 'bun test --isolate'));
-    const expected =
-      name === 'test' ? 'bun test or bun test --isolate' : command;
-    return accepted ? [] : [`${ws.rel}: script "${name}" must run ${expected}`];
-  });
+  const required = [
+    hasSafeCommand(scriptOf(ws.manifest, 'check-types'), 'tsc --noEmit')
+      ? []
+      : [`${ws.rel}: script "check-types" must run tsc --noEmit`],
+    hasTestCommand(scriptOf(ws.manifest, 'test'))
+      ? []
+      : [`${ws.rel}: script "test" must run ${TEST_SCRIPT}`],
+  ].flat();
   const rootOnly = ROOT_ONLY_SCRIPTS.filter((name) =>
     Object.hasOwn(scripts, name),
   ).map(

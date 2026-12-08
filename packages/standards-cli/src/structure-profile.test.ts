@@ -196,7 +196,7 @@ describe('source profile', () => {
       'source',
     );
     expect(problems).toContain(
-      'packages/standards-cli: script "test" must run bun test or bun test --isolate',
+      'packages/standards-cli: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
     );
   });
 });

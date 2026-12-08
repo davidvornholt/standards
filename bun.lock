@@ -44,7 +44,7 @@
     },
     "packages/standards-cli": {
       "name": "@davidvornholt/standards",
-      "version": "0.51.0",
+      "version": "0.52.0",
       "bin": {
         "standards": "src/cli.ts",
       },
