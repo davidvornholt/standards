@@ -54,6 +54,15 @@ describe('failOnPageErrors', () => {
     await expect(failure).rejects.toThrow('page.clearPageErrors()');
   });
 
+  it('names an error that arrives without a stack', async () => {
+    const recoverable = new Error('Minified React error #419');
+    recoverable.stack = '';
+
+    await expect(failOnPageErrors(pageThatThrew(recoverable))).rejects.toThrow(
+      'threw an uncaught error:\n  - Error: Minified React error #419\n',
+    );
+  });
+
   it('reads the errors of every page the tab showed, not only the current one', async () => {
     const page = pageThatThrew();
 
