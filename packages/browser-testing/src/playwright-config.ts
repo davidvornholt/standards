@@ -1,6 +1,11 @@
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 
 const playwright = await import('@playwright/test');
+
+const serverOutputReporter = fileURLToPath(
+  new URL('./server-output-reporter.ts', import.meta.url),
+);
 
 const browserSpecPattern = /.*\.browser\.ts/u;
 
@@ -33,9 +38,15 @@ export const createBrowserTestConfig = (options: {
     ...(isCi ? { workers: '100%' } : {}),
     forbidOnly: isCi,
     retries: isCi ? 1 : 0,
-    reporter: isCi ? 'dot' : 'list',
+    // In CI the web servers' output also goes to a file that the Standards
+    // workflow keeps with the traces when the suite fails.
+    reporter: isCi ? [['dot'], [serverOutputReporter]] : 'list',
     use: {
       baseURL: options.baseUrl,
+      // Tracing every attempt would slow every test, so only retries record a
+      // trace. CI retries a test only after its first attempt failed, so a
+      // test that fails the gate leaves the trace of its failed retry.
+      trace: 'on-first-retry',
     },
     webServer: {
       command: options.webServerCommand,
@@ -46,6 +57,9 @@ export const createBrowserTestConfig = (options: {
       // the host network share the host's ports.
       reuseExistingServer: false,
       timeout: 120_000,
+      // Playwright prints a server's stderr and drops its stdout. CI prints
+      // both, so the server output file gets both.
+      ...(isCi ? { stdout: 'pipe' as const } : {}),
       // Stop the server with SIGTERM rather than Playwright's default SIGKILL,
       // so `serveOnFreshDatabase` can drop its database before it exits.
       gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },

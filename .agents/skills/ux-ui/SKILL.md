@@ -23,4 +23,6 @@ Use `page.route` only to force a state the real backend rarely produces, such as
 
 The suite must not make the pull-request gate slower: one journey replaces several tests that each load a page, so merging tests into journeys should make it faster.
 
+When the suite fails in CI, the run keeps an artifact named `browser-test-results-<attempt>` for five days. It holds each failed test's error context, the trace of each retried test, and `test-results/server-output.log`, the web servers' output with the time of each line. Fetch it with `gh run download <run-id> --name browser-test-results-1`, and open a trace with `bunx playwright show-trace <trace.zip>` in the app's folder.
+
 To set up a suite, follow [Set up a browser suite](references/browser-suite.md).

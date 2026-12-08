@@ -834,6 +834,7 @@ jobs:
           exit 1
 
       - name: Check
+        id: check
         env:
           PAYLOAD: ${{ steps.payload.outputs.payload }}
           # The isolated `check` aggregator job owns this live check
@@ -853,6 +854,24 @@ jobs:
           else
             bun run check
           fi
+
+      # A failed gate keeps what its browser suite left behind for five days:
+      # each failed test's error context, the trace of each retried test, and
+      # server-output.log with what the web servers printed, as the shared
+      # Playwright config in packages/browser-testing sets up. Artifacts of a
+      # public repository are public, and a trace keeps every header, cookie,
+      # and value that the suite sent or the app served. Keep the Check step
+      # free of secrets, so that all of it is test data.
+      - name: Upload the browser test results
+        if: steps.payload.outputs.payload == 'bun' && failure() && steps.check.outcome == 'failure' && steps.browser-suite.outputs.present == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-results-${{ github.run_attempt }}
+          path: |
+            apps/*/test-results/
+            packages/*/test-results/
+          if-no-files-found: ignore
+          retention-days: 5
 
       # A repository that packages a CLI in nix/package.nix builds every
       # package its flake exposes, because a dependency update that leaves a

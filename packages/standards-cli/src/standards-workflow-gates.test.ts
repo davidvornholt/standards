@@ -320,3 +320,27 @@ describe('check aggregator reuse', () => {
     }
   });
 });
+
+describe('browser test results', () => {
+  it('keeps browser test results only from a failed check, for a few days', () => {
+    const steps = workflow().jobs.quality?.steps ?? [];
+    const names = steps.map((step) => step.name);
+    const upload = steps.find(
+      (step) => step.name === 'Upload the browser test results',
+    );
+    expect(names.indexOf('Upload the browser test results')).toBe(
+      names.indexOf('Check') + 1,
+    );
+    expect(upload).toEqual({
+      name: 'Upload the browser test results',
+      if: "steps.payload.outputs.payload == 'bun' && failure() && steps.check.outcome == 'failure' && steps.browser-suite.outputs.present == 'true'",
+      uses: 'actions/upload-artifact@v7',
+      with: {
+        name: `browser-test-results-${expression('github.run_attempt')}`,
+        path: 'apps/*/test-results/\npackages/*/test-results/\n',
+        'if-no-files-found': 'ignore',
+        'retention-days': 5,
+      },
+    });
+  });
+});
