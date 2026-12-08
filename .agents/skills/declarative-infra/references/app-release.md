@@ -31,7 +31,7 @@ The app repo calls the synced [action](https://github.com/davidvornholt/standard
 
 - The host accepts a release only from the unit's repository and ref, on `push` or `workflow_dispatch`, and only when each image's `org.opencontainers.image.revision` label equals the OIDC token's commit.
 - A push to main runs three jobs in the publish workflow:
-  1. `gate` polls the standards workflow for the exact `github.sha` with `event=push` and requires its `check` job to succeed.
+  1. `gate` polls the standards workflow for the exact `github.sha` with `event=push` and requires its `check` job to succeed, reading a lagging job list again as the [CI pipelines skill](../../ci-pipelines/SKILL.md#github-behavior) describes.
   2. `build` runs in parallel with `gate`. It pushes the image under a commit tag with `provenance: false` and the label `org.opencontainers.image.revision=${{ github.sha }}`, and outputs the digest. Cache layers as the [CI pipelines skill](../../ci-pipelines/SKILL.md#caches) requires.
   3. `release` needs both, runs only when `needs.gate.outputs.gated-sha == github.sha`, checks out `github.sha` without persisted credentials, and calls the action with every app of the unit in `images`, including unchanged ones.
 - The host reports `superseded` and changes nothing for a run older than the newest one it released, so a late run cannot move production back.

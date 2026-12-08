@@ -17,6 +17,8 @@ A workflow-level `paths` filter can't prove that a gate has nothing to check, be
 
 GitHub counts a skipped job as a passing required check. On runs that skip a gate, the job that reports its required check needs another name.
 
+A run can report `completed` while its job list still shows a job as missing or unfinished for a few seconds. A step that reads a job's conclusion after its run completes reads the job list again with a short backoff, for about half a minute, before it fails, and fails at once on a job that concluded anything but `success`.
+
 ## Caches
 
 Save caches only from successful default-branch runs. Other runs only restore them.
