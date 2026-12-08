@@ -130,6 +130,8 @@ type OpenStage = {
   installs: boolean;
   copies: Array<Copy>;
   available: Array<Copy>;
+  // Every copy in place at the end of the stage, which a child stage starts with.
+  all: Array<Copy>;
 };
 
 const openStage = (
@@ -140,12 +142,14 @@ const openStage = (
   const groups = FROM_ARGS.exec(args)?.groups ?? {};
   const base = (groups.base ?? '').toLowerCase();
   const parent = stages.findLast((stage) => stage.name === base);
+  const inherited = parent === undefined ? [] : parent.all;
   return {
     line,
     name: (groups.name ?? '').toLowerCase(),
     installs: false,
     copies: [],
-    available: parent === undefined ? [] : [...parent.available],
+    available: [...inherited],
+    all: [...inherited],
   };
 };
 
@@ -157,6 +161,7 @@ const addInstruction = (stage: OpenStage, instruction: Instruction): void => {
   if (keyword === 'COPY' || keyword === 'ADD') {
     const copy = { instruction, sources: copySources(args) };
     stage.copies.push(copy);
+    stage.all.push(copy);
     if (!stage.installs) {
       stage.available.push(copy);
     }

@@ -164,6 +164,8 @@ type Edits = {
   readonly insert: Map<number, Array<string>>;
   readonly added: Array<string>;
   readonly removed: Array<string>;
+  // `<line>:<dir>` of each planned insertion.
+  readonly planned: Set<string>;
 };
 
 // The COPY of a missing synced package, shaped like the neighbor it follows,
@@ -185,9 +187,10 @@ const planCopy = (
     .map((line) => line.replaceAll(`${template.dir}/`, `${dir}/`));
   const at = before === undefined ? first - 1 : last;
   // Stages that start from the same parent need the same lines there once.
-  if (edits.insert.get(at)?.includes(copied[0] ?? '') === true) {
+  if (edits.planned.has(`${at}:${dir}`)) {
     return;
   }
+  edits.planned.add(`${at}:${dir}`);
   edits.insert.set(at, [...(edits.insert.get(at) ?? []), ...copied]);
   edits.added.push(dir);
 };
@@ -239,6 +242,7 @@ export const editContainerFile = (
     insert: new Map(),
     added: [],
     removed: [],
+    planned: new Set(),
   };
   for (const stage of parseStages(lines)) {
     planStage(lines, stage, packages, edits);

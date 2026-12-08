@@ -82,6 +82,38 @@ describe('editContainerFile', () => {
     );
   });
 
+  it('gives a child stage the copies its parent makes after installing', () => {
+    const text =
+      'FROM oven/bun AS manifests\nRUN bun install\nCOPY packages/a/package.json packages/a/package.json\n\nFROM --platform=linux/amd64 manifests AS deps\nRUN bun install\n';
+
+    expect(editContainerFile(text, { ...SYNCED, removed: [] }).text).toBe(
+      text.replace(
+        'packages/a/package.json\n',
+        'packages/a/package.json\nCOPY packages/b/package.json packages/b/package.json\n',
+      ),
+    );
+  });
+
+  it('adds every missing package once after a multiline neighbor', () => {
+    const packages = {
+      workspaces: [
+        workspace('packages/a', ['b', 'c']),
+        workspace('packages/b'),
+        workspace('packages/c'),
+      ],
+      synced: ['packages/a', 'packages/b', 'packages/c'],
+      removed: [],
+    };
+    const text =
+      'FROM oven/bun\nCOPY \\\n  packages/a/package.json packages/a/\nRUN bun install\n';
+    const edit = editContainerFile(text, packages);
+
+    expect(edit.text).toBe(
+      'FROM oven/bun\nCOPY \\\n  packages/a/package.json packages/a/\nCOPY \\\n  packages/b/package.json packages/b/\nCOPY \\\n  packages/c/package.json packages/c/\nRUN bun install\n',
+    );
+    expect(editContainerFile(edit.text, packages).text).toBe(edit.text);
+  });
+
   it('adds the copy before the install even when the stage copies everything later', () => {
     const text =
       'FROM oven/bun\nCOPY packages/a/package.json packages/a/package.json\nRUN bun install\nCOPY . .\n';
