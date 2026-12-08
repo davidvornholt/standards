@@ -308,6 +308,28 @@ const PLAYWRIGHT_CACHE_PATH = '~/.cache/ms-playwright';
 const PLAYWRIGHT_CACHE_SAVE_CONDITION = onBunPayload(
   "success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'",
 );
+const PLAYWRIGHT_APT_CACHE_PATH = '~/.cache/playwright-apt';
+const PLAYWRIGHT_APT_COLLECT_STEP = 'Collect the Playwright system packages';
+const PLAYWRIGHT_APT_COLLECT_CONDITION = onBunPayload(
+  "success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true'",
+);
+const PLAYWRIGHT_APT_COLLECT_RUN = `set -euo pipefail
+shopt -s nullglob
+dir="$HOME/.cache/playwright-apt"
+rm -rf -- "$dir"
+mkdir -p -- "$dir"
+for deb in /var/cache/apt/archives/*.deb; do
+  read -r package version architecture < <(dpkg-deb --show --showformat="\\\${Package} \\\${Version} \\\${Architecture}\\n" "$deb") || continue
+  installed=$(dpkg-query --show --showformat="\\\${Version}" "$package:$architecture" 2>/dev/null || true)
+  if [ -n "$version" ] && [ "$installed" = "$version" ]; then
+    cp -- "$deb" "$dir/"
+  fi
+done
+debs=("$dir"/*.deb)
+if [ "\${#debs[@]}" -gt 0 ]; then
+  echo "set=$(printf '%s\\n' "\${debs[@]##*/}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+fi
+`;
 const NEXT_CACHE_KEY = `next-trusted-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('github.sha')}`;
 const NEXT_CACHE_RESTORE_PREFIX = `next-trusted-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`;
 const NEXT_CACHE_PATH = 'apps/*/.next/cache/turbopack';
@@ -503,6 +525,11 @@ fi
 # Playwright downloads its own Chromium. The runner's unused Chrome APT
 # repository can break dependency installation with inconsistent metadata.
 sudo rm -f /etc/apt/sources.list.d/google-chrome.list /etc/apt/sources.list.d/google-chrome.sources
+shopt -s nullglob
+debs=("$HOME"/.cache/playwright-apt/*.deb)
+if [ "\${#debs[@]}" -gt 0 ]; then
+  sudo cp -- "\${debs[@]}" /var/cache/apt/archives/
+fi
 # Other third-party repositories on runner images publish their indexes
 # non-atomically, so apt-get update fails while a mirror syncs. Retry that
 # short window instead of failing the gate; a lasting failure still fails.
@@ -622,6 +649,95 @@ const assertNextCacheDetection = (workflow: ParsedWorkflow): void => {
   }
 };
 
+const EXPECTED_QUALITY_CACHE_STEPS = [
+  {
+    name: 'Restore the Turbo cache',
+    id: 'turbo-cache',
+    if: BUN_PAYLOAD_CONDITION,
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: '.turbo/cache',
+      key: TURBO_CACHE_KEY,
+      'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
+    },
+  },
+  {
+    name: 'Restore the Next.js build cache',
+    if: NEXT_CACHE_RESTORE_CONDITION,
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: NEXT_CACHE_PATH,
+      key: NEXT_CACHE_KEY,
+      'restore-keys': `${NEXT_CACHE_RESTORE_PREFIX}\n`,
+    },
+  },
+  {
+    name: 'Restore the Bun package cache',
+    id: 'bun-cache',
+    if: BUN_PAYLOAD_CONDITION,
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: BUN_CACHE_PATH,
+      key: BUN_CACHE_KEY,
+      'restore-keys': BUN_CACHE_RESTORE_KEYS,
+    },
+  },
+  {
+    name: 'Restore the Playwright browser cache',
+    if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+    id: 'playwright-cache',
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: PLAYWRIGHT_CACHE_PATH,
+      key: PLAYWRIGHT_CACHE_KEY,
+      'restore-keys': PLAYWRIGHT_CACHE_RESTORE_KEYS,
+    },
+  },
+  {
+    name: 'Restore the Playwright system package cache',
+    if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+    id: 'playwright-apt-cache',
+    uses: 'actions/cache/restore@v6',
+    with: {
+      path: PLAYWRIGHT_APT_CACHE_PATH,
+      key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`,
+    },
+  },
+  {
+    name: 'Save the Bun package cache',
+    if: BUN_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: BUN_CACHE_PATH, key: BUN_CACHE_KEY },
+  },
+  {
+    name: 'Save the Playwright browser cache',
+    if: PLAYWRIGHT_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: PLAYWRIGHT_CACHE_PATH, key: PLAYWRIGHT_CACHE_KEY },
+  },
+  {
+    name: 'Save the Playwright system package cache',
+    if: `${PLAYWRIGHT_APT_COLLECT_CONDITION} && steps.playwright-apt.outputs.set != '' && !endsWith(steps.playwright-apt-cache.outputs.cache-matched-key, steps.playwright-apt.outputs.set)`,
+    uses: 'actions/cache/save@v6',
+    with: {
+      path: PLAYWRIGHT_APT_CACHE_PATH,
+      key: `playwright-apt-v1-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('steps.playwright-apt.outputs.set')}`,
+    },
+  },
+  {
+    name: 'Save the Next.js build cache',
+    if: NEXT_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: NEXT_CACHE_PATH, key: NEXT_CACHE_KEY },
+  },
+  {
+    name: 'Save the Turbo cache',
+    if: TURBO_CACHE_SAVE_CONDITION,
+    uses: 'actions/cache/save@v6',
+    with: { path: '.turbo/cache', key: TURBO_CACHE_KEY },
+  },
+];
+
 const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
   assertQualityWorkflowContract(workflow);
   const steps = workflowSteps(workflow.jobs.quality, 'quality');
@@ -632,76 +748,7 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
   );
   assertNoQualityLocalActions(steps);
   assertExactMainCacheCleanup(workflow);
-  const expectedCacheSteps = [
-    {
-      name: 'Restore the Turbo cache',
-      id: 'turbo-cache',
-      if: BUN_PAYLOAD_CONDITION,
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: '.turbo/cache',
-        key: TURBO_CACHE_KEY,
-        'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
-      },
-    },
-    {
-      name: 'Restore the Next.js build cache',
-      if: NEXT_CACHE_RESTORE_CONDITION,
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: NEXT_CACHE_PATH,
-        key: NEXT_CACHE_KEY,
-        'restore-keys': `${NEXT_CACHE_RESTORE_PREFIX}\n`,
-      },
-    },
-    {
-      name: 'Restore the Bun package cache',
-      id: 'bun-cache',
-      if: BUN_PAYLOAD_CONDITION,
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: BUN_CACHE_PATH,
-        key: BUN_CACHE_KEY,
-        'restore-keys': BUN_CACHE_RESTORE_KEYS,
-      },
-    },
-    {
-      name: 'Restore the Playwright browser cache',
-      if: onBunPayload("steps.a11y.outputs.present == 'true'"),
-      id: 'playwright-cache',
-      uses: 'actions/cache/restore@v6',
-      with: {
-        path: PLAYWRIGHT_CACHE_PATH,
-        key: PLAYWRIGHT_CACHE_KEY,
-        'restore-keys': PLAYWRIGHT_CACHE_RESTORE_KEYS,
-      },
-    },
-    {
-      name: 'Save the Bun package cache',
-      if: BUN_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: BUN_CACHE_PATH, key: BUN_CACHE_KEY },
-    },
-    {
-      name: 'Save the Playwright browser cache',
-      if: PLAYWRIGHT_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: PLAYWRIGHT_CACHE_PATH, key: PLAYWRIGHT_CACHE_KEY },
-    },
-    {
-      name: 'Save the Next.js build cache',
-      if: NEXT_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: NEXT_CACHE_PATH, key: NEXT_CACHE_KEY },
-    },
-    {
-      name: 'Save the Turbo cache',
-      if: TURBO_CACHE_SAVE_CONDITION,
-      uses: 'actions/cache/save@v6',
-      with: { path: '.turbo/cache', key: TURBO_CACHE_KEY },
-    },
-  ];
-  if (!isDeepStrictEqual(cacheSteps, expectedCacheSteps)) {
+  if (!isDeepStrictEqual(cacheSteps, EXPECTED_QUALITY_CACHE_STEPS)) {
     throw new Error('Quality cache actions do not match the approved contract');
   }
   assertQualityCacheConsumers(workflow);
@@ -712,10 +759,13 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
     'Restore the Bun package cache',
     'Install dependencies',
     'Restore the Playwright browser cache',
+    'Restore the Playwright system package cache',
     'Install Playwright Chromium',
     'Check',
     'Save the Bun package cache',
     'Save the Playwright browser cache',
+    PLAYWRIGHT_APT_COLLECT_STEP,
+    'Save the Playwright system package cache',
     NEXT_CACHE_DETECT_STEP,
     'Save the Next.js build cache',
     'Prune the Turbo cache before save',
@@ -745,6 +795,22 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
     );
   }
   assertNextCacheDetection(workflow);
+  assertPlaywrightAptCollection(workflow);
+};
+
+const assertPlaywrightAptCollection = (workflow: ParsedWorkflow): void => {
+  if (
+    !isDeepStrictEqual(qualityStep(workflow, PLAYWRIGHT_APT_COLLECT_STEP), {
+      name: PLAYWRIGHT_APT_COLLECT_STEP,
+      id: 'playwright-apt',
+      if: PLAYWRIGHT_APT_COLLECT_CONDITION,
+      run: PLAYWRIGHT_APT_COLLECT_RUN,
+    })
+  ) {
+    throw new Error(
+      'Playwright system package publication must follow the approved collection program',
+    );
+  }
 };
 
 const moveQualityStepBefore = (

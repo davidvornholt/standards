@@ -21,6 +21,8 @@ A change every consumer should get belongs upstream. A change for one consumer b
 
 Sync also raises every Bun pin in a consumer's own files that is below the Bun the standards repository runs: `packageManager`, an exact or `>=` `engines.bun`, `BUN_VERSION` and `bun-version` in YAML and container files, `oven/bun` image tags with their Docker Hub digests, `.bun-version`, and `.tool-versions`. It never lowers a pin, so a consumer can run a newer Bun but not hold an older one.
 
+Sync also adds the COPY of a synced package's `package.json` to each stage of a consumer's Dockerfile or Containerfile that copies workspace manifests by name, runs `bun install`, and needs that package, and removes the COPY of a package the standards dropped. When `standards check` reports a stage that misses a workspace, run `bun standards sync`, or for a project workspace add its COPY by hand.
+
 ## Extension points
 
 | Canonical path | Consumer extension |

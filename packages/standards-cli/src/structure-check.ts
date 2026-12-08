@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { isContainedPath } from './contained-path';
+import { collectContainerWorkspaceProblems } from './container-workspaces';
 import { isRecord } from './github-settings-parse';
 import { readJsonFile } from './json-file';
 import { collectSopsActionCallerProblems } from './sops-action-callers';
@@ -130,6 +131,43 @@ const loadWorkspace = async (
     problem: null,
   };
 };
+// The workspaces the root manifest declares, with the problems that keep
+// any of them from loading.
+const readWorkspaces = async (
+  consumer: string,
+  root: Record<string, unknown>,
+): Promise<{
+  readonly workspaces: ReadonlyArray<Workspace>;
+  readonly problems: ReadonlyArray<string>;
+}> => {
+  const declaration = workspacePatternsOf(root);
+  const resolved = await Promise.all(
+    declaration.patterns.map((pattern) => resolvePattern(consumer, pattern)),
+  );
+  const rels = [...new Set(resolved.flatMap((r) => r.dirs))].sort();
+  const loaded = await Promise.all(
+    rels.map((rel) => loadWorkspace(consumer, rel)),
+  );
+  return {
+    workspaces: loaded.flatMap((l) =>
+      l.workspace === null ? [] : [l.workspace],
+    ),
+    problems: [
+      ...declaration.problems,
+      ...resolved.flatMap((r) => (r.problem === null ? [] : [r.problem])),
+      ...loaded.flatMap((l) => (l.problem === null ? [] : [l.problem])),
+    ],
+  };
+};
+
+// The workspaces that load, or none without a readable root manifest.
+export const listWorkspaces = async (
+  consumer: string,
+): Promise<ReadonlyArray<Workspace>> => {
+  const root = await readJsonFile(join(consumer, 'package.json'));
+  return root === null ? [] : (await readWorkspaces(consumer, root)).workspaces;
+};
+
 const inspectRootScripts = (
   root: Record<string, unknown>,
   profile: StructureProfile,
@@ -188,16 +226,9 @@ export const collectStructureProblems = async (
       ...secretsProblems,
     ];
   }
-  const declaration = workspacePatternsOf(root);
-  const resolved = await Promise.all(
-    declaration.patterns.map((pattern) => resolvePattern(consumer, pattern)),
-  );
-  const rels = [...new Set(resolved.flatMap((r) => r.dirs))].sort();
-  const loaded = await Promise.all(
-    rels.map((rel) => loadWorkspace(consumer, rel)),
-  );
-  const workspaces = loaded.flatMap((l) =>
-    l.workspace === null ? [] : [l.workspace],
+  const { workspaces, problems: workspaceProblems } = await readWorkspaces(
+    consumer,
+    root,
   );
   const workspaceNames = new Set(
     workspaces
@@ -207,18 +238,21 @@ export const collectStructureProblems = async (
   const inspections = await Promise.all(
     workspaces.map((ws) => inspectWorkspace(ws, workspaceNames, profile)),
   );
+  const containerProblems = await collectContainerWorkspaceProblems(
+    consumer,
+    workspaces,
+  );
   const suiteScripts = BROWSER_SUITES.map(({ script }) => script).filter(
     (script) => inspections.some((i) => i.browserSuiteScripts.includes(script)),
   );
   return [
-    ...declaration.problems,
-    ...resolved.flatMap((r) => (r.problem === null ? [] : [r.problem])),
-    ...loaded.flatMap((l) => (l.problem === null ? [] : [l.problem])),
+    ...workspaceProblems,
     ...missingPublishedCliProblems(profile, workspaces),
     ...collectBunVersionProblems(root),
     ...inspectRootScripts(root, profile, suiteScripts),
     ...turboProblems,
     ...inspections.flatMap((i) => [...i.problems]),
+    ...containerProblems,
     ...secretsProblems,
   ];
 };

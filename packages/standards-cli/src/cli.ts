@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import process from 'node:process';
 import { raiseSyncedBunPins, runBunCommand } from './bun-command';
+import { syncContainerWorkspaceCopies } from './container-workspaces';
 import { runCredsCommand } from './creds-commands';
 import { dependabotProblems } from './dependabot';
 import { runDevEnv } from './dev-env';
@@ -53,6 +54,7 @@ import { collectSourceTextProblems } from './source-text';
 import {
   collectCiSecretsGateProblems,
   collectStructureProblems,
+  listWorkspaces,
 } from './structure-check';
 import type { StructureProfile } from './structure-profile';
 import { hasSafeCommand } from './structure-script';
@@ -712,6 +714,14 @@ const runInit = async (
     },
   );
 
+const reportContainerCopies = async (
+  options: Parameters<typeof syncContainerWorkspaceCopies>[0],
+): Promise<void> => {
+  for (const line of await syncContainerWorkspaceCopies(options)) {
+    console.log(line);
+  }
+};
+
 const runSync = async (
   manifest: Manifest,
   src: Source,
@@ -738,14 +748,18 @@ const runSync = async (
         command: 'sync',
       });
       reportMirror(result, dryRun);
-      const bunPins = {
+      const managed = Object.keys(result.files);
+      const bunPins = { consumer, sourceDir: src.dir, managed, dryRun };
+      const containerCopies = {
         consumer,
-        sourceDir: src.dir,
-        managed: Object.keys(result.files),
+        workspaces: await listWorkspaces(consumer),
+        managed,
+        previous: Object.keys(lock?.files ?? {}),
         dryRun,
       };
       if (dryRun) {
         await raiseSyncedBunPins(bunPins);
+        await reportContainerCopies(containerCopies);
         reportDryRunSummary(result);
         return;
       }
@@ -755,6 +769,7 @@ const runSync = async (
         files: result.files,
       });
       await raiseSyncedBunPins(bunPins);
+      await reportContainerCopies(containerCopies);
       console.log(
         `sync complete: ${Object.keys(result.files).length} managed path(s) at ${src.sha}`,
       );
