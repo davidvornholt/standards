@@ -62,6 +62,9 @@ const CONTAINER_FILE =
   /^(?:Dockerfile|Containerfile)(?:[.-].*)?$|\.(?:dockerfile|containerfile)$/iu;
 const YAML_FILE = /\.ya?ml$/iu;
 
+export const isContainerFile = (name: string): boolean =>
+  CONTAINER_FILE.test(name);
+
 const patternsFor = (path: string): ReadonlyArray<Pattern> => {
   const name = basename(path);
   if (name === 'package.json') {
@@ -73,7 +76,7 @@ const patternsFor = (path: string): ReadonlyArray<Pattern> => {
   if (name === '.tool-versions') {
     return [TOOL_VERSIONS];
   }
-  if (CONTAINER_FILE.test(name) || YAML_FILE.test(name)) {
+  if (isContainerFile(name) || YAML_FILE.test(name)) {
     return [ASSIGNMENT, IMAGE];
   }
   return [];
@@ -235,7 +238,7 @@ const resolveTags = async (
   return { digests, failures };
 };
 
-const trackedFiles = (dir: string): ReadonlyArray<string> | null => {
+export const trackedFiles = (dir: string): ReadonlyArray<string> | null => {
   try {
     return execFileSync('git', ['ls-files', '--cached', '-z'], {
       cwd: dir,
