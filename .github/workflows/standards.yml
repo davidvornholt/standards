@@ -147,8 +147,8 @@ jobs:
       # task hash includes, dispatch a full gate run on main, which publishes
       # exactly as a full push run does. Those files are turbo.json and its
       # `globalDependencies`; a lockfile change already misses the Bun
-      # snapshot. Publishing after every merge would double the runner cost of
-      # a busy day, and the dispatch group coalesces a burst of requests. Repositories with no Playwright snapshot have no
+      # snapshot. It doesn't publish after every merge, because each request
+      # costs a full gate run. Repositories with no Playwright snapshot have no
       # browser suite to publish for. A failed request only leaves the caches
       # stale, so it warns instead of failing the gate. A repository on the
       # core payload has no workspace caches, so it requests nothing.
@@ -746,9 +746,8 @@ jobs:
         run: rm -rf -- "$HOME/.cache/ms-playwright"
 
       # `--with-deps` runs `apt-get update` and downloads about 35 MB of system
-      # packages from an Ubuntu mirror that is sometimes slow enough to make
-      # this step take 20 minutes instead of 13 seconds. Successful main runs
-      # publish the .deb files of the packages they installed, per Ubuntu
+      # packages from an Ubuntu mirror that is sometimes very slow. Successful
+      # main runs publish the .deb files of the packages they installed, per Ubuntu
       # release and Playwright version, and the installation tries those first
       # without touching the mirror. A snapshot of another Playwright version
       # is the fallback, because most of its packages still apply.
@@ -768,8 +767,8 @@ jobs:
       # met, Playwright installs from the mirror, and apt still takes each
       # cached file whose name and size match the package index. A stalled
       # mirror times out, and the next attempt uses Ubuntu's main archive
-      # instead of the runner's regional mirror, because a slow mirror stayed
-      # slow for about an hour.
+      # instead of the runner's regional mirror, because a slow mirror tends
+      # to stay slow.
       - name: Install Playwright Chromium
         if: steps.payload.outputs.payload == 'bun' && steps.a11y.outputs.present == 'true'
         timeout-minutes: 15
