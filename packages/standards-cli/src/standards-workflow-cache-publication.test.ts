@@ -248,13 +248,15 @@ describe('stale cache publication request', () => {
 // accepts and jq does not, still yields its global dependencies.
 const TURBO_CONFIG = `{
   // Every task depends on the shared lint configuration.
-  "globalDependencies": ["biome.jsonc", "patches/**", "**/.env.ci", "$TURBO_ROOT$/tsconfig.base.json"]
+  "globalDependencies": ["biome.jsonc", "patches/**", "**/.env.ci", "configs/**/*.json", "$TURBO_ROOT$/tsconfig.base.json"]
 }
 `;
 
 describe('stale cache publication after changes to global Turbo inputs', () => {
   it.each([
     ['a package manifest', 'apps/web/package.json'],
+    // Only root tasks and tasks that list it as an input hash it.
+    ['the root package.json', 'package.json'],
     ['a file that only resembles a global input', 'apps/web/biome.jsonc'],
     ['a file outside every global pattern', 'packages/ui/src/patches.ts'],
   ])('requests nothing for a change to %s', (_label, file) => {
@@ -268,12 +270,13 @@ describe('stale cache publication after changes to global Turbo inputs', () => {
 
   it.each([
     ['turbo.json', ['turbo.json']],
-    ['the root package.json', ['package.json']],
     ['a listed global dependency', ['biome.jsonc']],
     ['a global dependency under $TURBO_ROOT$', ['tsconfig.base.json']],
     ['a file under a global glob', ['patches/next/fix.patch']],
     ['a root file matching a `**/` glob', ['.env.ci']],
     ['a nested file matching a `**/` glob', ['apps/web/.env.ci']],
+    ['a file matching an inner `**/` with no directory', ['configs/a.json']],
+    ['a file matching an inner `**/` with directories', ['configs/b/a.json']],
     [
       'a global dependency renamed away',
       [['biome.json', 'biome.jsonc'] as const],

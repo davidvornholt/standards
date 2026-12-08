@@ -583,7 +583,11 @@ for attempt in 1 2 3; do
   if [ "$attempt" -lt 3 ]; then
     echo "::warning::Playwright install attempt $attempt failed; retrying in 30 seconds."
     sleep 30
-    # Finishes packages that a timeout interrupted.
+    # apt runs dpkg in a session of its own, which the timeout does
+    # not end, so wait for it before finishing what it left undone.
+    while pgrep -x dpkg >/dev/null; do
+      sleep 5
+    done
     sudo dpkg --configure -a
     use_main_archive
   fi
