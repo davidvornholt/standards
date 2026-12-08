@@ -213,7 +213,7 @@ jobs:
               pattern=${pattern#\$TURBO_ROOT\$/}
               if [ -n "$pattern" ]; then
                 # Turbo's `**/` also matches no directory at all.
-                global_inputs+=("$pattern" "${pattern//\*\*\//}")
+                global_inputs+=("$pattern" "${pattern#\*\*/}" "${pattern//\*\*\//}")
               fi
             done <<<"$patterns"
           fi

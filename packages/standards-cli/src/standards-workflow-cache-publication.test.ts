@@ -248,7 +248,7 @@ describe('stale cache publication request', () => {
 // accepts and jq does not, still yields its global dependencies.
 const TURBO_CONFIG = `{
   // Every task depends on the shared lint configuration.
-  "globalDependencies": ["biome.jsonc", "patches/**", "**/.env.ci", "configs/**/*.json", "$TURBO_ROOT$/tsconfig.base.json"]
+  "globalDependencies": ["biome.jsonc", "patches/**", "**/.env.ci", "configs/**/*.json", "**/teams/**/shared.json", "$TURBO_ROOT$/tsconfig.base.json"]
 }
 `;
 
@@ -277,6 +277,10 @@ describe('stale cache publication after changes to global Turbo inputs', () => {
     ['a nested file matching a `**/` glob', ['apps/web/.env.ci']],
     ['a file matching an inner `**/` with no directory', ['configs/a.json']],
     ['a file matching an inner `**/` with directories', ['configs/b/a.json']],
+    [
+      'a root file matching leading and inner `**/` globs',
+      ['teams/blue/shared.json'],
+    ],
     [
       'a global dependency renamed away',
       [['biome.json', 'biome.jsonc'] as const],
