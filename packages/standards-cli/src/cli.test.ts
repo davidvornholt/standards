@@ -306,13 +306,13 @@ const PLAYWRIGHT_CACHE_RESTORE_KEYS = githubExpression(
 );
 const PLAYWRIGHT_CACHE_PATH = '~/.cache/ms-playwright';
 const PLAYWRIGHT_CACHE_SAVE_CONDITION = onBunPayload(
-  "success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'",
+  "success() && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'",
 );
 const PLAYWRIGHT_APT_CACHE_PATH = '~/.cache/playwright-apt';
 const PLAYWRIGHT_APT_CACHE_DISTRO_PREFIX = `playwright-apt-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('steps.playwright.outputs.distro')}-`;
 const PLAYWRIGHT_APT_COLLECT_STEP = 'Collect the Playwright system packages';
 const PLAYWRIGHT_APT_COLLECT_CONDITION = onBunPayload(
-  "success() && github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true'",
+  "success() && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true'",
 );
 const PLAYWRIGHT_APT_COLLECT_RUN = `set -euo pipefail
 shopt -s nullglob
@@ -516,7 +516,7 @@ const assertQualityCacheConsumers = (
     },
     {
       name: 'Locate Playwright',
-      if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+      if: onBunPayload("steps.browser-suite.outputs.present == 'true'"),
       id: 'playwright',
       run: `set -euo pipefail
 playwright=$(find . -path '*/node_modules/.bin/playwright' -print -quit)
@@ -534,7 +534,7 @@ version=$("$playwright" --version)
     },
     {
       name: 'Install Playwright Chromium',
-      if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+      if: onBunPayload("steps.browser-suite.outputs.present == 'true'"),
       'timeout-minutes': 15,
       env: { PLAYWRIGHT: githubExpression('steps.playwright.outputs.bin') },
       run: `set -euo pipefail
@@ -655,7 +655,7 @@ const assertExactMainCacheCleanup = (workflow: ParsedWorkflow): void => {
       'Restore the Playwright browser cache',
       'Install Playwright Chromium',
       onBunPayload(
-        "github.ref == 'refs/heads/main' && steps.a11y.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'",
+        "github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'",
       ),
       '$HOME/.cache/ms-playwright',
     ],
@@ -734,7 +734,7 @@ const EXPECTED_QUALITY_CACHE_STEPS = [
   },
   {
     name: 'Restore the Playwright browser cache',
-    if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+    if: onBunPayload("steps.browser-suite.outputs.present == 'true'"),
     id: 'playwright-cache',
     uses: 'actions/cache/restore@v6',
     with: {
@@ -745,7 +745,7 @@ const EXPECTED_QUALITY_CACHE_STEPS = [
   },
   {
     name: 'Restore the Playwright system package cache',
-    if: onBunPayload("steps.a11y.outputs.present == 'true'"),
+    if: onBunPayload("steps.browser-suite.outputs.present == 'true'"),
     id: 'playwright-apt-cache',
     uses: 'actions/cache/restore@v6',
     with: {
@@ -1359,9 +1359,9 @@ const buildUpstream = (paths: ReadonlyArray<string> = STD_PATHS): string => {
       scripts: {
         standards: 'standards',
         check:
-          'standards check && turbo run lint check-types test build test:a11y --output-logs=errors-only',
+          'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
         'check:fix':
-          'standards check && turbo run lint:fix check-types test build test:a11y --output-logs=errors-only',
+          'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
         ...ROOT_LINT_SCRIPTS,
       },
       devDependencies: { '@davidvornholt/standards': '0.1.0' },
@@ -1973,9 +1973,9 @@ describe('structure', () => {
         workspaces: ['apps/*'],
         scripts: {
           check:
-            'standards check && turbo run lint check-types test build test:a11y --output-logs=errors-only --dry',
+            'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only --dry',
           'check:fix':
-            'standards check && turbo run lint:fix check-types test build test:a11y --output-logs=errors-only --version',
+            'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only --version',
         },
         devDependencies: { '@davidvornholt/standards': '0.1.0' },
       }),
@@ -2311,9 +2311,9 @@ const installPackedCli = (): PackedCliInstallation => {
       scripts: {
         standards: 'standards',
         check:
-          'standards check && turbo run lint check-types test build test:a11y --output-logs=errors-only',
+          'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
         'check:fix':
-          'standards check && turbo run lint:fix check-types test build test:a11y --output-logs=errors-only',
+          'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
         ...ROOT_LINT_SCRIPTS,
       },
       devDependencies: {

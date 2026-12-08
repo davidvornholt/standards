@@ -240,7 +240,7 @@
     {
       // Playwright specs: @playwright/test exports only `test` (no `it`
       // alias), so the repo-wide `it` preference cannot apply here.
-      "includes": ["**/browser/*.browser.ts", "**/a11y/*.a11y.ts"],
+      "includes": ["**/browser/*.browser.ts"],
       "linter": {
         "rules": {
           "nursery": {
@@ -289,8 +289,7 @@
         "**/*.test.ts",
         "**/*.test.tsx",
         "**/*.integration.ts",
-        "**/browser/**",
-        "**/a11y/**"
+        "**/browser/**"
       ],
       "linter": {
         "rules": {
@@ -303,7 +302,7 @@
     {
       // Browser tests drive one page, where each step depends on the state
       // the previous one left: key presses, navigation, and polling.
-      "includes": ["**/browser/**", "**/a11y/**"],
+      "includes": ["**/browser/**"],
       "linter": {
         "rules": {
           "performance": {

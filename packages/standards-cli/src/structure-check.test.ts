@@ -57,9 +57,9 @@ describe('collectStructureProblems basics and scripts', () => {
     ];
     const scripts = rootManifest().scripts as Record<string, string>;
     scripts.check =
-      'echo "turbo run lint check-types test build test:a11y" || true';
+      'echo "turbo run lint check-types test build test:browser" || true';
     scripts['check:fix'] =
-      'turbo run lint:fix check-types test build test:a11y # disabled';
+      'turbo run lint:fix check-types test build test:browser # disabled';
     expect(await collect(buildConsumer(rootManifest({ scripts })))).toEqual(
       expected,
     );
