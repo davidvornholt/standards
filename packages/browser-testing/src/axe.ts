@@ -2,6 +2,7 @@ import process from 'node:process';
 import AxeBuilder from '@axe-core/playwright';
 import type * as playwright from '@playwright/test';
 import { animationsSettled } from './animation-settle';
+import { failOnPageErrors } from './page-errors';
 import { scanAtPhoneWidthToo } from './phone-width-scan';
 import { mobileDevice } from './playwright-config';
 
@@ -187,10 +188,15 @@ const keepFocus = async (
   };
 };
 
-export const scanWcag22AaViolations = (
+// Every scan also fails when the page has thrown an uncaught error, so a page
+// that renders but broke while it hydrated fails the suite. It checks before
+// scanning, because such a page can stall the scan's waits, and again after,
+// for errors thrown while the scan resized the page.
+export const scanWcag22AaViolations = async (
   page: playwright.Page,
-): Promise<ReadonlyArray<AccessibilityViolation>> =>
-  scanAtPhoneWidthToo(page, mobileDevice.viewport, {
+): Promise<ReadonlyArray<AccessibilityViolation>> => {
+  await failOnPageErrors(page);
+  const violations = await scanAtPhoneWidthToo(page, mobileDevice.viewport, {
     scan: (viewport) => scanCurrentViewport(page, viewport),
     keepFocus: () => keepFocus(page),
     // Layout-driven re-renders, such as a navigation rail replacing a drawer,
@@ -199,3 +205,6 @@ export const scanWcag22AaViolations = (
     inFullscreen: () =>
       page.evaluate(() => document.fullscreenElement !== null),
   });
+  await failOnPageErrors(page);
+  return violations;
+};
