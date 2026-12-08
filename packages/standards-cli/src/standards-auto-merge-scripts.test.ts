@@ -3,6 +3,7 @@ import process from 'node:process';
 import { cleanupTmpDirs } from './cli-test-support';
 import {
   APP,
+  APP_IN_PR_VIEW,
   AUTO_MERGE,
   autoMergeGate,
   autoMergeSetting,
@@ -260,12 +261,12 @@ describe('sync pull request auto-merge', () => {
     },
     {
       created: false,
-      enabledBy: APP,
+      enabledBy: APP_IN_PR_VIEW,
       manual: true,
       calls: `${view('7')}pr merge 7 --disable-auto\n`,
     },
     { created: false, enabledBy: 'maintainer', manual: true, calls: view('7') },
-    { created: false, enabledBy: APP, manual: false, calls: '' },
+    { created: false, enabledBy: APP_IN_PR_VIEW, manual: false, calls: '' },
     // The open pull request closed after this run kept commits from others.
     { created: true, enabledBy: null, manual: true, calls: view('7') },
   ])(
@@ -294,8 +295,12 @@ describe('sync pull request auto-merge', () => {
   });
 
   it.each([
-    [`${APP}[bot]`, APP, ''],
-    ['maintainer', APP, `${view(PR_URL)}pr merge ${PR_URL} --disable-auto\n`],
+    [`${APP}[bot]`, APP_IN_PR_VIEW, ''],
+    [
+      'maintainer',
+      APP_IN_PR_VIEW,
+      `${view(PR_URL)}pr merge ${PR_URL} --disable-auto\n`,
+    ],
     ['maintainer', 'maintainer', view(PR_URL)],
   ])(
     'decides after a push by %s (enabled by %s)',

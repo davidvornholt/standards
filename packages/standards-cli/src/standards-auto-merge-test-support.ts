@@ -18,6 +18,9 @@ export const SYNC = join(
   '.github/workflows/standards-sync.yml',
 );
 export const APP = 'standards-broker';
+// How `gh pr view --json` names the App that enabled auto-merge. The token
+// action and the GraphQL API give the bare slug.
+export const APP_IN_PR_VIEW = `app/${APP}`;
 export const PR_URL = 'https://github.com/owner/repo/pull/12';
 const SHA_LENGTH = 40;
 export const HEAD = 'a'.repeat(SHA_LENGTH);
