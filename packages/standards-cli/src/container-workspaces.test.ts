@@ -66,6 +66,31 @@ CMD ["bun", "start"]
 `;
 
 describe('editContainerFile', () => {
+  it('adds the copy once to a parent stage that installing stages start from', () => {
+    const text =
+      'FROM oven/bun AS manifests\nCOPY apps/web/package.json apps/web/package.json\nCOPY packages/a/package.json packages/a/package.json\n\nFROM manifests AS deps\nRUN bun install\n\nFROM MANIFESTS AS prod\nRUN bun install --production\n';
+    const edit = editContainerFile(text, { ...SYNCED, removed: [] });
+
+    expect(edit.text).toBe(
+      text.replace(
+        'packages/a/package.json\n',
+        'packages/a/package.json\nCOPY packages/b/package.json packages/b/package.json\n',
+      ),
+    );
+    expect(editContainerFile(edit.text, { ...SYNCED, removed: [] }).text).toBe(
+      edit.text,
+    );
+  });
+
+  it('adds the copy before the install even when the stage copies everything later', () => {
+    const text =
+      'FROM oven/bun\nCOPY packages/a/package.json packages/a/package.json\nRUN bun install\nCOPY . .\n';
+
+    expect(editContainerFile(text, { ...SYNCED, removed: [] }).text).toBe(
+      'FROM oven/bun\nCOPY packages/a/package.json packages/a/package.json\nCOPY packages/b/package.json packages/b/package.json\nRUN bun install\nCOPY . .\n',
+    );
+  });
+
   it('copies a missing synced package next to its neighbor in each stage that needs it', () => {
     const edit = editContainerFile(DOCKERFILE, { ...SYNCED, removed: [] });
 
@@ -152,6 +177,21 @@ describe('collectContainerWorkspaceProblems', () => {
     );
     expect(problems).toContain(
       "Containerfile: the stage on line 1 copies packages/gone/package.json, which doesn't exist, so the image build fails; remove that COPY",
+    );
+  });
+
+  it('skips sources it cannot resolve and those of a nested build context', async () => {
+    const dir = gitRepository([
+      ...MANIFESTS,
+      ['tools/site/package.json', '{}\n'],
+      [
+        'tools/Dockerfile',
+        'FROM oven/bun\nARG PKG=packages/a\nCOPY $PKG/package.json ./\nADD https://example.org/x/package.json ./\nCOPY site/package.json ./\n',
+      ],
+    ]);
+
+    expect(await collectContainerWorkspaceProblems(dir, WORKSPACES)).toEqual(
+      [],
     );
   });
 

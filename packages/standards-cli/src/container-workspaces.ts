@@ -8,7 +8,7 @@
 
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { isContainerFile, trackedFiles } from './bun-pins';
 import { isContainedPath } from './contained-path';
 import { type Copy, parseStages, type Stage } from './container-file';
@@ -20,6 +20,7 @@ type ByName = { readonly dir: string; readonly copy: Copy };
 const GLOB_CHARS = /[*?[]/u;
 const SYNCED_MANIFEST = /^(?<dir>packages\/[^/]+)\/package\.json$/u;
 const MANIFEST = '/package.json';
+const UNCHECKABLE_SOURCE = /\$|:\/\//u;
 const DEPENDENCY_FIELDS = [
   'dependencies',
   'devDependencies',
@@ -34,13 +35,13 @@ const covers = (source: string, path: string): boolean =>
   (GLOB_CHARS.test(source) && new globalThis.Bun.Glob(source).match(path));
 
 const copiesManifest = (stage: Stage, dir: string): boolean =>
-  stage.copies.some(({ sources }) =>
+  stage.available.some(({ sources }) =>
     sources.some((source) => covers(source, `${dir}${MANIFEST}`)),
   );
 
-// The workspace manifests a stage copies by their exact path.
-const manifestsByName = (stage: Stage): ReadonlyArray<ByName> =>
-  stage.copies.flatMap((copy) =>
+// The workspace manifests that `copies` copy by their exact path.
+const manifestsByName = (copies: ReadonlyArray<Copy>): ReadonlyArray<ByName> =>
+  copies.flatMap((copy) =>
     copy.sources.flatMap((source) =>
       source.endsWith(MANIFEST) && !GLOB_CHARS.test(source)
         ? [{ dir: source.slice(0, -MANIFEST.length), copy }]
@@ -107,8 +108,17 @@ const stageProblems = (
     (dir) =>
       `${where} runs bun install but doesn't copy ${dir}${MANIFEST}, which a copied workspace depends on, so the install fails; copy it like the other workspace manifests, as \`standards sync\` does for synced packages`,
   );
-  const absent = manifestsByName(stage)
-    .filter(({ dir }) => !existsSync(join(consumer, dir, MANIFEST)))
+  // A source with a variable or a URL can't be checked here, and one that
+  // exists next to the container file may belong to a build context there.
+  const absent = manifestsByName(stage.copies)
+    .filter(
+      ({ dir }) =>
+        !(
+          UNCHECKABLE_SOURCE.test(dir) ||
+          existsSync(join(consumer, dir, MANIFEST)) ||
+          existsSync(join(consumer, dirname(path), dir, MANIFEST))
+        ),
+    )
     .map(
       ({ dir }) =>
         `${where} copies ${dir}${MANIFEST}, which doesn't exist, so the image build fails; remove that COPY`,
@@ -174,6 +184,10 @@ const planCopy = (
     .slice(first, last + 1)
     .map((line) => line.replaceAll(`${template.dir}/`, `${dir}/`));
   const at = before === undefined ? first - 1 : last;
+  // Stages that start from the same parent need the same lines there once.
+  if (edits.insert.get(at)?.includes(copied[0] ?? '') === true) {
+    return;
+  }
   edits.insert.set(at, [...(edits.insert.get(at) ?? []), ...copied]);
   edits.added.push(dir);
 };
@@ -184,12 +198,11 @@ const planStage = (
   { workspaces, synced, removed }: Packages,
   edits: Edits,
 ): void => {
-  const byName = manifestsByName(stage).filter(
-    ({ copy }) => copy.sources.length === 1,
-  );
+  const single = ({ copy }: ByName): boolean => copy.sources.length === 1;
   const isSynced = ({ dir }: ByName): boolean => synced.includes(dir);
   const isRemoved = ({ dir }: ByName): boolean => removed.includes(dir);
-  for (const { dir, copy } of byName.filter(isRemoved)) {
+  const own = manifestsByName(stage.copies).filter(single);
+  for (const { dir, copy } of own.filter(isRemoved)) {
     const { first, last } = copy.instruction;
     for (let line = first; line <= last; line += 1) {
       edits.drop.add(line);
@@ -199,7 +212,9 @@ const planStage = (
   if (!stage.installs) {
     return;
   }
-  const kept = byName.filter((b) => !isRemoved(b));
+  const kept = manifestsByName(stage.available)
+    .filter(single)
+    .filter((b) => !isRemoved(b));
   const neighbors = kept.some(isSynced) ? kept.filter(isSynced) : kept;
   for (const dir of missingWorkspaces(stage, workspaces)) {
     if (synced.includes(dir)) {

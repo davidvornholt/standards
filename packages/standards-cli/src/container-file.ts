@@ -1,6 +1,7 @@
 // Reads a Dockerfile or Containerfile into build stages: where each starts,
-// whether it runs `bun install`, and what its COPY and ADD instructions copy
-// from the build context.
+// whether it runs `bun install`, what its COPY and ADD instructions copy from
+// the build context, and which of those copies, its own or a parent stage's,
+// are in place when the install runs.
 
 export type Instruction = {
   readonly keyword: string;
@@ -19,7 +20,12 @@ export type Copy = {
 export type Stage = {
   readonly line: number;
   readonly installs: boolean;
+  // The stage's own COPY and ADD instructions.
   readonly copies: ReadonlyArray<Copy>;
+  // The copies in place when the stage first runs `bun install`: those of the
+  // stage it starts `FROM`, and its own before the install. Without an
+  // install, all of them.
+  readonly available: ReadonlyArray<Copy>;
 };
 
 const CONTINUATION = /\\\s*$/u;
@@ -31,6 +37,7 @@ const FLAG = /^--\S+\s*/u;
 const LEADING_DOT_SLASH = /^(?:\.\/)+/u;
 const TRAILING_SLASH = /\/+$/u;
 const WHITESPACE = /\s+/u;
+const FROM_ARGS = /^(?:--\S+\s+)*(?<base>\S+)(?:\s+as\s+(?<name>\S+))?/iu;
 
 const isBlank = (line: string): boolean =>
   line.trim() === '' || COMMENT.test(line);
@@ -117,25 +124,57 @@ const copySources = (args: string): ReadonlyArray<string> => {
   return fromStage ? [] : listedPaths(rest).slice(0, -1).map(normalize);
 };
 
+type OpenStage = {
+  line: number;
+  name: string;
+  installs: boolean;
+  copies: Array<Copy>;
+  available: Array<Copy>;
+};
+
+const openStage = (
+  stages: ReadonlyArray<OpenStage>,
+  args: string,
+  line: number,
+): OpenStage => {
+  const groups = FROM_ARGS.exec(args)?.groups ?? {};
+  const base = (groups.base ?? '').toLowerCase();
+  const parent = stages.findLast((stage) => stage.name === base);
+  return {
+    line,
+    name: (groups.name ?? '').toLowerCase(),
+    installs: false,
+    copies: [],
+    available: parent === undefined ? [] : [...parent.available],
+  };
+};
+
+const addInstruction = (stage: OpenStage, instruction: Instruction): void => {
+  const { keyword, args } = instruction;
+  if (keyword === 'RUN') {
+    stage.installs ||= BUN_INSTALL.test(args);
+  }
+  if (keyword === 'COPY' || keyword === 'ADD') {
+    const copy = { instruction, sources: copySources(args) };
+    stage.copies.push(copy);
+    if (!stage.installs) {
+      stage.available.push(copy);
+    }
+  }
+};
+
 export const parseStages = (
   lines: ReadonlyArray<string>,
 ): ReadonlyArray<Stage> => {
-  const stages: Array<{
-    line: number;
-    installs: boolean;
-    copies: Array<Copy>;
-  }> = [];
+  const stages: Array<OpenStage> = [];
   for (const instruction of parseInstructions(lines)) {
     const { keyword, args, first } = instruction;
     if (keyword === 'FROM' || stages.length === 0) {
-      stages.push({ line: first + 1, installs: false, copies: [] });
+      stages.push(openStage(stages, keyword === 'FROM' ? args : '', first + 1));
     }
     const stage = stages.at(-1);
-    if (stage !== undefined && keyword === 'RUN') {
-      stage.installs ||= BUN_INSTALL.test(args);
-    }
-    if (stage !== undefined && (keyword === 'COPY' || keyword === 'ADD')) {
-      stage.copies.push({ instruction, sources: copySources(args) });
+    if (stage !== undefined) {
+      addInstruction(stage, instruction);
     }
   }
   return stages;
