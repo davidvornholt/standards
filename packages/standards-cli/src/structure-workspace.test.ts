@@ -154,7 +154,7 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
     expect((await inspect(standalone)).problems).toEqual([expected]);
   });
 
-  it.each(['', 'playwright test --list', 'a11y-playwright --ui'])(
+  it.each(['', 'playwright test --list', 'isolated-playwright --ui'])(
     'rejects a non-executing accessibility gate %#',
     async (testA11y) => {
       const ws = makeWorkspace(
@@ -179,7 +179,7 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
 
   it.each([
     'bun run prepare-a11y && playwright test --config playwright.config.ts',
-    'bun run prepare-a11y && a11y-playwright --config playwright.config.ts',
+    'bun run prepare-a11y && isolated-playwright --config playwright.config.ts',
   ])('accepts a fully wired explicit a11y suite %#', async (testA11y) => {
     const ws = makeWorkspace(
       {

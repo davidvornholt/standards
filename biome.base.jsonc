@@ -329,7 +329,6 @@
       // Operational tooling runs on Node/Bun built-ins directly.
       "includes": [
         "scripts/**",
-        "packages/a11y-testing/**",
         "packages/browser-testing/**",
         "packages/standards-cli/**"
       ],
