@@ -49,4 +49,4 @@ Post one comment on the pull request, leaving out any part with nothing in it:
 - Any risk that remains. If it would show only after deployment, name the check that covers it or file an issue for one.
 - Last, the line `Reviewed through <full SHA of the head the review covers>.`, which `standards land` looks for. It counts the line only in a comment by the repository's owner or the account running `land`.
 
-Run `gh pr ready` unless an `ask` is open. If you're confident in the pull request and the user asked you, or their instructions let you, land it. Otherwise report CI as pending, and stop.
+Run `gh pr ready` unless an `ask` is open. If you may land the pull request and are confident in it, land it. Otherwise report CI as pending, and stop.
