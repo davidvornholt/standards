@@ -27,7 +27,6 @@
       "seeds": ["."],
       "paths": [
         ".agents/skills/database",
-        ".agents/skills/frontend-design",
         ".agents/skills/nextjs",
         ".agents/skills/screenshots-in-prs",
         ".agents/skills/ux-ui",
