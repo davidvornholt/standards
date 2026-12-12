@@ -26,7 +26,6 @@
         "$TURBO_ROOT$/.agents/skills/ci-pipelines/**",
         "$TURBO_ROOT$/.agents/skills/database/**",
         "$TURBO_ROOT$/.agents/skills/declarative-infra/**",
-        "$TURBO_ROOT$/.agents/skills/frontend-design/**",
         "$TURBO_ROOT$/.agents/skills/issues/**",
         "$TURBO_ROOT$/.agents/skills/nextjs/**",
         "$TURBO_ROOT$/.agents/skills/prs/**",
