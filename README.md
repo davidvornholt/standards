@@ -20,7 +20,7 @@ It asks which agents to install the skill for. Add `-g` to install it for all yo
 Use the review-fix skill on pull request 12.
 ```
 
-The reviewers run on GPT-6.2 Astra at medium effort. In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that its predecessor, GPT-6 Astra, found. If your agent can't run that model, name one it can, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.5 reviewers.` When you name none and it can't run Astra, the skill stops and asks you for a model rather than picking a weaker one itself, because a review that misses a bug reads like a review of a clean change.
+The reviewers run on GPT-6.3 Astra at medium effort. In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that an earlier version, GPT-6 Astra, found. If your agent can't run that model, name one it can, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.5 reviewers.` When you name none and it can't run Astra, the skill stops and asks you for a model rather than picking a weaker one itself, because a review that misses a bug reads like a review of a clean change.
 
 The skill works in a separate Git worktree and pushes its fixes to the pull request's branch as new commits, without rewriting earlier ones. It opens an issue for each finding it defers that someone would otherwise run into. At the end it marks the pull request ready for review unless it has a question for you, and it merges only if you asked it to.
 
