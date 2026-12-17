@@ -3,6 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { isContainedPath } from './contained-path';
 import { collectContainerWorkspaceProblems } from './container-workspaces';
+import { collectActionProblems } from './github-actions';
 import { isRecord } from './github-settings-parse';
 import { readJsonFile } from './json-file';
 import { collectBunVersionProblems } from './structure-bun-version';
@@ -192,20 +193,31 @@ const inspectRootScripts = (
   });
   return [...gateProblems, ...aliasProblems];
 };
+
+export const collectCiProblems = async (
+  consumer: string,
+): Promise<ReadonlyArray<string>> =>
+  (
+    await Promise.all([
+      collectCiSecretsProblems(consumer),
+      collectActionProblems(consumer),
+    ])
+  ).flat();
+
 export const collectStructureProblems = async (
   consumer: string,
   profile: StructureProfile,
 ): Promise<ReadonlyArray<string>> => {
-  const [root, turboProblems, secretsProblems] = await Promise.all([
+  const [root, turboProblems, ciProblems] = await Promise.all([
     readJsonFile(join(consumer, 'package.json')),
     collectTurboLintProblems(consumer),
-    collectCiSecretsProblems(consumer),
+    collectCiProblems(consumer),
   ]);
   if (root === null) {
     return [
       'package.json must exist and contain a JSON object',
       ...turboProblems,
-      ...secretsProblems,
+      ...ciProblems,
     ];
   }
   const { workspaces, problems: workspaceProblems } = await readWorkspaces(
@@ -233,6 +245,6 @@ export const collectStructureProblems = async (
     ...turboProblems,
     ...inspections.flatMap((i) => [...i.problems]),
     ...containerProblems,
-    ...secretsProblems,
+    ...ciProblems,
   ];
 };

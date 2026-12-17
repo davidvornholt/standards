@@ -16,6 +16,7 @@ import { syncContainerWorkspaceCopies } from './container-workspaces';
 import { runCredsCommand } from './creds-commands';
 import { dependabotProblems } from './dependabot';
 import { runDevEnv } from './dev-env';
+import { collectActionProblems } from './github-actions';
 import { CANONICAL_SETTINGS_FILE, LOCAL_SETTINGS_FILE } from './github-api';
 import { runGithubApply, runGithubCheck } from './github-commands';
 import { loadGithubSettings } from './github-settings';
@@ -44,10 +45,13 @@ import {
 } from './own-part';
 import { runScreenshotsCommand } from './screenshots-commands';
 import { collectSourceTextProblems } from './source-text';
-import { collectStructureProblems, listWorkspaces } from './structure-check';
+import {
+  collectCiProblems,
+  collectStructureProblems,
+  listWorkspaces,
+} from './structure-check';
 import type { StructureProfile } from './structure-profile';
 import { hasSafeCommand } from './structure-script';
-import { collectCiSecretsProblems } from './structure-secrets';
 import {
   assertSafeRelativePath,
   loadManifest,
@@ -392,6 +396,7 @@ const mirrorPreconditionProblems = async (
   );
   return [
     ...symlinkTargetProblems(upstream, true),
+    ...(await collectActionProblems(consumer, upstream)),
     ...collisions.filter((problem): problem is string => problem !== null),
     ...(await leavingOwnPartProblems(
       consumer,
@@ -1242,18 +1247,14 @@ const runStructure = async (
   return true;
 };
 
-const runCiSecretsCheck = async (consumer: string): Promise<boolean> => {
-  const problems = await collectCiSecretsProblems(consumer);
+const runCiCheck = async (consumer: string): Promise<boolean> => {
+  const problems = await collectCiProblems(consumer);
   if (problems.length > 0) {
-    console.error(
-      `standards secrets: ${problems.length} CI secrets problem(s):`,
-    );
+    console.error(`standards ci: ${problems.length} CI problem(s):`);
     console.error(problems.map((problem) => `  - ${problem}`).join('\n'));
     return false;
   }
-  console.log(
-    'standards secrets: the CI secrets declaration and sops-secret callers match the standards',
-  );
+  console.log('standards ci: CI secrets and GitHub Actions checks passed');
   return true;
 };
 
@@ -1273,12 +1274,12 @@ const runSourceTextCheck = (consumer: string): boolean => {
 const runCheckCommand = async (consumer: string): Promise<boolean> => {
   const driftIsClean = await runCheck(consumer);
   const integrationIsValid = await runDoctor(consumer);
-  // The structure rules describe a Bun monorepo and include the CI secrets
+  // The structure rules describe a Bun monorepo and include the CI
   // rules, which a core consumer gets on their own.
   const structureIsValid =
     (await consumerPayload(consumer)) === 'bun'
       ? await runStructure(consumer, 'consumer')
-      : await runCiSecretsCheck(consumer);
+      : await runCiCheck(consumer);
   const sourceTextIsValid = runSourceTextCheck(consumer);
   // The GitHub gate activates with the synced declaration and then fails
   // closed: once .github/settings.json exists, an unreachable API or an
