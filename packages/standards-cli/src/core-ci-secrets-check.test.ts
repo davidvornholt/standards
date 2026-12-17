@@ -76,22 +76,6 @@ it('fails check on a missing secrets/ci.yaml while automatic sync is on', () => 
   expect(result.stderr).toContain('secrets/ci.yaml: must exist');
 });
 
-it('fails check on a sops-secret caller that passes a retired input', () => {
-  const consumer = coreConsumer();
-  write(
-    consumer,
-    '.github/workflows/deploy.yml',
-    'jobs:\n  deploy:\n    steps:\n      - uses: ./.github/actions/sops-secret\n        with: { env-name: DEPLOY_TOKEN }\n',
-  );
-
-  const result = run(consumer, ['check', '--dir', consumer]);
-
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain(
-    '.github/workflows/deploy.yml still passes env-name',
-  );
-});
-
 it('refuses to seed through a symlinked secrets directory', () => {
   const up = mkTmp('core-secrets-up-');
   writeSyncManifest(up, up, [], ['sync-standards.json']);

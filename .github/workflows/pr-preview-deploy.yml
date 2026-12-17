@@ -250,7 +250,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.select.outputs.head-sha }}
           LABEL: ${{ steps.config.outputs.label }}
-          MIGRATION: ${{ steps.config.outputs.migration }}
           PLATFORM: ${{ steps.config.outputs.platform }}
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
           REPOSITORY: ${{ github.repository }}
@@ -324,9 +323,9 @@ jobs:
             capped "$member_limit" "$member" tar --extract --to-stdout --file "$tar_file" -- "$1"
           }
           # Every name the archive gives an image, without Docker Hub's
-          # implied prefix, must be exactly the preview tags, so loading it
+          # implied prefix, must be exactly the preview tag, so loading it
           # can't retag another image on the host.
-          expected=$(jq -cn --arg migration "$MIGRATION" '["pr-preview-app:build"] + if $migration == "true" then ["pr-preview-migration:build"] else [] end | sort')
+          expected='["pr-preview-app:build"]'
           extract manifest.json
           manifest=$member
           index=
@@ -395,25 +394,16 @@ jobs:
             echo "::error::The archive lacks a valid pr-preview-app:build image for $HEAD_SHA"
             exit 1
           fi
-          migration=$app
-          if [ "$MIGRATION" = true ] && ! migration=$(image_id pr-preview-migration:build); then
-            echo "::error::The archive lacks a valid pr-preview-migration:build image for $HEAD_SHA"
-            exit 1
-          fi
           rm "$tar_file"
           # Slurped, so a second JSON document fails the comparison.
           jq -se \
             --arg app "$app" \
             --arg head "$HEAD_SHA" \
-            --arg migration "$migration" \
             --argjson pr "$PR_NUMBER" \
             --arg repository "$REPOSITORY" \
-            '. == [{version: 1, repository: $repository, pullRequest: $pr, headSha: $head, images: {app: $app, migration: $migration}}]' \
+            '. == [{version: 1, repository: $repository, pullRequest: $pr, headSha: $head, images: {app: $app, migration: $app}}]' \
             "$artifact/metadata.json" >/dev/null
-          {
-            echo "app=$app"
-            echo "migration=$migration"
-          } >>"$GITHUB_OUTPUT"
+          echo "app=$app" >>"$GITHUB_OUTPUT"
 
       # The pull request can close, lose its label, or get a new head while
       # the artifact downloads and validates, so it is checked again right
@@ -463,14 +453,14 @@ jobs:
           APP_IMAGE: ${{ steps.artifact.outputs.app }}
           ARCHIVE: ${{ steps.artifact.outputs.path }}/images.tar.gz
           HEAD_SHA: ${{ steps.select.outputs.head-sha }}
-          MIGRATION_IMAGE: ${{ steps.artifact.outputs.migration }}
           PR_NUMBER: ${{ steps.select.outputs.pull-request }}
           SSH_CONFIG: ${{ steps.ssh.outputs.config }}
-        # The images travel on the forced command's stdin, so neither this job
-        # nor the host needs a registry.
+        # The image travels on the forced command's stdin, so neither this job
+        # nor the host needs a registry. Migrations run in the app image, so it
+        # is also the forced command's migration image.
         run: |
           timeout 20m ssh -F "$SSH_CONFIG" pr-preview \
-            "deploy $PR_NUMBER $APP_IMAGE $MIGRATION_IMAGE $HEAD_SHA" <"$ARCHIVE"
+            "deploy $PR_NUMBER $APP_IMAGE $APP_IMAGE $HEAD_SHA" <"$ARCHIVE"
 
       - name: Check the public preview
         id: verify

@@ -1,6 +1,6 @@
 # Set up a browser suite
 
-`apps/web` stands for the app's workspace. The steps need `@davidvornholt/standards` 0.50.0 or later in the root `package.json`, because older CLIs reject a gate that runs `test:browser`. The weekly standards sync raises the pin; otherwise raise it and run `bun install`.
+`apps/web` stands for the app's workspace.
 
 ## Serve the app on a fresh database
 

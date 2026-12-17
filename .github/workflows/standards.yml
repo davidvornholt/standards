@@ -1129,21 +1129,14 @@ jobs:
   # Nix release gate; every consumer must skip both source-only jobs.
   #
   # The live settings comparison runs here, with the workflow token and no
-  # durable credential at all. A probe against a private repository compared
-  # every read this gate performs — list rulesets, get each ruleset, list
-  # labels, and the GraphQL merge-settings and bypass-actor query — across a
-  # broker App installation token and a token carrying exactly this job's
-  # grants, and the answers were identical, including the fields GitHub
-  # withholds from both. Minting a broker token here would therefore add no
-  # visibility while decrypting the one durable App key that every consumer
-  # keeps for the weekly sync, so this job never touches it. The checkout
-  # carries the declarative settings inputs and nothing else, and the CLI that
-  # consumes the token is a published, checksum-pinned artifact installed under
-  # RUNNER_TEMP from direct, checksum-pinned release URLs, so a pull request
-  # cannot substitute the code that performs the comparison. The comparison
-  # shares this aggregator job instead of owning one because both run on the
-  # same permissionless runner with only the workflow token and no repository
-  # executable code, and a per-run job below sixty seconds of work still bills
+  # durable credential. A probe against a private repository showed that a
+  # broker App installation token gets the same answers as this job's token
+  # for every read the gate performs, so minting one would add no visibility
+  # while decrypting the App key every consumer keeps for the weekly sync. The
+  # checkout carries only the declarative settings inputs, and the CLI that
+  # consumes the token is a published release installed under RUNNER_TEMP from
+  # checksum-pinned URLs, so a pull request cannot substitute the code that
+  # performs the comparison. It shares this job because a separate job bills
   # a full runner minute in every consumer.
   #
   # A draft run skips every gate unless `draft-state` decided that it gates its
@@ -1234,12 +1227,10 @@ jobs:
       # installation token, at any permission level. The CLI reads merge
       # settings over GraphQL and verifies a declared-empty bypass list through
       # the GraphQL bypass-actor count. A declared non-empty bypass list fails
-      # closed until the check is re-run locally with admin auth. The retired
-      # PAT was user-scoped and did see those actor lists over REST, so that
-      # case is a deliberate, disclosed narrowing rather than a property of
-      # GitHub's API; no credential CI can safely hold recovers it. Actions
-      # event policies need repository Administration write even to read, so
-      # here the CLI prints a notice instead of verifying them.
+      # closed until the check is re-run locally with admin auth, because no
+      # credential CI can safely hold reads it. Actions event policies need
+      # repository Administration write even to read, so here the CLI prints a
+      # notice instead of verifying them.
       - name: Check GitHub settings
         env:
           SETTINGS_TOKEN: ${{ github.token }}

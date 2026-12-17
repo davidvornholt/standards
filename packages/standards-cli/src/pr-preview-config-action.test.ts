@@ -75,10 +75,6 @@ describe('pr-preview configuration', () => {
       'app-dockerfile': 'Dockerfile',
       'app-context': '.',
       'app-target': 'runner',
-      migration: 'false',
-      'migration-dockerfile': '',
-      'migration-context': '',
-      'migration-target': '',
       'smoke-script': 'scripts/pr-preview-smoke.sh',
       'smoke-postgres': 'true',
       'smoke-extra-roles': '',
@@ -86,17 +82,13 @@ describe('pr-preview configuration', () => {
     });
   });
 
-  it('outputs the optional migration image and prepare hook', () => {
+  it('outputs the optional prepare hook', () => {
     const { result, outputs } = readConfig({
       ...VALID,
-      migrationImage: { dockerfile: 'apps/db/Dockerfile', context: '.' },
       prepare: 'scripts/pr-preview-prepare.sh',
     });
 
     expect(result.status).toBe(0);
-    expect(outputs.migration).toBe('true');
-    expect(outputs['migration-dockerfile']).toBe('apps/db/Dockerfile');
-    expect(outputs['migration-target']).toBe('');
     expect(outputs['prepare-script']).toBe('scripts/pr-preview-prepare.sh');
   });
 
@@ -187,12 +179,12 @@ describe('pr-preview configuration errors', () => {
       'healthPath must be an absolute URL path',
     ],
     [
-      'an unknown migration image key',
+      'a separate migration image',
       {
         ...VALID,
-        migrationImage: { dockerfile: 'Dockerfile', context: '.', tag: 'x' },
+        migrationImage: { dockerfile: 'Dockerfile', context: '.' },
       },
-      'migrationImage has the unknown key "tag"',
+      'the configuration has the unknown key "migrationImage"',
     ],
   ])('rejects %s', (_label, config, message) => {
     const { result, outputs } = readConfig(config);

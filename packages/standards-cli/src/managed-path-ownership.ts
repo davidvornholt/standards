@@ -27,10 +27,8 @@ const collectPaths = async (
 };
 
 // Paths inside `rel` that the lock never recorded, so a caller can tell an
-// engine-owned tree from consumer work. An older CLI that followed a canonical
-// link materialized its whole target tree and locked every path in it; a
-// consumer's own file under the same directory is absent from the lock. Nothing
-// here follows a symlink: every entry is judged where it sits.
+// engine-owned tree from consumer work. Nothing here follows a symlink: every
+// entry is judged where it sits.
 export const unlockedPathsUnder = async (
   root: string,
   rel: string,

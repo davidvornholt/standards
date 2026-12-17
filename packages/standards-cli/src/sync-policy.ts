@@ -8,8 +8,8 @@ export const SYNC_POLICY_FILE = 'sync-standards.local.json';
 const LINE_BREAK = /[\r\n]/u;
 
 // Which standards a consumer receives: `core` for every repository, `bun` for
-// Bun workspaces, which also get core. Existing consumers are all Bun. Add-ons
-// in sync-standards.json are opt-in extras on top of either payload.
+// Bun workspaces, which also get core. Add-ons in sync-standards.json are
+// opt-in extras on top of either payload.
 export type SyncPayload = 'core' | 'bun';
 
 export type SyncPolicy = {

@@ -9,7 +9,7 @@ The canonical files live in davidvornholt/standards and are mirrored into every 
 
 A consumer receives one of two payloads, chosen by `"payload"` in `sync-standards.local.json`. `core` holds `AGENTS.md`, the language-neutral skills, the weekly sync, the standards CI workflow, and the GitHub settings, for a repository of any language. `bun`, the default, adds the Bun workspace tooling. A Bun consumer runs the CLI as `bun standards <command>`. Any other runs it from the repository root as `bash .agents/skills/standards-sync/scripts/standards.sh <command>`, which needs Bun installed but not a Bun workspace, and runs the CLI from the commit that `sync-standards.lock` records, as the Standards workflow does. `bunx @davidvornholt/standards` runs whatever version Bun resolves, so use it only for `init` in a repository without a lock.
 
-An add-on is an opt-in set of synced files on top of either payload, listed under `addons` in `sync-standards.json`. A repository selects add-ons by name in `sync-standards.local.json`, such as `"addons": ["pr-preview"]` for [pull request previews](../declarative-infra/references/pr-previews.md). Selecting one needs CLI 0.48.0 or later, because older ones reject the field. A sync adds or removes the files after the selection changes, and `check` fails until it has.
+An add-on is an opt-in set of synced files on top of either payload, listed under `addons` in `sync-standards.json`. A repository selects add-ons by name in `sync-standards.local.json`, such as `"addons": ["pr-preview"]` for [pull request previews](../declarative-infra/references/pr-previews.md). A sync adds or removes the files after the selection changes, and `check` fails until it has.
 
 | Class | How to recognize it | Where a change goes |
 | --- | --- | --- |
@@ -19,9 +19,7 @@ An add-on is an opt-in set of synced files on top of either payload, listed unde
 
 A change every consumer should get belongs upstream. A change for one consumer belongs in that consumer's extension point. Don't copy canonical logic into a project-owned file to change it locally.
 
-Sync also raises every Bun pin in a consumer's own files that is below the Bun the standards repository runs: `packageManager`, an exact or `>=` `engines.bun`, `BUN_VERSION` and `bun-version` in YAML and container files, `oven/bun` image tags with their Docker Hub digests, `.bun-version`, and `.tool-versions`. It never lowers a pin, so a consumer can run a newer Bun but not hold an older one.
-
-Sync also adds the COPY of a synced package's `package.json` to each stage of a consumer's Dockerfile or Containerfile that copies workspace manifests by name, runs `bun install`, and needs that package, and removes the COPY of a package the standards dropped. When `standards check` reports a stage that misses a workspace, run `bun standards sync`, or for a project workspace add its COPY by hand.
+Sync also edits two kinds of project-owned files. It raises every Bun pin below the Bun the standards repository runs, such as `packageManager`, `BUN_VERSION`, and `oven/bun` image tags, and never lowers one, so a consumer can run a newer Bun but not hold an older one. In each Dockerfile or Containerfile stage that copies workspace manifests by name and runs `bun install`, it adds the COPY of each synced package's `package.json` the stage needs and removes the COPY of a package the standards dropped.
 
 ## Extension points
 

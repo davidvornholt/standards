@@ -5,7 +5,6 @@ import { isContainedPath } from './contained-path';
 import { collectContainerWorkspaceProblems } from './container-workspaces';
 import { isRecord } from './github-settings-parse';
 import { readJsonFile } from './json-file';
-import { collectSopsActionCallerProblems } from './sops-action-callers';
 import { collectBunVersionProblems } from './structure-bun-version';
 import {
   BROWSER_SUITE_SCRIPT,
@@ -193,19 +192,6 @@ const inspectRootScripts = (
   });
   return [...gateProblems, ...aliasProblems];
 };
-// The core payload also ships the sops-secret action and the workflows that
-// read secrets/ci.yaml, so `check` runs these for every payload, and the
-// structure gate runs them for a Bun workspace.
-export const collectCiSecretsGateProblems = async (
-  consumer: string,
-): Promise<ReadonlyArray<string>> =>
-  (
-    await Promise.all([
-      collectCiSecretsProblems(consumer),
-      collectSopsActionCallerProblems(consumer),
-    ])
-  ).flat();
-
 export const collectStructureProblems = async (
   consumer: string,
   profile: StructureProfile,
@@ -213,7 +199,7 @@ export const collectStructureProblems = async (
   const [root, turboProblems, secretsProblems] = await Promise.all([
     readJsonFile(join(consumer, 'package.json')),
     collectTurboLintProblems(consumer),
-    collectCiSecretsGateProblems(consumer),
+    collectCiSecretsProblems(consumer),
   ]);
   if (root === null) {
     return [

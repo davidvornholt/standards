@@ -3,12 +3,6 @@
 // Standards CLI. Mirrors upstream-owned files from the
 // davidvornholt/standards template into a consumer repo and detects local
 // tampering with them. The standards-sync skill describes the ownership model.
-//
-// This bootstrap executable keeps its runtime surface minimal and does not use
-// Effect: `bunx` must be able to execute the published package before a
-// consumer has dependencies. Its strict YAML parser is a declared runtime
-// dependency. This is the documented exception to the repo's Effect standard
-// for standalone bootstrap tooling.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -49,15 +43,11 @@ import {
   withOwnPart,
 } from './own-part';
 import { runScreenshotsCommand } from './screenshots-commands';
-import { collectSopsActionCallerProblems } from './sops-action-callers';
 import { collectSourceTextProblems } from './source-text';
-import {
-  collectCiSecretsGateProblems,
-  collectStructureProblems,
-  listWorkspaces,
-} from './structure-check';
+import { collectStructureProblems, listWorkspaces } from './structure-check';
 import type { StructureProfile } from './structure-profile';
 import { hasSafeCommand } from './structure-script';
+import { collectCiSecretsProblems } from './structure-secrets';
 import {
   assertSafeRelativePath,
   loadManifest,
@@ -272,8 +262,7 @@ const writeLock = async (dir: string, lock: Lock): Promise<void> => {
   );
 };
 
-// Fetch the template into a working directory. Accepts a local path (used to
-// prove the engine before the public repo exists and in tests), a github:
+// Fetch the template into a working directory. Accepts a local path, a github:
 // shorthand, or any git URL. Remote sources default to `main`; `ref` pins a
 // tag, branch, or full commit sha instead (`git fetch` accepts all three).
 const resolveSource = (src: string, ref: string | undefined): Source => {
@@ -403,7 +392,6 @@ const mirrorPreconditionProblems = async (
   );
   return [
     ...symlinkTargetProblems(upstream, true),
-    ...(await collectSopsActionCallerProblems(consumer, upstream)),
     ...collisions.filter((problem): problem is string => problem !== null),
     ...(await leavingOwnPartProblems(
       consumer,
@@ -431,11 +419,10 @@ type PruneOutcome =
   | { readonly kind: 'retain'; readonly note: string }
   | { readonly kind: 'stale'; readonly note: string };
 
-// Two things the prune pass must never do: resolve through a symlink it (or an
-// older CLI's lock) put in the parent chain, and recursively delete a
-// destination the consumer turned into a directory. Ancestor inspection uses
-// planned canonical replacements so dry-run and application classify the same
-// stale lock entries.
+// Two things the prune pass must never do: resolve through a symlink in the
+// parent chain, and recursively delete a destination the consumer turned into
+// a directory. Ancestor inspection uses planned canonical replacements so
+// dry-run and application classify the same stale lock entries.
 const pruneOutcome = async (
   consumer: string,
   rel: string,
@@ -1256,7 +1243,7 @@ const runStructure = async (
 };
 
 const runCiSecretsCheck = async (consumer: string): Promise<boolean> => {
-  const problems = await collectCiSecretsGateProblems(consumer);
+  const problems = await collectCiSecretsProblems(consumer);
   if (problems.length > 0) {
     console.error(
       `standards secrets: ${problems.length} CI secrets problem(s):`,

@@ -1,6 +1,6 @@
 // The deploy trusts nothing in a build artifact that it hasn't checked: the
-// archive must hold exactly the preview images of the built head under
-// exactly the preview names, and the metadata must name them.
+// archive must hold exactly the preview image of the built head under
+// exactly the preview name, and the metadata must name it.
 
 import { afterEach, describe, expect, it } from 'bun:test';
 import process from 'node:process';
@@ -30,7 +30,7 @@ const LABELS = {
   [LABEL]: 'true',
 };
 const APP: PreviewImage = { tag: 'pr-preview-app:build', labels: LABELS };
-// A distinct label gives the migration image its own config and ID.
+// A distinct label gives a second image its own config and ID.
 const MIGRATION: PreviewImage = {
   tag: 'pr-preview-migration:build',
   labels: { ...LABELS, 'io.example.role': 'migration' },
@@ -38,9 +38,6 @@ const MIGRATION: PreviewImage = {
 
 type ArtifactCase = {
   readonly images?: ReadonlyArray<PreviewImage>;
-  // Whether the default branch's configuration builds a migration image; by
-  // default, whether the case has two images.
-  readonly migration?: boolean;
   readonly shape?: (ids: ReadonlyArray<string>) => ArchiveShape;
   readonly transform?: (script: string) => string;
   readonly metadata?: (ids: ReadonlyArray<string>) => unknown;
@@ -53,7 +50,7 @@ const metadataFor = (ids: ReadonlyArray<string>) => ({
   repository: REPOSITORY,
   pullRequest: 7,
   headSha: HEAD,
-  images: { app: ids[0], migration: ids[1] ?? ids[0] },
+  images: { app: ids[0], migration: ids[0] },
 });
 
 const hexOf = (id: string | undefined): string =>
@@ -105,7 +102,6 @@ const validate = (artifactCase: ArtifactCase = {}) => {
         ['GH_TOKEN', 'token'],
         ['HEAD_SHA', HEAD],
         ['LABEL', LABEL],
-        ['MIGRATION', String(artifactCase.migration ?? images.length === 2)],
         ['PLATFORM', 'linux/amd64'],
         ['PR_NUMBER', '7'],
         ['REPOSITORY', REPOSITORY],
@@ -120,28 +116,17 @@ const validate = (artifactCase: ArtifactCase = {}) => {
 };
 
 describe('pr-preview deploy artifact validation', () => {
-  it('outputs the image IDs of a valid app-only artifact', () => {
+  it('outputs the image ID of a valid artifact', () => {
     const { result, outputs, ids } = validate();
 
     expect(result.status).toBe(0);
     expect(outputs.id).toBe('55');
     expect(outputs.app).toBe(ids[0]);
-    expect(outputs.migration).toBe(ids[0]);
     expect(outputs.app).toMatch(IMAGE_ID);
   });
 
-  it('outputs a separate migration image', () => {
-    const { result, outputs, ids } = validate({ images: [APP, MIGRATION] });
-
-    expect(result.status).toBe(0);
-    expect(outputs.app).toBe(ids[0]);
-    expect(outputs.migration).toBe(ids[1]);
-    expect(ids[1]).not.toBe(ids[0]);
-  });
-
-  it('accepts the names that index.json and repositories give the images', () => {
+  it('accepts the names that index.json and repositories give the image', () => {
     const { result, outputs, ids } = validate({
-      images: [APP, MIGRATION],
       shape: (imageIds): ArchiveShape => ({
         index: {
           schemaVersion: 2,
@@ -153,16 +138,10 @@ describe('pr-preview deploy artifact validation', () => {
                 'org.opencontainers.image.ref.name': 'build',
               },
             },
-            {
-              annotations: {
-                'io.containerd.image.name': 'pr-preview-migration:build',
-              },
-            },
           ],
         },
         repositories: {
           'pr-preview-app': { build: hexOf(imageIds[0]) },
-          'pr-preview-migration': { build: hexOf(imageIds[1]) },
         },
         extraMembers: [['oci-layout', '{"imageLayoutVersion":"1.0.0"}']],
       }),
@@ -170,7 +149,6 @@ describe('pr-preview deploy artifact validation', () => {
 
     expect(result.status).toBe(0);
     expect(outputs.app).toBe(ids[0]);
-    expect(outputs.migration).toBe(ids[1]);
   });
 });
 
@@ -288,18 +266,22 @@ describe('pr-preview deploy artifact rejections', () => {
       { shape: () => ({ extraMembers: [['run.sh', 'id\n']] }) },
     ],
     [
-      'a missing migration image the configuration expects',
-      { images: [APP], migration: true },
+      'a separate migration image beside the app image',
+      { images: [APP, MIGRATION] },
     ],
     [
-      'a migration image the configuration does not expect',
-      { images: [APP, MIGRATION], migration: false },
+      'metadata that names a separate migration image',
+      {
+        metadata: (ids) => ({
+          ...metadataFor(ids),
+          images: { app: ids[0], migration: `sha256:${'0'.repeat(64)}` },
+        }),
+      },
     ],
     [
       'metadata that names another image',
       {
-        metadata: (ids) =>
-          metadataFor([`sha256:${'0'.repeat(64)}`, ...ids.slice(1)]),
+        metadata: () => metadataFor([`sha256:${'0'.repeat(64)}`]),
       },
     ],
     [

@@ -49,18 +49,6 @@ outputs:
   app-target:
     description: Build target of the app image, or empty for the last stage
     value: ${{ steps.read.outputs.app-target }}
-  migration:
-    description: true when migrations run from their own image
-    value: ${{ steps.read.outputs.migration }}
-  migration-dockerfile:
-    description: Dockerfile of the migration image, if any
-    value: ${{ steps.read.outputs.migration-dockerfile }}
-  migration-context:
-    description: Build context of the migration image, if any
-    value: ${{ steps.read.outputs.migration-context }}
-  migration-target:
-    description: Build target of the migration image, if any
-    value: ${{ steps.read.outputs.migration-target }}
   smoke-script:
     description: Bash script that smoke-tests the built images
     value: ${{ steps.read.outputs.smoke-script }}
@@ -124,12 +112,11 @@ runs:
             else
               keys_problems("the configuration";
                 ["cache", "deployKey", "domain", "healthPath", "host", "image", "label", "platform", "smoke"];
-                ["migrationImage", "prepare"])
+                ["prepare"])
               + (.host | keys_problems("host"; ["name", "publicKey", "user"]; []))
               + (.deployKey | keys_problems("deployKey"; ["file", "fingerprint", "path"]; []))
               + (.smoke | keys_problems("smoke"; ["postgres", "script"]; ["extraRoles"]))
               + (.image | image_problems("image"))
-              + (if has("migrationImage") then .migrationImage | image_problems("migrationImage") else [] end)
               + [
                   (if .domain | host_name then empty else "domain must be a lowercase DNS name, such as pr.example.com" end),
                   (if .healthPath | matches("^/[A-Za-z0-9._~/-]*$") then empty else "healthPath must be an absolute URL path, such as /api/health" end),
@@ -171,10 +158,6 @@ runs:
                 "app-dockerfile": .image.dockerfile,
                 "app-context": .image.context,
                 "app-target": (.image.target // ""),
-                migration: has("migrationImage"),
-                "migration-dockerfile": (.migrationImage.dockerfile // ""),
-                "migration-context": (.migrationImage.context // ""),
-                "migration-target": (.migrationImage.target // ""),
                 "smoke-script": .smoke.script,
                 "smoke-postgres": .smoke.postgres,
                 "smoke-extra-roles": (.smoke.extraRoles // [] | join(" ")),
