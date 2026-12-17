@@ -315,8 +315,6 @@ jobs:
             ' <<<"$manifest"
           }
           app=$(image_id pr-preview-app:build)
-          # Migrations run in the app image, so the metadata names it as the
-          # migration image too.
           jq -n \
             --arg app "$app" \
             --arg headSha "$PR_PREVIEW_HEAD_SHA" \

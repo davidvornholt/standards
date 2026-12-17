@@ -79,7 +79,7 @@ Previews come from the standards add-on `pr-preview`, which syncs `.github/workf
 ### Adopting the add-on
 
 1. Write `.github/pr-preview.json`, the smoke hook, and any prepare hook.
-2. Add `"addons": ["pr-preview"]` to `sync-standards.local.json` and run `bun standards sync`.
+2. Add `"addons": ["pr-preview"]` to `sync-standards.local.json` and run `sync` with [the command for your payload](../../standards-sync/SKILL.md).
 3. Create the `pr-preview` environment as [Workflows](#workflows) describes, and add a `.github/actionlint.yaml` ignore for `queue` in `pr-preview-deploy.yml`, which actionlint 1.7.12 doesn't know.
 4. Add the app to `previews.nix` with its deploy key, and deploy the host before the first preview deploys.
 

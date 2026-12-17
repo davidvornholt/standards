@@ -1,6 +1,6 @@
 # Why Biome
 
-The `bun` payload lints and formats with Biome, which replaced ESLint and Prettier because it was the only stable tool that both linted and formatted in one fast binary.
+The `bun` payload uses Biome to lint and format with one fast binary.
 
 Biome's weak spot is its type-aware rules, such as `noFloatingPromises`. They rely on Biome's own type inference instead of the TypeScript checker, so they resolve fewer types and have needed repeated fixes for false positives and slowdowns. Two alternatives get their types from a full checker: Oxlint's type-aware mode, which runs on TypeScript, and Bun's built-in `bun lint`, which uses `bun check`.
 
