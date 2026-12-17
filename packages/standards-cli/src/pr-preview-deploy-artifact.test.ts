@@ -3,12 +3,15 @@
 // exactly the preview name, and the metadata must name it.
 
 import { afterEach, describe, expect, it } from 'bun:test';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
 import { cleanupTmpDirs, mkTmp } from './cli-test-support';
 import {
   type ArchiveShape,
   ghFixtures,
   imageArchive,
+  PR_PREVIEW_BUILD,
   PR_PREVIEW_DEPLOY,
   type PreviewImage,
   runStep,
@@ -77,6 +80,10 @@ const validate = (artifactCase: ArtifactCase = {}) => {
       ? ([['extra.sh', new TextEncoder().encode('id\n')]] as const)
       : []),
   ]);
+  return { ...validateZip(zip, artifactCase), ids };
+};
+
+const validateZip = (zip: Uint8Array, artifactCase: ArtifactCase = {}) => {
   const gh = ghFixtures();
   gh.set(`repos/${REPOSITORY}/actions/runs/100/artifacts?name=${NAME}`, {
     artifacts: [
@@ -91,7 +98,7 @@ const validate = (artifactCase: ArtifactCase = {}) => {
     ],
   });
   gh.set(`repos/${REPOSITORY}/actions/artifacts/55/zip`, zip);
-  const run = runStep(
+  return runStep(
     {
       file: PR_PREVIEW_DEPLOY,
       step: 'Download and validate the preview artifact',
@@ -112,12 +119,45 @@ const validate = (artifactCase: ArtifactCase = {}) => {
     },
     process.env,
   );
-  return { ...run, ids };
 };
 
 describe('pr-preview deploy artifact validation', () => {
-  it('outputs the image ID of a valid artifact', () => {
-    const { result, outputs, ids } = validate();
+  it('accepts the build step’s artifact and outputs its image ID', () => {
+    const cwd = mkTmp('pr-preview-package-');
+    const { archive, ids } = imageArchive([APP], process.env);
+    writeFileSync(join(cwd, 'app.tar.gz'), archive);
+    const build = runStep(
+      {
+        file: PR_PREVIEW_BUILD,
+        step: 'Package the preview artifact',
+        cwd,
+        gh: ghFixtures(),
+        env: [
+          ['PR_PREVIEW_HEAD_SHA', HEAD],
+          ['PR_PREVIEW_PULL_REQUEST', '7'],
+          ['REPOSITORY', REPOSITORY],
+        ],
+        tools: [
+          ['git', '#!/usr/bin/env bash\necho "$PR_PREVIEW_HEAD_SHA"'],
+          [
+            'docker',
+            '#!/usr/bin/env bash\n[[ "$*" == "image save pr-preview-app:build" ]] && gzip -dc app.tar.gz',
+          ],
+        ],
+      },
+      process.env,
+    );
+    expect(build.result.status).toBe(0);
+    const { path } = build.outputs;
+    if (!path) {
+      throw new Error('The build did not output its artifact path');
+    }
+    const { result, outputs } = validateZip(
+      zipArchive([
+        ['images.tar.gz', readFileSync(join(path, 'images.tar.gz'))],
+        ['metadata.json', readFileSync(join(path, 'metadata.json'))],
+      ]),
+    );
 
     expect(result.status).toBe(0);
     expect(outputs.id).toBe('55');
