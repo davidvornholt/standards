@@ -51,7 +51,7 @@ it('passes check with a well-formed CI secrets pair', () => {
   const result = run(consumer, ['check', '--dir', consumer]);
   expect(result.stderr).toBe('');
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('standards secrets:');
+  expect(result.stdout).toContain('standards ci:');
 });
 
 it('fails check on an example that no longer mirrors secrets/ci.yaml', () => {
@@ -74,22 +74,6 @@ it('fails check on a missing secrets/ci.yaml while automatic sync is on', () => 
 
   expect(result.status).toBe(1);
   expect(result.stderr).toContain('secrets/ci.yaml: must exist');
-});
-
-it('fails check on a sops-secret caller that passes a retired input', () => {
-  const consumer = coreConsumer();
-  write(
-    consumer,
-    '.github/workflows/deploy.yml',
-    'jobs:\n  deploy:\n    steps:\n      - uses: ./.github/actions/sops-secret\n        with: { env-name: DEPLOY_TOKEN }\n',
-  );
-
-  const result = run(consumer, ['check', '--dir', consumer]);
-
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain(
-    '.github/workflows/deploy.yml still passes env-name',
-  );
 });
 
 it('refuses to seed through a symlinked secrets directory', () => {
@@ -120,3 +104,32 @@ it('refuses to seed through a symlinked secrets directory', () => {
   expect(readdirSync(shared)).toEqual([]);
   expect(existsSync(join(consumer, '.github/settings.local.json'))).toBe(false);
 });
+
+it.each([
+  ['uses: ./../outside', 'references a local action outside the repository'],
+  [
+    'name: first\nname: duplicate',
+    'must contain valid YAML with unique mapping keys',
+  ],
+])(
+  'rejects invalid nested actions during sync and check: %s',
+  (body, problem) => {
+    const consumer = coreConsumer();
+    write(
+      consumer,
+      '.github/workflows/test.yml',
+      'jobs: { test: { steps: [{ uses: ./actions/test }] } }\n',
+    );
+    write(consumer, 'actions/test/action.yml', body);
+    const up = mkTmp('invalid-action-up-');
+    writeSyncManifest(up, up, [], ['sync-standards.json', ACTION]);
+    write(up, ACTION, 'outputs: { value: { value: result } }\n');
+    const previous = readFileSync(join(consumer, ACTION), 'utf8');
+    for (const args of [['sync', '--from', up], ['check']]) {
+      const result = run(consumer, [...args, '--dir', consumer]);
+      expect(result.stderr).toContain(`actions/test/action.yml ${problem}`);
+      expect(result.status).toBe(1);
+      expect(readFileSync(join(consumer, ACTION), 'utf8')).toBe(previous);
+    }
+  },
+);

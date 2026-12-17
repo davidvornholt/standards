@@ -1,13 +1,5 @@
 # Operations
 
-## Recover an incompatible sync workflow
-
-A canonical sync workflow can require a newer CLI than the repository has installed. When it reports that the installed CLI is too old, first upgrade the exact `@davidvornholt/standards` dependency and `bun.lock` with Bun.
-
-- A consumer tracking `main` can then run `bun standards sync`.
-- A pinned consumer first updates `ref` in `sync-standards.local.json` to a release or commit that contains the repair. A plain sync without that policy change follows the old pin and cannot fetch it.
-- A consumer with `autoSync: false` does not need to expand or approve its broker App permissions until scheduled sync is re-enabled.
-
 ## Test an unpublished canonical change
 
 Sync from a local standards checkout:
@@ -27,10 +19,6 @@ Setting the Actions variable `CI_CODEBUILD_PROJECT` routes the compatible canoni
 - create a fresh build for each job and support Docker service containers;
 - have no useful service-role permissions, project secrets, persistent local cache, or trusted network route;
 - have concurrency and budget limits configured in AWS.
-
-## Local PostgreSQL credentials
-
-The PostgreSQL image applies the user, password, and database name only when it initializes the data volume. After changing them in `DATABASE_URL`, confirm that the local data can be discarded, then remove the container `<repo>-dev-postgres` and the volume `<repo>-dev-postgres-data` with Podman and run `just dev-db-start`.
 
 ## Nix package
 

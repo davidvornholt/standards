@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isRecord } from './github-settings-parse';
-import { inspectManagedPath } from './managed-files';
 import {
   countMarkerLines,
   missingMarker,
@@ -225,33 +224,9 @@ export const inspectDependabot = (raw: string): ReadonlyArray<string> => {
     : overlapProblems(config.updates.filter(isRecord));
 };
 
-// The Dependabot layout before the config became one file: a synced base, a
-// repository-owned overlay, and a merge of the two that sync generated.
-const RETIRED_DEPENDABOT_BASE = '.github/dependabot.base.yml';
-const RETIRED_DEPENDABOT_LOCAL = '.github/dependabot.local.yml';
-
-// No automatic migration: the overlay's blocks are the repository's to move.
-export const retiredDependabotLayout = async (
-  consumer: string,
-): Promise<string | null> => {
-  const found = await Promise.all(
-    [RETIRED_DEPENDABOT_BASE, RETIRED_DEPENDABOT_LOCAL].map(
-      async (rel) => (await inspectManagedPath(join(consumer, rel))) !== null,
-    ),
-  );
-  if (!found.includes(true)) {
-    return null;
-  }
-  return `${RETIRED_DEPENDABOT_BASE} and ${RETIRED_DEPENDABOT_LOCAL} are retired: ${DEPENDABOT_FILE} is now one file that sync owns down to the line "${MARKER_TEXT}", with this repository's own update blocks below it. To migrate once, add that line, indented two spaces, at the end of ${DEPENDABOT_FILE}; move the update blocks from ${RETIRED_DEPENDABOT_LOCAL} below it; delete ${RETIRED_DEPENDABOT_BASE} and ${RETIRED_DEPENDABOT_LOCAL}; then run \`bun standards sync\``;
-};
-
 export const dependabotProblems = async (
   consumer: string,
 ): Promise<ReadonlyArray<string>> => {
-  const retired = await retiredDependabotLayout(consumer);
-  if (retired !== null) {
-    return [retired];
-  }
   const path = join(consumer, DEPENDABOT_FILE);
   if (!existsSync(path)) {
     return [`${DEPENDABOT_FILE} must exist; run \`bun standards sync\``];

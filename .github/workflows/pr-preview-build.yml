@@ -1,7 +1,7 @@
 name: PR preview build
 
-# Builds the preview images of a same-repository pull request labeled
-# pr-preview against the default branch, smoke-tests them, and uploads them as
+# Builds the preview image of a same-repository pull request labeled
+# pr-preview against the default branch, smoke-tests it, and uploads it as
 # an artifact that pr-preview-deploy.yml deploys. It holds no secret and can
 # write nothing, because it runs the pull request's code. It doesn't run the
 # repository's quality gate, which would delay the preview by minutes.
@@ -222,7 +222,7 @@ jobs:
 
       - name: Warn about the missing layer cache
         if: steps.cache-login.outcome != 'success'
-        run: echo "::warning::Logging in to ghcr.io failed, so the preview images build without the layer cache"
+        run: echo "::warning::Logging in to ghcr.io failed, so the preview image builds without the layer cache"
 
       # The build writes nothing, so it uploads no build records to the
       # Actions cache and artifacts.
@@ -246,31 +246,9 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             ${{ steps.config.outputs.label }}=true
 
-      - name: Build the migration image
-        if: steps.config.outputs.migration == 'true'
-        uses: docker/build-push-action@v7
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: false
-          DOCKER_BUILD_SUMMARY: false
-        with:
-          context: ${{ steps.config.outputs.migration-context }}
-          file: ${{ steps.config.outputs.migration-dockerfile }}
-          target: ${{ steps.config.outputs.migration-target }}
-          platforms: ${{ steps.config.outputs.platform }}
-          cache-from: ${{ steps.cache-login.outcome == 'success' && format('type=registry,ref={0}', steps.config.outputs.cache) || '' }}
-          load: true
-          provenance: false
-          sbom: false
-          tags: pr-preview-migration:build
-          labels: |
-            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            ${{ steps.config.outputs.label }}=true
-
-      - name: Smoke-test the images
+      - name: Smoke-test the image
         env:
           PR_PREVIEW_APP_IMAGE: pr-preview-app:build
-          PR_PREVIEW_MIGRATION_IMAGE: ${{ steps.config.outputs.migration == 'true' && 'pr-preview-migration:build' || 'pr-preview-app:build' }}
           PR_PREVIEW_DATABASE_SOCKET: ${{ steps.database.outputs.socket }}
           PR_PREVIEW_DATABASE_URL: ${{ steps.database.outputs.url }}
           PR_PREVIEW_HEALTH_PATH: ${{ steps.config.outputs.health-path }}
@@ -310,23 +288,18 @@ jobs:
       - name: Package the preview artifact
         id: package
         env:
-          MIGRATION: ${{ steps.config.outputs.migration }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           [[ "$PR_PREVIEW_HEAD_SHA" =~ ^[0-9a-f]{40}$ && "$PR_PREVIEW_PULL_REQUEST" =~ ^[1-9][0-9]{0,5}$ ]]
           test "$(git rev-parse HEAD)" = "$PR_PREVIEW_HEAD_SHA"
-          images=(pr-preview-app:build)
-          if [ "$MIGRATION" = true ]; then
-            images+=(pr-preview-migration:build)
-          fi
           artifact=$(mktemp -d "$RUNNER_TEMP/pr-preview-artifact.XXXXXX")
           # Level 1 compresses several times faster than the default, which
           # matters more here than a slightly larger archive.
-          docker image save "${images[@]}" | gzip --fast >"$artifact/images.tar.gz"
+          docker image save pr-preview-app:build | gzip --fast >"$artifact/images.tar.gz"
           size=$(stat --format '%s' "$artifact/images.tar.gz")
           if [ "$size" -gt 1610612736 ]; then
-            echo "::error::The compressed preview images take $size bytes, more than the 1.5 GiB a preview host accepts"
+            echo "::error::The compressed preview image takes $size bytes, more than the 1.5 GiB a preview host accepts"
             exit 1
           fi
           manifest=$(tar --extract --gzip --to-stdout --file "$artifact/images.tar.gz" manifest.json)
@@ -342,17 +315,12 @@ jobs:
             ' <<<"$manifest"
           }
           app=$(image_id pr-preview-app:build)
-          migration=$app
-          if [ "$MIGRATION" = true ]; then
-            migration=$(image_id pr-preview-migration:build)
-          fi
           jq -n \
             --arg app "$app" \
             --arg headSha "$PR_PREVIEW_HEAD_SHA" \
-            --arg migration "$migration" \
             --argjson pullRequest "$PR_PREVIEW_PULL_REQUEST" \
             --arg repository "$REPOSITORY" \
-            '{version: 1, repository: $repository, pullRequest: $pullRequest, headSha: $headSha, images: {app: $app, migration: $migration}}' \
+            '{version: 1, repository: $repository, pullRequest: $pullRequest, headSha: $headSha, images: {app: $app, migration: $app}}' \
             >"$artifact/metadata.json"
           echo "path=$artifact" >>"$GITHUB_OUTPUT"
 

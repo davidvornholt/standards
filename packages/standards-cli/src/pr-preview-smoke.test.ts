@@ -250,7 +250,6 @@ const runLibrary = (commands: string, options: { healthy?: boolean } = {}) => {
         ['CALLS', calls],
         ['PATH', `${bin}:${process.env.PATH ?? ''}`],
         ['PR_PREVIEW_APP_IMAGE', 'pr-preview-app:build'],
-        ['PR_PREVIEW_MIGRATION_IMAGE', 'pr-preview-app:build'],
         ['PR_PREVIEW_HEALTH_PATH', '/api/health'],
         ['PR_PREVIEW_DATABASE_SOCKET', '/tmp/pr-preview-postgres.abc123'],
         [

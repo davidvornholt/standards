@@ -13,7 +13,7 @@
 # Synced from davidvornholt/standards as part of the pr-preview add-on; the
 # declarative-infra skill's pull request previews reference describes it.
 
-: "${PR_PREVIEW_APP_IMAGE:?}" "${PR_PREVIEW_MIGRATION_IMAGE:?}" "${PR_PREVIEW_HEALTH_PATH:?}"
+: "${PR_PREVIEW_APP_IMAGE:?}" "${PR_PREVIEW_HEALTH_PATH:?}"
 
 # The host overrides the image's user with the UID and GID 200000 plus the
 # preview's slot, so every file the image needs must work for a UID it doesn't
@@ -57,7 +57,7 @@ pr_preview_fail() {
 
 # pr_preview_one_shot <seconds> [docker run options...] -- <command...>
 #
-# Runs a command in the migration image the way the host runs migrations and
+# Runs a command in the app image the way the host runs migrations and
 # the seed, and stops it after the given time. The options add the app's
 # migration environment, such as --env=TZ=Europe/Berlin.
 pr_preview_one_shot() {
@@ -79,7 +79,7 @@ pr_preview_one_shot() {
     docker run --rm --name "$pr_preview_one_shot_container" --network=none \
     "${pr_preview_constraints[@]}" --memory=384m --cpus=0.5 \
     "${pr_preview_database[@]}" "${options[@]}" \
-    "$PR_PREVIEW_MIGRATION_IMAGE" "$@"
+    "$PR_PREVIEW_APP_IMAGE" "$@"
 }
 
 # pr_preview_migrate_and_seed [docker run options...] -- <migrate command...>

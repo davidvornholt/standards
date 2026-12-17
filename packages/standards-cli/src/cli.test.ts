@@ -71,10 +71,6 @@ const ACTIONLINT_ASSET_PATTERN =
 // action, so the gate ignores exactly these two false positives for it.
 const CLIENT_ID_LINT_IGNORE = String.raw`-ignore '^input "client-id" is not defined in action "actions/create-github-app-token@v3"\. '`;
 const APP_ID_LINT_IGNORE = String.raw`-ignore '^missing input "app-id" which is required by action "actions/create-github-app-token@v3"\. '`;
-const PINNED_STANDARDS_VERSION_PATTERN =
-  /standards_version=(?<version>\d+\.\d+\.\d+)/u;
-const MINIMUM_STANDARDS_VERSION_PATTERN =
-  /MINIMUM_STANDARDS_VERSION: "(?<version>\d+\.\d+\.\d+)"/u;
 const MAJOR_ACTION_REF = /^[^@\s]+@v\d+$/u;
 const WRITE_PERMISSION_INPUT = /permission-\S+: write/u;
 const SOURCE_REPOSITORY_CONDITION =
@@ -1321,26 +1317,6 @@ const workflowTriggerNames = (path: string): ReadonlyArray<string> => {
   return Object.keys(parsedWorkflow.on);
 };
 
-const runWorkflowVersionGuard = (version: string): RunResult => {
-  const fixture = mkTmp('sync-version-');
-  write(
-    fixture,
-    'node_modules/@davidvornholt/standards/package.json',
-    JSON.stringify({ version }),
-  );
-  return runExecutable(
-    'bash',
-    fixture,
-    [
-      '-euo',
-      'pipefail',
-      '-c',
-      workflowRunScript('Require compatible standards CLI'),
-    ],
-    { MINIMUM_STANDARDS_VERSION: '0.35.0' },
-  );
-};
-
 // A fake upstream: its own manifest, a `template/` seed dir, two managed files.
 const buildUpstream = (paths: ReadonlyArray<string> = STD_PATHS): string => {
   const up = mkTmp('sync-up-');
@@ -1892,71 +1868,6 @@ describe('Dependabot config safety in sync', () => {
     expect(read(consumer, DEPENDABOT)).toBe(
       `${DEPENDABOT_HEAD.replace('weekly', 'daily')}${OWN_UPDATES}`,
     );
-    expect(run(consumer, ['check', '--dir', consumer]).status).toBe(0);
-  });
-});
-
-describe('retired Dependabot base and overlay', () => {
-  const BASE = '.github/dependabot.base.yml';
-  const LOCAL = '.github/dependabot.local.yml';
-  const SHARED = DEPENDABOT_HEAD.replace(`${DEPENDABOT_MARKER}\n`, '');
-
-  // The layout a consumer synced before the config became one file: a locked
-  // base, the repository's overlay, and the merge sync generated from both.
-  const retiredConsumer = (up: string): string => {
-    const { consumer } = initConsumer(up);
-    const { files, ...lock } = readLock(consumer);
-    const { [DEPENDABOT]: hash = '', ...rest } = files;
-    write(
-      consumer,
-      'sync-standards.lock',
-      `${JSON.stringify({ ...lock, files: { ...rest, [BASE]: hash } }, null, 2)}\n`,
-    );
-    write(consumer, BASE, SHARED);
-    write(consumer, LOCAL, `updates:\n${OWN_UPDATES}`);
-    write(consumer, DEPENDABOT, `# GENERATED FILE\n${SHARED}${OWN_UPDATES}`);
-    return consumer;
-  };
-
-  it('fails sync and check with the migration steps and writes nothing', () => {
-    const up = buildUpstream();
-    const consumer = retiredConsumer(up);
-    const before = snapshotTree(consumer);
-
-    for (const args of [
-      ['sync', '--from', up, '--dir', consumer],
-      ['sync', '--dry-run', '--from', up, '--dir', consumer],
-      ['check', '--dir', consumer],
-    ]) {
-      const result = run(consumer, args);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`${BASE} and ${LOCAL} are retired`);
-      expect(result.stderr).toContain(
-        `move the update blocks from ${LOCAL} below it`,
-      );
-    }
-    expect(snapshotTree(consumer)).toEqual(before);
-  });
-
-  it('syncs once the repository follows the migration steps', () => {
-    const up = buildUpstream();
-    const consumer = retiredConsumer(up);
-    write(
-      consumer,
-      DEPENDABOT,
-      `# GENERATED FILE\n${SHARED}${DEPENDABOT_MARKER}\n${OWN_UPDATES}`,
-    );
-    rmSync(join(consumer, BASE));
-    rmSync(join(consumer, LOCAL));
-
-    const synced = sync(up, consumer);
-
-    expect(synced.status).toBe(0);
-    expect(synced.stdout).toContain(`stale lock entry ${BASE}`);
-    expect(read(consumer, DEPENDABOT)).toBe(`${DEPENDABOT_HEAD}${OWN_UPDATES}`);
-    const locked = Object.keys(readLock(consumer).files);
-    expect(locked).toContain(DEPENDABOT);
-    expect(locked).not.toContain(BASE);
     expect(run(consumer, ['check', '--dir', consumer]).status).toBe(0);
   });
 });
@@ -2787,30 +2698,6 @@ describe('canonical standards workflow settings security', () => {
     );
     hoistedSkipWorkflow.env = { [SETTINGS_SKIP_ENVIRONMENT]: 'true' };
     expect(() => assertSettingsTrustBoundary(hoistedSkipWorkflow)).toThrow();
-  });
-
-  // The checker downloads a published release by its hash, so it can follow a
-  // raised minimum only once that release exists: until then it trails the
-  // minimum. Raise it to the minimum, with the new hash, after the release.
-  it('pins the isolated settings checker no later than the sync workflow minimum', () => {
-    const [, installStep] = assertSettingsTrustBoundary(
-      parseWorkflow(STANDARDS_WORKFLOW),
-    );
-    const installRun = String(installStep?.run);
-    const syncWorkflow = readFileSync(SYNC_WORKFLOW, 'utf8');
-    const pinnedVersion =
-      PINNED_STANDARDS_VERSION_PATTERN.exec(installRun)?.groups?.version;
-    const minimumVersion =
-      MINIMUM_STANDARDS_VERSION_PATTERN.exec(syncWorkflow)?.groups?.version;
-    const sortable = (version = ''): string =>
-      version
-        .split('.')
-        .map((part) => part.padStart(6, '0'))
-        .join('.');
-
-    expect(pinnedVersion).toBeDefined();
-    expect(minimumVersion).toBeDefined();
-    expect(sortable(pinnedVersion) <= sortable(minimumVersion)).toBe(true);
   });
 });
 
@@ -3949,34 +3836,6 @@ describe('standards sync workflow policy', () => {
     );
     expect(output).toBe('');
   });
-
-  // A lower minor that sorts after the minimum as text, a prerelease of the
-  // minimum, the adjacent minor 0.34.0, which reads the payload manifest but
-  // not the split Dependabot config, and 0.21.0, which can't read the payload
-  // manifest, cover the SemVer gate and the version comparison.
-  it.each(['0.4.0', '0.35.0-beta.1', '0.34.0', '0.21.0'])(
-    'rejects installed CLI version %s without a policy file',
-    (version) => {
-      const result = runWorkflowVersionGuard(version);
-      expect(result.status).toBe(1);
-      expect(`${result.stdout}${result.stderr}`).toContain('::error::');
-    },
-  );
-
-  it('makes the 0.35.0 guard unconditional', () => {
-    const workflow = readFileSync(SYNC_WORKFLOW, 'utf8');
-    expect(workflow).toContain('MINIMUM_STANDARDS_VERSION: "0.35.0"');
-    expect(workflow).not.toContain(
-      "if: needs.policy.outputs.present == 'true'",
-    );
-  });
-
-  it.each(['0.35.0', '0.35.1', '1.0.0'])(
-    'accepts installed CLI version %s without a policy file',
-    (version) => {
-      expect(runWorkflowVersionGuard(version).status).toBe(0);
-    },
-  );
 });
 
 describe('standards sync workflow trigger policy', () => {

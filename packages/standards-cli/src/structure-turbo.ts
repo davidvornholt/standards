@@ -4,10 +4,11 @@ import { isRecord } from './github-settings-parse';
 
 // The root gate runs `turbo run lint` and `turbo run lint:fix`, and Turbo runs
 // a root package.json script only through a task registered as `//#<name>`.
-// A plain `lint` task targets workspace scripts, which no longer exist, so
-// Turbo runs nothing and the gate passes without linting. A cache hit also
-// skips Biome: narrowed `//#lint` inputs let CI replay main's cached pass after
-// a linted file changes, and a cached `//#lint:fix` replays instead of fixing.
+// A plain `lint` task targets workspace scripts, which workspaces never
+// declare, so Turbo runs nothing and the gate passes without linting. A cache
+// hit also skips Biome: narrowed `//#lint` inputs let CI replay main's cached
+// pass after a linted file changes, and a cached `//#lint:fix` replays instead
+// of fixing.
 const ROOT_LINT_TASK = '//#lint';
 const ROOT_LINT_FIX_TASK = '//#lint:fix';
 const LINT_TASK_NAMES: ReadonlyArray<string> = ['lint', 'lint:fix'];

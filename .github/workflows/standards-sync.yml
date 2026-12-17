@@ -24,7 +24,7 @@ name: Standards sync
 #                          workspace standards.
 #   { "addons": ["pr-preview"] }
 #                          also receive the named add-ons that
-#                          sync-standards.json offers (CLI 0.48.0 or later).
+#                          sync-standards.json offers.
 
 on:
   schedule:
@@ -179,28 +179,6 @@ jobs:
       - name: Install dependencies
         if: needs.policy.outputs.payload == 'bun'
         run: bun install --frozen-lockfile
-
-      # A consumer can receive this canonical workflow before upgrading its
-      # repo-owned package manifest. Fail before sync with an upgrade message
-      # instead of letting an older CLI fail on the payload manifest (before
-      # 0.34.0) or on the one-file Dependabot config (0.34.0) with a message
-      # that doesn't say to upgrade.
-      - name: Require compatible standards CLI
-        if: needs.policy.outputs.payload == 'bun'
-        env:
-          MINIMUM_STANDARDS_VERSION: "0.35.0"
-        run: |
-          package_path=node_modules/@davidvornholt/standards/package.json
-          installed_version=$(jq -er '.version | select(type == "string")' "$package_path")
-          if [[ ! "$installed_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Installed @davidvornholt/standards version is not a stable SemVer: $installed_version"
-            exit 1
-          fi
-          lowest_version=$(printf '%s\n%s\n' "$MINIMUM_STANDARDS_VERSION" "$installed_version" | sort -V | head -n 1)
-          if [ "$lowest_version" != "$MINIMUM_STANDARDS_VERSION" ]; then
-            echo "::error::Canonical managed-file checks require @davidvornholt/standards >= $MINIMUM_STANDARDS_VERSION; upgrade package.json and bun.lock before accepting this workflow"
-            exit 1
-          fi
 
       # Preserve the CLI before checking out a reusable branch. That branch can
       # change package scripts, Bun configuration, and dependencies. Without a

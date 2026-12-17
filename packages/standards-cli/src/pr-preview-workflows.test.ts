@@ -80,7 +80,6 @@ const QUEUE = {
 // may fail doesn't fail the job. Every step but the registry login succeeds.
 const buildStepsRun = (login: string): ReadonlyArray<string> => {
   const context = Object.fromEntries([
-    ['steps.config.outputs.migration', 'true'],
     ['steps.config.outputs.prepare-script', 'scripts/prepare.sh'],
     ['steps.config.outputs.smoke-postgres', 'true'],
     ['steps.cache-login.outcome', login],
@@ -140,7 +139,7 @@ describe('pr-preview build workflow', () => {
     const builds = steps.filter(
       (candidate) => candidate.uses === 'docker/build-push-action@v7',
     );
-    expect(builds).toHaveLength(2);
+    expect(builds).toHaveLength(1);
     for (const image of builds) {
       expect(image.env).toEqual(
         Object.fromEntries([
@@ -306,7 +305,7 @@ describe('pr-preview reconcile job', () => {
       .map((match) => match.groups?.command ?? '')
       .toSorted((left, right) => left.localeCompare(right));
     expect(commands).toEqual([
-      'deploy $PR_NUMBER $APP_IMAGE $MIGRATION_IMAGE $HEAD_SHA',
+      'deploy $PR_NUMBER $APP_IMAGE $APP_IMAGE $HEAD_SHA',
       'destroy $number',
       'destroy $PR_NUMBER',
       'destroy $PR_NUMBER',

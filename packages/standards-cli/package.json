@@ -1,6 +1,6 @@
 {
   "name": "@davidvornholt/standards",
-  "version": "0.53.0",
+  "version": "0.53.1",
   "description": "Bootstrap, synchronize, and validate davidvornholt/standards consumers",
   "license": "MIT",
   "repository": {
@@ -101,6 +101,7 @@
     "src/dev-env-transaction.ts",
     "src/dev-env.ts",
     "src/github-actions-policy.ts",
+    "src/github-actions.ts",
     "src/github-api.ts",
     "src/github-apply.ts",
     "src/github-bypass-actors.ts",
@@ -154,8 +155,7 @@
     "src/structure-workspace.ts",
     "src/sync-payload.ts",
     "src/sync-policy.ts",
-    "src/yaml-parse.ts",
-    "src/sops-action-callers.ts"
+    "src/yaml-parse.ts"
   ],
   "scripts": {
     "check-types": "tsc --noEmit",

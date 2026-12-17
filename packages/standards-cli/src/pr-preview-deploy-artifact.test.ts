@@ -1,14 +1,17 @@
 // The deploy trusts nothing in a build artifact that it hasn't checked: the
-// archive must hold exactly the preview images of the built head under
-// exactly the preview names, and the metadata must name them.
+// archive must hold exactly the preview image of the built head under
+// exactly the preview name, and the metadata must name it.
 
 import { afterEach, describe, expect, it } from 'bun:test';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import process from 'node:process';
 import { cleanupTmpDirs, mkTmp } from './cli-test-support';
 import {
   type ArchiveShape,
   ghFixtures,
   imageArchive,
+  PR_PREVIEW_BUILD,
   PR_PREVIEW_DEPLOY,
   type PreviewImage,
   runStep,
@@ -30,7 +33,7 @@ const LABELS = {
   [LABEL]: 'true',
 };
 const APP: PreviewImage = { tag: 'pr-preview-app:build', labels: LABELS };
-// A distinct label gives the migration image its own config and ID.
+// A distinct label gives a second image its own config and ID.
 const MIGRATION: PreviewImage = {
   tag: 'pr-preview-migration:build',
   labels: { ...LABELS, 'io.example.role': 'migration' },
@@ -38,9 +41,6 @@ const MIGRATION: PreviewImage = {
 
 type ArtifactCase = {
   readonly images?: ReadonlyArray<PreviewImage>;
-  // Whether the default branch's configuration builds a migration image; by
-  // default, whether the case has two images.
-  readonly migration?: boolean;
   readonly shape?: (ids: ReadonlyArray<string>) => ArchiveShape;
   readonly transform?: (script: string) => string;
   readonly metadata?: (ids: ReadonlyArray<string>) => unknown;
@@ -53,7 +53,7 @@ const metadataFor = (ids: ReadonlyArray<string>) => ({
   repository: REPOSITORY,
   pullRequest: 7,
   headSha: HEAD,
-  images: { app: ids[0], migration: ids[1] ?? ids[0] },
+  images: { app: ids[0], migration: ids[0] },
 });
 
 const hexOf = (id: string | undefined): string =>
@@ -80,6 +80,10 @@ const validate = (artifactCase: ArtifactCase = {}) => {
       ? ([['extra.sh', new TextEncoder().encode('id\n')]] as const)
       : []),
   ]);
+  return { ...validateZip(zip, artifactCase), ids };
+};
+
+const validateZip = (zip: Uint8Array, artifactCase: ArtifactCase = {}) => {
   const gh = ghFixtures();
   gh.set(`repos/${REPOSITORY}/actions/runs/100/artifacts?name=${NAME}`, {
     artifacts: [
@@ -94,7 +98,7 @@ const validate = (artifactCase: ArtifactCase = {}) => {
     ],
   });
   gh.set(`repos/${REPOSITORY}/actions/artifacts/55/zip`, zip);
-  const run = runStep(
+  return runStep(
     {
       file: PR_PREVIEW_DEPLOY,
       step: 'Download and validate the preview artifact',
@@ -105,7 +109,6 @@ const validate = (artifactCase: ArtifactCase = {}) => {
         ['GH_TOKEN', 'token'],
         ['HEAD_SHA', HEAD],
         ['LABEL', LABEL],
-        ['MIGRATION', String(artifactCase.migration ?? images.length === 2)],
         ['PLATFORM', 'linux/amd64'],
         ['PR_NUMBER', '7'],
         ['REPOSITORY', REPOSITORY],
@@ -116,32 +119,54 @@ const validate = (artifactCase: ArtifactCase = {}) => {
     },
     process.env,
   );
-  return { ...run, ids };
 };
 
 describe('pr-preview deploy artifact validation', () => {
-  it('outputs the image IDs of a valid app-only artifact', () => {
-    const { result, outputs, ids } = validate();
+  it('accepts the build step’s artifact and outputs its image ID', () => {
+    const cwd = mkTmp('pr-preview-package-');
+    const { archive, ids } = imageArchive([APP], process.env);
+    writeFileSync(join(cwd, 'app.tar.gz'), archive);
+    const build = runStep(
+      {
+        file: PR_PREVIEW_BUILD,
+        step: 'Package the preview artifact',
+        cwd,
+        gh: ghFixtures(),
+        env: [
+          ['PR_PREVIEW_HEAD_SHA', HEAD],
+          ['PR_PREVIEW_PULL_REQUEST', '7'],
+          ['REPOSITORY', REPOSITORY],
+        ],
+        tools: [
+          ['git', '#!/usr/bin/env bash\necho "$PR_PREVIEW_HEAD_SHA"'],
+          [
+            'docker',
+            '#!/usr/bin/env bash\n[[ "$*" == "image save pr-preview-app:build" ]] && gzip -dc app.tar.gz',
+          ],
+        ],
+      },
+      process.env,
+    );
+    expect(build.result.status).toBe(0);
+    const { path } = build.outputs;
+    if (!path) {
+      throw new Error('The build did not output its artifact path');
+    }
+    const { result, outputs } = validateZip(
+      zipArchive([
+        ['images.tar.gz', readFileSync(join(path, 'images.tar.gz'))],
+        ['metadata.json', readFileSync(join(path, 'metadata.json'))],
+      ]),
+    );
 
     expect(result.status).toBe(0);
     expect(outputs.id).toBe('55');
     expect(outputs.app).toBe(ids[0]);
-    expect(outputs.migration).toBe(ids[0]);
     expect(outputs.app).toMatch(IMAGE_ID);
   });
 
-  it('outputs a separate migration image', () => {
-    const { result, outputs, ids } = validate({ images: [APP, MIGRATION] });
-
-    expect(result.status).toBe(0);
-    expect(outputs.app).toBe(ids[0]);
-    expect(outputs.migration).toBe(ids[1]);
-    expect(ids[1]).not.toBe(ids[0]);
-  });
-
-  it('accepts the names that index.json and repositories give the images', () => {
+  it('accepts the names that index.json and repositories give the image', () => {
     const { result, outputs, ids } = validate({
-      images: [APP, MIGRATION],
       shape: (imageIds): ArchiveShape => ({
         index: {
           schemaVersion: 2,
@@ -153,16 +178,10 @@ describe('pr-preview deploy artifact validation', () => {
                 'org.opencontainers.image.ref.name': 'build',
               },
             },
-            {
-              annotations: {
-                'io.containerd.image.name': 'pr-preview-migration:build',
-              },
-            },
           ],
         },
         repositories: {
           'pr-preview-app': { build: hexOf(imageIds[0]) },
-          'pr-preview-migration': { build: hexOf(imageIds[1]) },
         },
         extraMembers: [['oci-layout', '{"imageLayoutVersion":"1.0.0"}']],
       }),
@@ -170,7 +189,6 @@ describe('pr-preview deploy artifact validation', () => {
 
     expect(result.status).toBe(0);
     expect(outputs.app).toBe(ids[0]);
-    expect(outputs.migration).toBe(ids[1]);
   });
 });
 
@@ -288,18 +306,22 @@ describe('pr-preview deploy artifact rejections', () => {
       { shape: () => ({ extraMembers: [['run.sh', 'id\n']] }) },
     ],
     [
-      'a missing migration image the configuration expects',
-      { images: [APP], migration: true },
+      'a separate migration image beside the app image',
+      { images: [APP, MIGRATION] },
     ],
     [
-      'a migration image the configuration does not expect',
-      { images: [APP, MIGRATION], migration: false },
+      'metadata that names a separate migration image',
+      {
+        metadata: (ids) => ({
+          ...metadataFor(ids),
+          images: { app: ids[0], migration: `sha256:${'0'.repeat(64)}` },
+        }),
+      },
     ],
     [
       'metadata that names another image',
       {
-        metadata: (ids) =>
-          metadataFor([`sha256:${'0'.repeat(64)}`, ...ids.slice(1)]),
+        metadata: () => metadataFor([`sha256:${'0'.repeat(64)}`]),
       },
     ],
     [

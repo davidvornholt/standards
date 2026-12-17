@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, posix } from 'node:path';
-import { DEPENDABOT_FILE, retiredDependabotLayout } from './dependabot';
 import { isRecord } from './github-settings-parse';
 import { listManagedFiles, type ManagedEntry } from './managed-files';
 import {
@@ -338,12 +337,6 @@ export const withPayloadPlan = async <T>(
     parts.flatMap((part) => part.seeds),
   );
   assertDisjoint([...paths, AGENTS_FILE], [...seeds.keys()]);
-  const retired = paths.includes(DEPENDABOT_FILE)
-    ? await retiredDependabotLayout(consumer)
-    : null;
-  if (retired !== null) {
-    throw new Error(retired);
-  }
   const listed = await listManagedFiles(srcDir, paths);
   const heads: ReadonlyArray<readonly [string, string]> = [
     [AGENTS_FILE, await composeAgents(srcDir, manifest, payload)],
