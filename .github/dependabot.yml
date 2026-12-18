@@ -38,6 +38,12 @@ updates:
       # 7.0.x. Lift here when Next declares support.
       - dependency-name: "typescript"
         versions: [">7.0.2"]
+      # Temporary hold: jsdom 31.1.0 and later read `interceptors.decompress`
+      # from `undici`, and Bun replaces `undici` with its own shim that lacks
+      # it, so every `new JSDOM()` under `bun test` throws. Lift here when
+      # Bun's shim provides `interceptors.decompress`.
+      - dependency-name: "jsdom"
+        versions: [">31.0.1"]
     groups:
       # Effect packages release in lockstep and peer-depend on the matching
       # `effect` version, so update them in one pull request. A major update
