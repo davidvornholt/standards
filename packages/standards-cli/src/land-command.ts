@@ -12,7 +12,7 @@ import {
 
 const LAND_USAGE = `Usage: standards land [PR_OR_BRANCH] [--no-review REASON] [--no-wait]
 
-Wait until the checks on a pull request's current head pass, squash-merge exactly that head, and delete its local branch. A pull request that no workflow checks merges at once. It refuses an open pull request unless a review-fix report covers its current head or --no-review gives a reason.
+Wait until the checks on a pull request's current head pass, squash-merge exactly that head, and delete its local branch. A pull request that no workflow checks merges at once. It refuses an open pull request unless a review-fix report covers its current head or --no-review gives a reason, and a pull request in a GitHub stack unless every pull request below it is merged.
 
 PR_OR_BRANCH is a pull request number, URL, or branch (default: the current branch's pull request).
 

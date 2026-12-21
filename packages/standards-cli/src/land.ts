@@ -68,8 +68,6 @@ export const land = async (
   if (pr.state !== 'OPEN') {
     throw new LandError(`PR #${pr.number} is ${pr.state}, not merged.`);
   }
-  // A pull request in a stack fails here rather than after the wait when it
-  // can't land.
   const stack = stackOf(context, pr.number, repo);
   const review = {
     prNumber: pr.number,

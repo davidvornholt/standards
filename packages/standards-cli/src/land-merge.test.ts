@@ -313,6 +313,9 @@ describe('standards land arguments and merge failures', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Usage: standards land [PR_OR_BRANCH]');
     expect(result.stdout).toContain("land couldn't confirm that it is");
+    expect(result.stdout).toContain(
+      'a pull request in a GitHub stack unless every pull request below it is merged',
+    );
     expect(calls(fixture)).toEqual([]);
   });
 });

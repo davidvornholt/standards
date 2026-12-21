@@ -17,7 +17,6 @@ const MERGE_POLL_MS = 2000;
 const MERGE_WAIT_MS = 300_000;
 
 export type Stack = {
-  // The stack's number, as GitHub's stack page and `gh stack` show it.
   readonly number: number;
   // The unmerged pull requests above the one land lands, bottom first.
   readonly above: ReadonlyArray<number>;
