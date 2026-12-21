@@ -18,6 +18,7 @@ import {
 } from './land-context';
 import { finishMerge } from './land-finish';
 import { postNote, reviewNote, settledNote } from './land-review';
+import { mergeInStack, stackOf } from './land-stack';
 import { waitForChecks } from './land-wait';
 import { ciDetector } from './land-workflows';
 
@@ -67,6 +68,7 @@ export const land = async (
   if (pr.state !== 'OPEN') {
     throw new LandError(`PR #${pr.number} is ${pr.state}, not merged.`);
   }
+  const stack = stackOf(context, pr.number, repo);
   const review = {
     prNumber: pr.number,
     repo,
@@ -87,16 +89,26 @@ export const land = async (
   if (finalNote !== null) {
     postNote(context, review, finalNote);
   }
+  // Someone may also have changed the stack while land waited, and GitHub
+  // would merge a pull request now below this one with it.
+  const finalStack = stack === null ? null : stackOf(context, pr.number, repo);
   // gh reports progress itself, so its output stays on the terminal.
-  const accepted = runVisibly(context, 'gh', [
-    'pr',
-    'merge',
-    String(pr.number),
-    '--repo',
-    repo.url,
-    '--squash',
-    '--match-head-commit',
-    settled.head,
-  ]);
+  const accepted =
+    finalStack === null
+      ? runVisibly(context, 'gh', [
+          'pr',
+          'merge',
+          String(pr.number),
+          '--repo',
+          repo.url,
+          '--squash',
+          '--match-head-commit',
+          settled.head,
+        ])
+      : await mergeInStack(
+          context,
+          { prNumber: pr.number, repo, head: settled.head },
+          finalStack,
+        );
   await finishMerge(context, { prNumber: pr.number, repo, accepted }, checkout);
 };

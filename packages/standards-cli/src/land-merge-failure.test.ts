@@ -43,7 +43,7 @@ describe('standards land when gh pr merge fails', () => {
     const result = land(fixture, ['123']);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toContain(
-      'gh pr merge failed, but GitHub reports PR #123 as merged.',
+      'The merge request failed, but GitHub reports PR #123 as merged.',
     );
     expect(result.stdout).toContain('PR #123 is merged as fffffff.');
     expect(mergeCalls(fixture)).toEqual([mergeCall(fixture)]);
@@ -57,7 +57,7 @@ describe('standards land when gh pr merge fails', () => {
     const result = land(fixture, ['123']);
     expect(result.status, result.stdout).toBe(1);
     expect(result.stderr).toContain(
-      'Cannot tell whether PR #123 is merged: gh pr merge failed',
+      'Cannot tell whether PR #123 is merged: the merge request failed',
     );
     expect(result.stderr).toContain('standards land 123');
     expect(branchExists(fixture)).toBe(true);

@@ -142,6 +142,8 @@ const initialGithub = (): FakeGithub => ({
   parents: {},
   onBase: [BASE_TIP],
   viewer: 'runner',
+  stack: null,
+  asyncMerge: ['pending', 'merged'],
 });
 
 // Writes bin/gh under root, which runs fakeGh under the running Bun.

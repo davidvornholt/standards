@@ -12,6 +12,11 @@ import {
   nextOf,
   ok,
 } from './land-fake-gh-graphql-test-support';
+import {
+  asyncMerge,
+  stackMembers,
+  stackNumber,
+} from './land-fake-gh-stack-test-support';
 
 const SHA_LENGTH = 40;
 const MERGE_COMMIT = 'f'.repeat(SHA_LENGTH);
@@ -73,6 +78,18 @@ export type FakeGithub = {
   onBase: Array<string>;
   // The login of the account gh is signed in to, or null to fail the lookup.
   viewer: string | null;
+  // The GitHub stack that holds the pull request, or null. Each lookup of its
+  // members, bottom first, applies the next entry; the last one stays.
+  stack: {
+    readonly number: number;
+    readonly members: Array<
+      Array<{ readonly number: number; readonly merged: boolean }>
+    >;
+  } | null;
+  // The statuses that GitHub's asynchronous merge answers with: the first
+  // when land asks for the merge, the next on each poll. The last one stays.
+  // An error status fails the poll with an error body.
+  asyncMerge: Array<string>;
 };
 
 export type FakeRun = {
@@ -273,6 +290,9 @@ const REST_ROUTES: ReadonlyArray<
   [/^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments/u, prComments],
   [/^repos\/[^/]+\/[^/]+\/actions\/runs\?/u, workflowRuns],
   [/^repos\/[^/]+\/[^/]+\/commits\/[0-9a-f]{40}$/u, commitParents],
+  [/^repos\/[^/]+\/[^/]+\/pulls\/\d+$/u, stackNumber],
+  [/^repos\/[^/]+\/[^/]+\/stacks\/\d+$/u, stackMembers],
+  [/^repos\/[^/]+\/[^/]+\/pulls\/\d+\/merge-async/u, asyncMerge],
 ];
 
 const repoView = ({ env }: Call): FakeGhResult =>
@@ -303,9 +323,11 @@ const route = (call: Call): FakeGhResult => {
   if (handler !== undefined) {
     return handler(call);
   }
+  // A write names its method before the path.
+  const path = call.args[1] === '-X' ? call.args[3] : call.args[1];
   const rest =
     call.args[0] === 'api'
-      ? REST_ROUTES.find(([path]) => path.test(call.args[1] ?? ''))
+      ? REST_ROUTES.find(([pattern]) => pattern.test(path ?? ''))
       : undefined;
   if (rest !== undefined) {
     return rest[1](call);
