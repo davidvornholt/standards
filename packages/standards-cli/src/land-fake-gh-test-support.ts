@@ -12,6 +12,11 @@ import {
   nextOf,
   ok,
 } from './land-fake-gh-graphql-test-support';
+import {
+  asyncMerge,
+  stackMembers,
+  stackNumber,
+} from './land-fake-gh-stack-test-support';
 
 const SHA_LENGTH = 40;
 const MERGE_COMMIT = 'f'.repeat(SHA_LENGTH);
@@ -274,71 +279,6 @@ const workflowRuns = ({ github, saveGithub }: Call): FakeGhResult => {
 // land asks gh's --jq for one JSON array of the commit's parents.
 const commitParents = ({ args, github }: Call): FakeGhResult =>
   json(github.parents[args[1]?.slice(-SHA_LENGTH) ?? ''] ?? [MERGE_COMMIT]);
-
-const stackNumber = ({ github }: Call): FakeGhResult =>
-  ok(github.stack === null ? '' : `${github.stack.number}\n`);
-
-// land asks gh's --jq for the members' numbers and whether each is merged.
-const stackMembers = ({ github, saveGithub }: Call): FakeGhResult => {
-  if (github.stack === null) {
-    return notFound();
-  }
-  const members = nextOf(github.stack.members);
-  saveGithub();
-  return json(members);
-};
-
-// GitHub's asynchronous merge: a head other than the pull request's fails at
-// once, and a merged status merges the pull request.
-const asyncMerge = ({
-  args,
-  pr,
-  github,
-  savePr,
-  saveGithub,
-}: Call): FakeGhResult => {
-  const submit = args[2] === 'PUT';
-  if (submit) {
-    if (!args.includes(`sha=${String(pr.headRefOid)}`)) {
-      return {
-        stdout: JSON.stringify({
-          status: 'failed',
-          details: { message: 'Pull request head branch was modified.' },
-        }),
-        stderr: 'gh: HTTP 400\n',
-        status: 1,
-      };
-    }
-    pr.mergeRequested = true;
-  }
-  if (!(submit || args[1]?.endsWith('/merge-async/u-1'))) {
-    return notFound();
-  }
-  const status =
-    (submit ? github.asyncMerge[0] : nextOf(github.asyncMerge)) ?? '';
-  if (submit && github.asyncMerge.length > 1) {
-    github.asyncMerge.shift();
-  }
-  saveGithub();
-  if (status === 'merged') {
-    Object.assign(pr, { state: 'MERGED', mergeCommit: { oid: MERGE_COMMIT } });
-  }
-  savePr();
-  if (status === 'error') {
-    return {
-      stdout: JSON.stringify({ message: 'Not Found', status: '404' }),
-      stderr: 'gh: Not Found (HTTP 404)\n',
-      status: 1,
-    };
-  }
-  return json({
-    status,
-    details:
-      status === 'failed'
-        ? { message: 'Merge conflict.' }
-        : { message: 'Merge request enqueued.', uuid: 'u-1' },
-  });
-};
 
 const REST_ROUTES: ReadonlyArray<
   readonly [RegExp, (call: Call) => FakeGhResult]
