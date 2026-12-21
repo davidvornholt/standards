@@ -91,9 +91,12 @@ export const land = async (
   if (finalNote !== null) {
     postNote(context, review, finalNote);
   }
+  // Someone may also have changed the stack while land waited, and GitHub
+  // would merge a pull request now below this one with it.
+  const finalStack = stack === null ? null : stackOf(context, pr.number, repo);
   // gh reports progress itself, so its output stays on the terminal.
   const accepted =
-    stack === null
+    finalStack === null
       ? runVisibly(context, 'gh', [
           'pr',
           'merge',
@@ -107,7 +110,7 @@ export const land = async (
       : await mergeInStack(
           context,
           { prNumber: pr.number, repo, head: settled.head },
-          stack,
+          finalStack,
         );
   await finishMerge(context, { prNumber: pr.number, repo, accepted }, checkout);
 };

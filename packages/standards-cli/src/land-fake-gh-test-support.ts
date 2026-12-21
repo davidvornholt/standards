@@ -73,13 +73,17 @@ export type FakeGithub = {
   onBase: Array<string>;
   // The login of the account gh is signed in to, or null to fail the lookup.
   viewer: string | null;
-  // The GitHub stack that holds the pull request, bottom first, or null.
+  // The GitHub stack that holds the pull request, or null. Each lookup of its
+  // members, bottom first, applies the next entry; the last one stays.
   stack: {
     readonly number: number;
-    readonly members: Array<{ readonly number: number; merged: boolean }>;
+    readonly members: Array<
+      Array<{ readonly number: number; readonly merged: boolean }>
+    >;
   } | null;
   // The statuses that GitHub's asynchronous merge answers with: the first
   // when land asks for the merge, the next on each poll. The last one stays.
+  // An error status fails the poll with an error body.
   asyncMerge: Array<string>;
 };
 
@@ -275,8 +279,14 @@ const stackNumber = ({ github }: Call): FakeGhResult =>
   ok(github.stack === null ? '' : `${github.stack.number}\n`);
 
 // land asks gh's --jq for the members' numbers and whether each is merged.
-const stackMembers = ({ github }: Call): FakeGhResult =>
-  github.stack === null ? notFound() : json(github.stack.members);
+const stackMembers = ({ github, saveGithub }: Call): FakeGhResult => {
+  if (github.stack === null) {
+    return notFound();
+  }
+  const members = nextOf(github.stack.members);
+  saveGithub();
+  return json(members);
+};
 
 // GitHub's asynchronous merge: a head other than the pull request's fails at
 // once, and a merged status merges the pull request.
@@ -301,6 +311,9 @@ const asyncMerge = ({
     }
     pr.mergeRequested = true;
   }
+  if (!(submit || args[1]?.endsWith('/merge-async/u-1'))) {
+    return notFound();
+  }
   const status =
     (submit ? github.asyncMerge[0] : nextOf(github.asyncMerge)) ?? '';
   if (submit && github.asyncMerge.length > 1) {
@@ -311,6 +324,13 @@ const asyncMerge = ({
     Object.assign(pr, { state: 'MERGED', mergeCommit: { oid: MERGE_COMMIT } });
   }
   savePr();
+  if (status === 'error') {
+    return {
+      stdout: JSON.stringify({ message: 'Not Found', status: '404' }),
+      stderr: 'gh: Not Found (HTTP 404)\n',
+      status: 1,
+    };
+  }
   return json({
     status,
     details:

@@ -4,16 +4,17 @@
 // pull request it lands, so it merges one only from the bottom of its stack.
 
 import {
+  errorMessage,
   type LandContext,
   LandError,
+  pollDelay,
   type Repository,
   run,
-  sleep,
 } from './land-context';
 
 // An asynchronous merge usually finishes within seconds.
 const MERGE_POLL_MS = 2000;
-const MERGE_POLLS = 150;
+const MERGE_WAIT_MS = 300_000;
 
 export type Stack = {
   // The stack's number, as GitHub's stack page and `gh stack` show it.
@@ -84,22 +85,31 @@ const parsed = (stdout: string): MergeResult | null => {
   }
 };
 
-// Waits for a pending merge to end. A merge still pending after the last
-// poll, or one whose poll fails, counts as accepted, so finishMerge reads the
-// pull request back to see where it stands.
+// Waits for a pending merge to end. A merge still pending at the deadline,
+// or one whose lookup fails, counts as accepted, so finishMerge reads the pull
+// request back to see where it stands.
 const poll = async (
   context: LandContext,
   status: string,
-  attempt = 1,
 ): Promise<MergeResult> => {
-  await sleep(Math.min(context.pollDelayMs, MERGE_POLL_MS));
-  const result = parsed(run(context, 'gh', ['api', status], false).stdout);
-  if (result === null) {
+  await pollDelay(context);
+  if (context.deadline !== null && Date.now() >= context.deadline) {
     return { status: 'pending' };
   }
-  return result.status === 'pending' && attempt < MERGE_POLLS
-    ? poll(context, status, attempt + 1)
-    : result;
+  try {
+    const lookup = run(context, 'gh', ['api', status], false);
+    const result = lookup.status === 0 ? parsed(lookup.stdout) : null;
+    if (result === null) {
+      context.warn(
+        `Cannot read the state of the merge: ${lookup.stderr.trim() || 'no answer'}`,
+      );
+      return { status: 'pending' };
+    }
+    return result.status === 'pending' ? poll(context, status) : result;
+  } catch (error) {
+    context.warn(`Cannot read the state of the merge: ${errorMessage(error)}`);
+    return { status: 'pending' };
+  }
 };
 
 // Squash-merges exactly head through GitHub's asynchronous merge API and
@@ -140,7 +150,14 @@ export const mergeInStack = async (
   const uuid = submitted?.details?.uuid;
   const result =
     submitted?.status === 'pending' && uuid !== undefined
-      ? await poll(context, `${path}/${uuid}`)
+      ? await poll(
+          {
+            ...context,
+            pollDelayMs: Math.min(context.pollDelayMs, MERGE_POLL_MS),
+            deadline: Date.now() + MERGE_WAIT_MS,
+          },
+          `${path}/${uuid}`,
+        )
       : submitted;
   const status = result?.status;
   if (status === 'merged' || status === 'enqueued' || status === 'pending') {

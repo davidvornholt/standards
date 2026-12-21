@@ -23,9 +23,10 @@ afterEach(() => {
   cleanupTmpDirs();
 });
 
-const inStack = (
-  members: Array<{ readonly number: number; merged: boolean }>,
-): void => {
+type Member = { readonly number: number; readonly merged: boolean };
+
+// Each lookup of the stack's members applies the next list.
+const inStack = (...members: Array<Array<Member>>): void => {
   fixture.github.stack = { number: 7, members };
 };
 
@@ -42,6 +43,9 @@ describe('standards land on a pull request in a GitHub stack', () => {
     const result = land(fixture, ['123']);
     expect(result.status, result.stderr).toBe(0);
     expect(mergeCalls(fixture)).toEqual([]);
+    expect(
+      calls(fixture, 'api', 'repos/test/repo/pulls/123/merge-async/u-1'),
+    ).toHaveLength(1);
     expect(asyncMergeCalls()).toEqual([
       [
         'api',
@@ -112,5 +116,32 @@ describe('standards land on a pull request in a GitHub stack', () => {
       "GitHub accepted PR #123 but hasn't merged it yet.",
     );
     expect(branchExists(fixture)).toBe(true);
+  });
+
+  it('refuses when the stack gains a pull request below it during the wait', () => {
+    inStack(
+      [{ number: 123, merged: false }],
+      [
+        { number: 122, merged: false },
+        { number: 123, merged: false },
+      ],
+    );
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('above unmerged #122');
+    expect(asyncMergeCalls()).toEqual([]);
+  });
+
+  it('leaves a merge whose state it cannot read to a later run', () => {
+    inStack([{ number: 123, merged: false }]);
+    fixture.github.asyncMerge = ['pending', 'error'];
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'Cannot read the state of the merge: gh: Not Found (HTTP 404)',
+    );
+    expect(result.stderr).toContain(
+      "GitHub accepted PR #123 but hasn't merged it yet.",
+    );
   });
 });
