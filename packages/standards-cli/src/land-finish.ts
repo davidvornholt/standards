@@ -15,7 +15,7 @@ import {
 
 const READ_BACK_ATTEMPTS = 3;
 
-// What land knows when `gh pr merge` returns: whether gh reported success.
+// What land knows when its merge request returns: whether GitHub accepted it.
 export type MergeAttempt = {
   readonly prNumber: number;
   readonly repo: Repository;
@@ -38,7 +38,7 @@ const readBack = async (
     if (attempt >= READ_BACK_ATTEMPTS) {
       const doubt = accepted
         ? `Cannot confirm that PR #${prNumber} is merged: reading it back failed: ${errorMessage(error)}. GitHub accepted the merge, but the PR may only be queued.`
-        : `Cannot tell whether PR #${prNumber} is merged: gh pr merge failed, and reading the PR back failed: ${errorMessage(error)}.`;
+        : `Cannot tell whether PR #${prNumber} is merged: the merge request failed, and reading the PR back failed: ${errorMessage(error)}.`;
       throw new LandError(
         `${doubt} Run \`standards land ${prNumber}\` again to check, and to clean up once it is merged.`,
         { cause: error },
@@ -69,7 +69,7 @@ export const finishMerge = async (
   }
   if (!accepted) {
     context.warn(
-      `gh pr merge failed, but GitHub reports PR #${prNumber} as merged.`,
+      `The merge request failed, but GitHub reports PR #${prNumber} as merged.`,
     );
   }
   const sha = pr.mergeCommit?.oid;
