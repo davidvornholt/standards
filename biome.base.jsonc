@@ -142,10 +142,13 @@
             // Ternaries are the only conditional expression available inside
             // JSX; banning them conflicts with idiomatic React rendering.
             "noTernary": "off",
+            // High enough not to split a file that covers one thing, low enough
+            // to stop a file from growing without end. A file that is better
+            // left whole says why in a file-level suppression at its top.
             "noExcessiveLinesPerFile": {
               "level": "error",
               "options": {
-                "maxLines": 400
+                "maxLines": 800
               }
             }
           },
@@ -590,14 +593,8 @@
       }
     },
     {
-      // Files allowed to exceed the 400-line limit. Consumers extend this list
-      // in their own biome.jsonc wrapper and document each entry.
-      "includes": [
-        "biome.base.jsonc",
-        "biome.jsonc",
-        "packages/standards-cli/src/cli.ts",
-        "packages/standards-cli/src/cli.test.ts"
-      ],
+      // One rule set per file, which can't be split.
+      "includes": ["biome.base.jsonc", "biome.jsonc"],
       "linter": {
         "rules": {
           "style": {

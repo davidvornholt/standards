@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: ships as one executable that runs before dependencies are installed.
+
 // Standards CLI. Mirrors upstream-owned files from the
 // davidvornholt/standards template into a consumer repo and detects local
 // tampering with them. The standards-sync skill describes the ownership model.
