@@ -33,6 +33,8 @@
         ".mise/config.toml",
         "biome.base.jsonc",
         "biome-plugins/no-sibling-feature-imports.grit",
+        "biome-plugins/no-tailwind-palette-classes.grit",
+        "biome-plugins/no-unasserted-accessibility-scan.grit",
         "justfile",
         "secrets.just",
         "nix/standards-bun.nix",
