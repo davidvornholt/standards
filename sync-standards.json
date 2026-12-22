@@ -32,6 +32,7 @@
         ".agents/skills/ux-ui",
         ".mise/config.toml",
         "biome.base.jsonc",
+        "biome-plugins/no-sibling-feature-imports.grit",
         "justfile",
         "secrets.just",
         "nix/standards-bun.nix",

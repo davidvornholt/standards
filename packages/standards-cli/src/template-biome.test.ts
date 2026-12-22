@@ -18,6 +18,8 @@ import { dirname, join } from 'node:path';
 const REPO_ROOT = join(import.meta.dir, '../../..');
 const BIOME = join(REPO_ROOT, 'node_modules/.bin/biome');
 const BASE = readFileSync(join(REPO_ROOT, 'biome.base.jsonc'), 'utf8');
+const PLUGIN_PATH = 'biome-plugins/no-sibling-feature-imports.grit';
+const PLUGIN = readFileSync(join(REPO_ROOT, PLUGIN_PATH), 'utf8');
 const WRAPPER = readFileSync(join(REPO_ROOT, 'template/biome.jsonc'), 'utf8');
 const WORKTREE_ENTRY = /, "!{1,2}\.claude\/worktrees"/u;
 
@@ -44,9 +46,11 @@ const buildFixture = (wrapper: string): string => {
   tmps.push(dir);
   execFileSync('git', ['-C', dir, 'init', '--quiet']);
   write(dir, 'biome.base.jsonc', BASE);
+  write(dir, PLUGIN_PATH, PLUGIN);
   write(dir, 'biome.jsonc', wrapper);
   write(dir, 'src/answer.ts', 'export const answer = 42;\n');
   write(dir, '.claude/worktrees/task/biome.base.jsonc', BASE);
+  write(dir, `.claude/worktrees/task/${PLUGIN_PATH}`, PLUGIN);
   write(dir, '.claude/worktrees/task/biome.jsonc', WRAPPER);
   write(dir, '.claude/worktrees/task/src/wip.ts', 'export const wip = 1;\n');
   return dir;
@@ -104,5 +108,41 @@ describe('Bun runtime boundaries', () => {
     const result = check(dir);
     expect(result.status).not.toBe(0);
     expect(result.output).toContain('lint/nursery/noBunModules');
+  });
+});
+
+describe('sibling feature imports', () => {
+  const Message = "A feature can't import another feature";
+  const importFrom = (file: string, statement: string): string => {
+    const dir = buildFixture(WRAPPER);
+    write(dir, file, `${statement}\n`);
+    return check(dir).output;
+  };
+
+  it.each([
+    ['apps/web/src/features/a/x.ts', "export { b } from '../b/y';"],
+    ['apps/web/src/features/a/one/x.ts', "export { b } from '../../b/y';"],
+    [
+      'apps/web/src/features/a/1/2/3/4/5/6/x.tsx',
+      "export { b } from '../../../../../../../b/y';",
+    ],
+    ['apps/web/src/features/a/x.ts', "export { b } from '@/features/b/y';"],
+    ['apps/web/src/features/a/x.ts', "export { b } from '#/features/b';"],
+    ['apps/web/src/features/a/x.ts', "import type { B } from '../b/y';"],
+    ['apps/web/src/features/a/x.ts', "export const b = import('../b/y');"],
+  ])('rejects %s: %s', (file, statement) => {
+    expect(importFrom(file, statement)).toContain(Message);
+  });
+
+  it.each([
+    ['apps/web/src/features/a/x.ts', "export { b } from './b/y';"],
+    ['apps/web/src/features/a/one/x.ts', "export { b } from '../b/y';"],
+    ['apps/web/src/features/a/one/x.ts', "export { b } from '../../a/y';"],
+    ['apps/web/src/features/a/x.ts', "export { b } from '@/features/a/y';"],
+    ['apps/web/src/features/a/x.ts', "export { b } from '../../shared/y';"],
+    ['apps/web/src/features/a/x.ts', "export { b } from '@app/features/b';"],
+    ['apps/web/src/app/x.ts', "export { b } from '../features/b/y';"],
+  ])('allows %s: %s', (file, statement) => {
+    expect(importFrom(file, statement)).not.toContain(Message);
   });
 });
