@@ -1,3 +1,5 @@
+// biome-ignore-all lint/style/noExcessiveLinesPerFile: one contract suite whose cases share filesystem fixtures and subprocess helpers.
+
 // Black-box integration tests: drive the sync CLI as a subprocess against
 // throwaway temp fixtures and assert its documented status/stdout/stderr.
 

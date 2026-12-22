@@ -16,6 +16,6 @@ Leave out anything you refuted or that isn't worth doing.
 
 Recommend the smallest fix and a regression test that fails without it.
 
-Quote any documentation or comment that breaks the documentation rule under `Cuts`. A cut doesn't block, but it gets made before the merge. Text that would lead a reader into a real failure, such as a wrong command, is a finding instead.
+Under `Cuts`, quote any documentation or comment that isn't worth what it costs its readers. A cut doesn't block, but it gets made before the merge. Text that would lead a reader into a real failure, such as a wrong command, is a finding instead.
 
 If you have no findings, say what you checked.

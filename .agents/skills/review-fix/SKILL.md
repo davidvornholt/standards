@@ -26,7 +26,7 @@ Reuse a gate that passed on this exact commit, or run it once, and fix only mech
 
 Give each reviewer the range from base to head, the pull request's description, the gate result, its kind of failure, and the other reviewers' kinds. Retry one that doesn't report. If it still doesn't report, stop, because a partial review isn't a safe basis for fixes.
 
-Reviewers propose a label for each finding, and you decide the final one. Put each `ask` to the user yourself, as AGENTS.md describes, rather than in the report.
+Reviewers propose a label for each finding, and you decide the final one. Put each `ask` to the user yourself rather than in the report.
 
 ## Fix
 
