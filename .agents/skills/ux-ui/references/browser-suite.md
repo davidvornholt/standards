@@ -4,7 +4,7 @@
 
 ## Serve the app on a fresh database
 
-`serveOnFreshDatabase` from `@davidvornholt/browser-testing/fresh-database` creates a database with a unique name on the server that `DATABASE_URL` names, lets the app migrate and seed it, starts the production server on it, and drops it when Playwright stops the server. `DATABASE_URL` must name a role that may create databases on a local or private server: locally the app's development database, in CI the Postgres service of the Standards workflow, which sets `DATABASE_URL` for the gate.
+`serveOnFreshDatabase` creates a database on the server that `DATABASE_URL` names, runs the app's production server on it, and drops it afterwards. Locally that is the development database's server, and in CI the Postgres service of the Standards workflow, which sets `DATABASE_URL`.
 
 Write `apps/web/browser/serve.ts`:
 
@@ -24,8 +24,8 @@ await serveOnFreshDatabase({
 });
 ```
 
-- `prepare` runs the app's own migrations and writes the made-up data the journeys start from, through the app's own repositories where they exist.
-- `command` starts the production build, the same way the app starts in production. The server gets `DATABASE_URL` set to the fresh database, plus the variables in `environment`. Pass a function of the database's URL to `environment` to replace `DATABASE_URL`, such as with a restricted role.
+- Seed the made-up data the journeys start from through the app's own repositories where they exist.
+- Start the server the same way as in production.
 - Choose a port that no dev server or other app's suite uses, because suites of different apps can run on one machine at once.
 
 Write `apps/web/playwright.config.ts`:
@@ -38,8 +38,6 @@ export default createBrowserTestConfig({
   webServerCommand: 'bun --env-file=.env.local browser/serve.ts',
 });
 ```
-
-The configuration runs `browser/*.browser.ts`, starts the web server, and stops it with SIGTERM so `serve.ts` can drop its database. `--env-file=.env.local` gives a local run the development `DATABASE_URL`, and in CI, where the file doesn't exist, the workflow's variable applies.
 
 ## Wire the scripts
 

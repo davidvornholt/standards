@@ -13,7 +13,11 @@
   "files": {
     "ignoreUnknown": false
   },
-  "plugins": ["./biome-plugins/no-sibling-feature-imports.grit"],
+  "plugins": [
+    "./biome-plugins/no-sibling-feature-imports.grit",
+    "./biome-plugins/no-tailwind-palette-classes.grit",
+    "./biome-plugins/no-unasserted-accessibility-scan.grit"
+  ],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",

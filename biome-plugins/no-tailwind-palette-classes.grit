@@ -1,0 +1,15 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects Tailwind's default palette, such as `text-blue-400`, in any string
+// outside tests, so components take their colors from the theme's semantic
+// tokens. Synced from davidvornholt/standards.
+or {
+  JsStringLiteralExpression() as $text,
+  JsxString() as $text,
+  JsTemplateExpression() as $text
+} where {
+  ! $filename <: r".*\.test\.[jt]sx?",
+  $text <: r"(?s)(?:.*[\s:\"'`!])?(?:bg|text|border(?:-[xytrblse])?|ring|ring-offset|inset-ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration|shadow|inset-shadow|drop-shadow|placeholder)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)-(?:50|[1-9]00|950)\b.*",
+  register_diagnostic(span=$text, message="Tailwind's default palette bypasses the app's theme. Use a semantic color token, and add one to the theme if none fits.", severity="error")
+}

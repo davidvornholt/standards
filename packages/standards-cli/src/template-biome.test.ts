@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -18,8 +19,7 @@ import { dirname, join } from 'node:path';
 const REPO_ROOT = join(import.meta.dir, '../../..');
 const BIOME = join(REPO_ROOT, 'node_modules/.bin/biome');
 const BASE = readFileSync(join(REPO_ROOT, 'biome.base.jsonc'), 'utf8');
-const PLUGIN_PATH = 'biome-plugins/no-sibling-feature-imports.grit';
-const PLUGIN = readFileSync(join(REPO_ROOT, PLUGIN_PATH), 'utf8');
+const PLUGINS = 'biome-plugins';
 const WRAPPER = readFileSync(join(REPO_ROOT, 'template/biome.jsonc'), 'utf8');
 const SCHEMA_VERSION = /biomejs\.dev\/schemas\/(?<version>[^/]+)\//u;
 const WORKTREE_ENTRY = /, "!{1,2}\.claude\/worktrees"/u;
@@ -47,11 +47,17 @@ const buildFixture = (wrapper: string): string => {
   tmps.push(dir);
   execFileSync('git', ['-C', dir, 'init', '--quiet']);
   write(dir, 'biome.base.jsonc', BASE);
-  write(dir, PLUGIN_PATH, PLUGIN);
+  cpSync(join(REPO_ROOT, PLUGINS), join(dir, PLUGINS), { recursive: true });
   write(dir, 'biome.jsonc', wrapper);
   write(dir, 'src/answer.ts', 'export const answer = 42;\n');
   write(dir, '.claude/worktrees/task/biome.base.jsonc', BASE);
-  write(dir, `.claude/worktrees/task/${PLUGIN_PATH}`, PLUGIN);
+  cpSync(
+    join(REPO_ROOT, PLUGINS),
+    join(dir, '.claude/worktrees/task', PLUGINS),
+    {
+      recursive: true,
+    },
+  );
   write(dir, '.claude/worktrees/task/biome.jsonc', WRAPPER);
   write(dir, '.claude/worktrees/task/src/wip.ts', 'export const wip = 1;\n');
   return dir;
@@ -112,6 +118,12 @@ describe('Bun runtime boundaries', () => {
   });
 });
 
+const checkFile = (file: string, statement: string): string => {
+  const dir = buildFixture(WRAPPER);
+  write(dir, file, `${statement}\n`);
+  return check(dir).output;
+};
+
 describe('Biome version pins', () => {
   // A `$schema` of another version only draws a notice from Biome, so the gate
   // would pass with an upgrade applied to some of these files.
@@ -141,11 +153,6 @@ describe('Biome version pins', () => {
 
 describe('sibling feature imports', () => {
   const Message = "A feature can't import another feature";
-  const importFrom = (file: string, statement: string): string => {
-    const dir = buildFixture(WRAPPER);
-    write(dir, file, `${statement}\n`);
-    return check(dir).output;
-  };
 
   it.each([
     ['apps/web/src/features/a/x.ts', "export { b } from '../b/y';"],
@@ -159,7 +166,7 @@ describe('sibling feature imports', () => {
     ['apps/web/src/features/a/x.ts', "import type { B } from '../b/y';"],
     ['apps/web/src/features/a/x.ts', "export const b = import('../b/y');"],
   ])('rejects %s: %s', (file, statement) => {
-    expect(importFrom(file, statement)).toContain(Message);
+    expect(checkFile(file, statement)).toContain(Message);
   });
 
   it.each([
@@ -171,6 +178,45 @@ describe('sibling feature imports', () => {
     ['apps/web/src/features/a/x.ts', "export { b } from '@app/features/b';"],
     ['apps/web/src/app/x.ts', "export { b } from '../features/b/y';"],
   ])('allows %s: %s', (file, statement) => {
-    expect(importFrom(file, statement)).not.toContain(Message);
+    expect(checkFile(file, statement)).not.toContain(Message);
+  });
+});
+
+describe('Tailwind palette classes', () => {
+  const Message = "Tailwind's default palette bypasses the app's theme";
+
+  it.each([
+    'export const A = () => <p className="p-2 text-blue-400">a</p>;',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the fixture's own template literal.
+    'export const a = (b: string) => `hover:bg-red-50/50 ${b}`;',
+    "export const a = ['p-2', 'dark:!border-x-zinc-950'];",
+  ])('rejects %s', (statement) => {
+    expect(checkFile('src/a.tsx', statement)).toContain(Message);
+  });
+
+  it.each([
+    "export const a = 'bg-surface text-primary-400 size-400';",
+    "export const a = 'my-text-blue-400 text-blue-4000 text-blue-ish';",
+  ])('allows %s', (statement) => {
+    expect(checkFile('src/a.tsx', statement)).not.toContain(Message);
+  });
+});
+
+describe('accessibility scans without an assertion', () => {
+  const Message = "This scan's result is unused";
+
+  it.each([
+    'await scanWcag22AaViolations(page);',
+    'scanWcag22AaViolations(page);',
+  ])('rejects %s', (statement) => {
+    expect(checkFile('src/a.ts', statement)).toContain(Message);
+  });
+
+  it.each([
+    'expect(await scanWcag22AaViolations(page)).toEqual([]);',
+    'export const violations = await scanWcag22AaViolations(page);',
+    'export const scan = () => scanWcag22AaViolations(page);',
+  ])('allows %s', (statement) => {
+    expect(checkFile('src/a.ts', statement)).not.toContain(Message);
   });
 });

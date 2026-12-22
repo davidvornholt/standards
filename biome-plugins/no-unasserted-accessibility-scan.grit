@@ -1,0 +1,13 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects a scan whose result nothing reads. scanWcag22AaViolations returns the
+// violations instead of failing the test, so such a call checks no
+// accessibility. Synced from davidvornholt/standards.
+JsExpressionStatement(expression=$scan) where {
+  $scan <: or {
+    `scanWcag22AaViolations($_)`,
+    `await scanWcag22AaViolations($_)`
+  },
+  register_diagnostic(span=$scan, message="This scan's result is unused, so it checks no accessibility. Write expect(await scanWcag22AaViolations(page)).toEqual([]).", severity="error")
+}
