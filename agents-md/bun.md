@@ -1,7 +1,3 @@
-## Package management
-
-Use Bun only, at the exact version declared by the root `packageManager`.
-
 ## Architecture
 
 - App code lives in `apps/*`. Business logic belongs in `src/features/<domain>` and app-wide infrastructure in `src/shared`. Code used by one app stays in that app unless it has an intentional shared contract.
@@ -10,7 +6,7 @@ Use Bun only, at the exact version declared by the root `packageManager`.
 
 ## Workspace scripts
 
-Operational scripts belong in the owning workspace's `package.json`. Root scripts stay minimal: the quality gates, including `lint` and `lint:fix`, plus a few filtered Turbo aliases that are actually useful. Biome lints the whole repository once from the root, so workspaces don't declare lint scripts. Canonical repo-spanning workflows and convenience recipes live in the root `justfile`, and project-specific recipes in `local.just`.
+Operational scripts belong in the owning workspace's `package.json`. The root has only the quality gates and a few filtered Turbo aliases that are actually useful. Project-specific recipes go in `local.just`.
 
 ## Effect standards
 
