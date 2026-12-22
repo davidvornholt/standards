@@ -1,23 +1,21 @@
 # Bootstrapping a host repo
 
-Bootstrap only when a host or zone has no infrastructure home yet. Connecting an app to an existing server is not a bootstrap: it is an app module plus an [app-release](app-release.md) unit in that host's home. Before laying anything out, inspect the existing infrastructure and keep what works.
+Bootstrap only when a host or zone has no infrastructure home yet. Connecting an app to an existing server takes only an app module and an [app-release](app-release.md) unit in that host's home. Before laying anything out, inspect the existing infrastructure and keep what works.
 
-Reuse means copying. Copy the patterns below into the host repo and adapt them, and improve the patterns here, upstream, instead of creating infrastructure flakes or modules that several repos depend on. The one shared module is app-release.
+[davidvornholt/personal-infra](https://github.com/davidvornholt/personal-infra) follows the decisions below. Copy what you need from it and adapt it. Don't create infrastructure flakes or modules that several repositories depend on: the app-release module is the only shared one.
 
-A dedicated infra repo isn't a Bun workspace, so it takes the core payload. Before laying out the infrastructure, follow [Repository outside Bun](https://github.com/davidvornholt/standards/blob/main/docs/adoption.md#repository-outside-bun), which selects the payload and runs `init`. After `init`, run the CLI as `bash .agents/skills/standards-sync/scripts/standards.sh` wherever this skill writes `bun standards`. Add the Nix and OpenTofu Dependabot update blocks to `.github/dependabot.yml`: the core payload doesn't ship that file, so the repo writes its own, and a repo that does receive it puts the blocks below the `# Project-specific updates` line at the end.
+A dedicated infrastructure repository takes the core payload, set up as [Repository outside Bun](https://github.com/davidvornholt/standards/blob/main/docs/adoption.md#repository-outside-bun) describes. That payload has no Dependabot configuration, so write one with the Nix and OpenTofu updates.
 
 ## Layout
 
 ```
 infra/
   flake.nix
-  flake.lock
-  treefmt.nix
   modules/
     base.nix            # server profile baseline
-    apps/               # host-specific services, <repo>.apps.<name>, each with enable
+    apps/               # one module per service, <repo>.apps.<name>, each with enable
   hosts/<name>/
-    configuration.nix   # composition + profile parameters; no app logic
+    configuration.nix   # composition and profile parameters, no app logic
     hardware-configuration.nix
     disko.nix
     secrets.yaml        # SOPS-encrypted
@@ -27,102 +25,49 @@ infra/
 
 ## Host names
 
-- Name each host `<env>-<index>`, such as `prod-1`, even in a single-server repo. The index makes replacement routine: build `prod-2` beside `prod-1`, migrate, and retire `prod-1`, with no rename.
-- Use the same name for `nixosConfigurations.<name>`, `deploy.nodes.<name>`, `hosts/<name>/`, and `networking.hostName`.
-- Set `networking.domain` to the primary domain the host serves. Manage a DNS record `<name>.<domain>` for the machine in the tofu stack and use it as `deploy.nodes.<name>.hostname`.
-- Do not add a stable machine alias such as `server.<domain>`. Product domains are the durable names and repoint at cutover.
+- Name each host `<env>-<index>`, such as `prod-1`, even when there is only one, so a replacement is `prod-2` beside it rather than a rename. Use that name for `nixosConfigurations`, `deploy.nodes`, the folder in `hosts/`, and `networking.hostName`.
+- Manage a DNS record `<name>.<primary domain>` for the machine and deploy to it. Don't add a stable alias such as `server.<domain>`, because product domains are the names that move to the new host.
 
 ## Flake
 
-- Inputs are `nixpkgs` on a NixOS release branch, `deploy-rs`, `disko`, `sops-nix`, `treefmt-nix`, and `standards` pinned as `github:davidvornholt/standards/<commit>` for the [app-release module](app-release.md#host-module). Every other input follows `nixpkgs`.
-- `checks` holds the treefmt check, each host's `config.system.build.toplevel`, and `deploy-rs.lib.${system}.deployChecks self.deploy`.
-- Pin third-party images in a digest manifest beside the flake ([vendor images](vendor-images.md)). Modules read it with `builtins.fromJSON (builtins.readFile <path>)`, derive `repository@digest`, and validate required pins during evaluation, so `nix flake check` checks the configuration that deploys. Do not add empty non-deploy fallbacks.
+- Inputs are `nixpkgs` on a NixOS release branch, `deploy-rs`, `disko`, `sops-nix`, `treefmt-nix`, and `standards` pinned to a commit. Every other input follows `nixpkgs`.
+- `checks` holds the treefmt check, each host's toplevel, and deploy-rs's own checks.
+- Third-party images come from the [vendor image manifest](vendor-images.md), which modules read and validate during evaluation, so `nix flake check` checks what deploys.
 
 ## Server profile
 
-Every new host imports the baseline in `modules/base.nix`, and diverging from it is a decision recorded in the host repo. Beyond the usual NixOS hardening and housekeeping, the baseline fixes these choices:
+- Root's authorized keys are only the CI deploy keys. People log in as an admin user.
+- The firewall opens TCP 22, 80, and 443, and only Caddy publishes services. Record any further port as a decision in the host repository.
+- Containers run on Podman. A daily `podman image prune --all` removes images built more than a week ago. A host with [delivered images](app-release.md#host-module) leaves it out, because the app-release module brings a prune that keeps the images a rollback needs.
+- PostgreSQL runs on the host and is reachable only locally. Each app's database belongs to the role of the same name, and the app's system user authenticates as that role over the socket by peer authentication, without a password. An hourly dump goes to a directory that `postgres` owns.
+- A GitHub Actions runner needs `programs.nix-ld` with its variables in the runner's environment, because prebuilt actions need a dynamic loader.
 
-- Root's authorized keys are only the CI deploy keys. People log in as an admin user in `wheel` and `podman`.
-- The firewall opens only TCP 22, 80, and 443. Only Caddy publishes services, and every further port is a decision recorded in the host repo.
-- Containers run on Podman, with DNS enabled on the default network.
-- A `podman-image-prune` oneshot at idle priority runs `podman image prune --all --force --filter until=168h` from a daily timer with `Persistent = true` and `RandomizedDelaySec = "30m"`. Every Podman host needs it, even when other collectors run, except a host with an app-release unit whose images are [delivered](app-release.md#image-delivery): it removes this service and timer, and the module's `app-release-image-prune` keeps the images app-release owns, because the host cannot pull them again. The filter goes by image creation time, not last use, so a rollback may pull a retired image again.
-- A PostgreSQL host runs an hourly `pg_dump --format=custom` timer into a `postgres`-owned directory, with retention.
-- A GitHub Actions runner host uses `services.github-runners.<name>` with a SOPS-provided token, systemd CPU and memory caps, and `programs.nix-ld.enable = true` with `NIX_LD` and `NIX_LD_LIBRARY_PATH` in the runner environment, because prebuilt actions binaries need a dynamic loader.
-
-### PostgreSQL (peer auth per app)
-
-PostgreSQL is host-managed and local-only. Each app database is owned by the role of the same name, and listed system users peer-authenticate as that role over the socket. Sockets never use passwords, and loopback TCP uses scram. Start from this wiring:
-
-```nix
-{ config, lib, ... }:
-let
-  appDatabases = [ "my_app" ]; # database name == role name
-  appSystemUsers = [ "my-app" "david" ]; # may peer-auth as any app role
-  databaseSystemUsers = { }; # per-DB override, e.g. { app_pr_47 = [ "app-pr-47" ]; }
-  databases = lib.unique (appDatabases ++ lib.attrNames databaseSystemUsers);
-  usersFor = db: databaseSystemUsers.${db} or appSystemUsers;
-in {
-  services.postgresql = {
-    enable = true;
-    ensureDatabases = databases;
-    ensureUsers = map (name: {
-      inherit name;
-      ensureDBOwnership = true;
-    }) databases;
-    authentication = lib.mkForce ''
-      local all postgres peer
-      ${lib.concatMapStringsSep "\n"
-      (name: "local ${name} ${name} peer map=${name}") databases}
-      local all all peer
-      host all all 127.0.0.1/32 scram-sha-256
-      host all all ::1/128 scram-sha-256
-    '';
-    identMap = lib.concatMapStringsSep "\n" (db:
-      lib.concatMapStringsSep "\n" (user: "${db} ${user} ${db}")
-      (usersFor db)) databases;
-  };
-}
-```
-
-## Host secrets
-
-[Secrets bootstrap](secrets.md) covers identities, `.sops.yaml`, and CI. A host decrypts its `secrets.yaml` with its SSH host key, so add `ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub` as a recipient of that file's creation rule, re-encrypt the file for it with `updatekeys` as [Commands](secrets.md#commands) shows, and set `sops.age.sshKeyPaths = [ "/etc/ssh/ssh_host_ed25519_key" ]`.
+A host decrypts its `secrets.yaml` with its SSH host key. Add the output of `ssh-to-age < /etc/ssh/ssh_host_ed25519_key.pub` to that file's creation rule, and [re-encrypt it](secrets.md).
 
 ## OpenTofu root stacks
 
-- Each stack is one directory under `opentofu/<stack>/` with its own state. Write resources inline, without shared child modules.
-- Declare an empty `backend "s3" {}` and configure providers empty, such as `provider "cloudflare" {}`. The workflow or environment injects backend configuration and credentials. R2 is S3-compatible.
-- Non-secret identifiers, such as zone IDs, are plain `locals`.
-- DNS records default to `ttl = 1` (automatic) and `proxied = false`.
+- Each stack is one directory with its own state and inline resources, without shared child modules.
+- Declare `backend "s3" {}` and providers empty, because the workflow injects their configuration and credentials. Non-secret identifiers, such as zone IDs, are plain `locals`.
+- DNS records default to `ttl = 1` and `proxied = false`.
 
 ## Nix binary cache
 
-A repo whose trusted CI builds and deploys NixOS closures uses a private, signed binary cache: Cloudflare R2 when the repo already has a Cloudflare stack, otherwise any backend with the same trust and access boundaries.
+A repository whose CI builds and deploys NixOS closures uses a private, signed binary cache, on Cloudflare R2 when it already has a Cloudflare stack.
 
-- Declare the bucket in the host's infrastructure home as a data-bearing resource, before any workflow references it.
-- Validation holds a bucket-scoped read/write credential and the signing key. Deployment holds a read-only credential and neither of those. Workflow configuration contains only the signing key's public half.
-- Validation substitutes from the cache, runs the full Nix gate, then signs and copies the closure of every check output. A failed or partial copy fails validation, which blocks deployment.
-- Deployment waits for validation of the exact main-branch commit and substitutes that closure instead of rebuilding.
-- The bucket is never publicly readable, which for R2 means no `r2.dev` hostname and no custom domain. Verify this through the provider API in PR validation and again before deployment.
-
-## Deploy downtime
-
-A `recreate` app, a changed third-party container, and a Caddy restart interrupt service briefly. That is the accepted default. A host that cannot accept it records the decision and its wiring in the host repo.
+- The bucket is a data-bearing resource of the host's home, declared before a workflow uses it. It is never publicly readable, which for R2 means no `r2.dev` hostname and no custom domain, and CI verifies that.
+- Validation holds the write credential and the signing key, and signs and uploads the closure of every check. A failed upload fails validation. Deployment holds only a read credential, waits for validation of its exact commit, and downloads that closure instead of rebuilding.
 
 ## Private registry access
 
-Workflows read private GHCR packages with their job-scoped `GITHUB_TOKEN`, but a host cannot. Outside Actions, GHCR accepts only a classic personal access token, which can't be limited to one package and reads every private package its owner can read, including those of organizations. So a host never pulls private images and holds no registry credential. App-release units with private images use [`imageDelivery = "ssh"`](app-release.md#image-delivery), and [PR previews](pr-previews.md#workflows) stream their archives.
+A host never pulls private images and holds no registry credential. Outside Actions, GHCR accepts only a classic personal access token, which reads every private package its owner can read. App-release units use `imageDelivery = "ssh"` instead, and [previews](pr-previews.md) stream their archives.
 
-A host pulls only public images, anonymously:
+For public images, every pull names an authentication file that contains exactly `{"auths":{}}`, through `--authfile`, `REGISTRY_AUTH_FILE`, or app-release's `registryAuthFile`, so Podman never falls back to credentials it finds on the host.
 
-- The host creates the root-owned `0600` file `/run/containers/auth/anonymous.json` containing exactly `{"auths":{}}`.
-- Every pull names that file, so Podman never falls back to ambient Podman or Docker credentials. Container and migration units that pull set `REGISTRY_AUTH_FILE` and pass `--authfile`, and app-release units that pull set `registryAuthFile`.
+## Install and deploy
 
-## Install and convergence
-
-- First install uses nixos-anywhere with the disko layout, or a NixOS installer plus `disko`. Capture `hardware-configuration.nix` from the target, then add the host key as a recipient and re-encrypt the host's secrets before the first deployment.
-- A main-branch workflow converges the hosts. It runs `nix run .#deploy-rs` with a deploy SSH key that only CI holds, only against hosts whose system closure changed, and runs `tofu apply` gated on the plan job. App releases do not pass through it.
-- deploy-rs rolls back inside its SSH session, and that rollback dies when deploy-rs disconnects, which can leave a host half-switched with units stopped. After a failed deployment the workflow therefore waits for deploy-rs on the host to exit, points the system profile back at the pre-deployment system if deploy-rs did not, and activates it again in a `systemd-run` unit, which outlives the session. The job still fails.
-- After a successful deployment to a host with app-release units, the workflow runs `app-release check` there with the deploy key. A failing check fails the job without a restore, because the activation succeeded. It is also the only deployment signal for a running recreate app that fails its health check, which the activation's reconcile does not restart.
-- PR workflows run only the validation gates, with read-only credentials or `-backend=false`.
-- `.github/settings.json` protects the default branch, so require the infra PR gates as status checks in a `.github/settings.local.json` ruleset.
+- Install with nixos-anywhere, or a NixOS installer and `disko`. Capture `hardware-configuration.nix` from the target, and add its host key to the secrets before the first deployment.
+- A main-branch workflow deploys each host whose closure changed with deploy-rs and applies OpenTofu after its plan. Only CI holds the deploy key. Pull request workflows only validate, with read-only credentials.
+- deploy-rs rolls back inside its SSH session, and the rollback dies when deploy-rs disconnects, which can leave a host half switched. So after a failed deployment, the workflow waits for deploy-rs on the host to exit, points the system profile back at the previous system if needed, and activates it in a `systemd-run` unit, which outlives the session.
+- After a successful one, it runs `app-release check`, whose failure fails the job without a restore.
+- Require the infrastructure checks in a `.github/settings.local.json` ruleset.
+- Short interruptions from a container or Caddy restart are accepted. A host that can't accept them records that decision and its wiring.

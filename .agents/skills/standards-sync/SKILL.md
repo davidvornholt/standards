@@ -5,11 +5,7 @@ description: Use when changing a file the standards sync manages (listed in `syn
 
 # Standards sync
 
-The canonical files live in davidvornholt/standards and are mirrored into every consumer repository. A consumer's copy of a synced file is read-only: the next sync overwrites any local edit, and `standards check` reports it as drift against `sync-standards.lock`. So before editing, find which class the path belongs to.
-
-A consumer receives one of two payloads, chosen by `"payload"` in `sync-standards.local.json`. `core` holds `AGENTS.md`, the language-neutral skills, the weekly sync, the standards CI workflow, and the GitHub settings, for a repository of any language. `bun`, the default, adds the Bun workspace tooling. A Bun consumer runs the CLI as `bun standards <command>`. Any other runs it from the repository root as `bash .agents/skills/standards-sync/scripts/standards.sh <command>`, which needs Bun installed but not a Bun workspace, and runs the CLI from the commit that `sync-standards.lock` records, as the Standards workflow does. `bunx @davidvornholt/standards` runs whatever version Bun resolves, so use it only for `init` in a repository without a lock.
-
-An add-on is an opt-in set of synced files on top of either payload, listed under `addons` in `sync-standards.json`. A repository selects add-ons by name in `sync-standards.local.json`, such as `"addons": ["pr-preview"]` for [pull request previews](../declarative-infra/references/pr-previews.md). A sync adds or removes the files after the selection changes, and `check` fails until it has.
+The canonical files live in davidvornholt/standards and are mirrored into every consumer repository. A consumer's copy is read-only: the next sync overwrites a local edit, and `standards check` reports it as drift. So before editing, find which class the path belongs to:
 
 | Class | How to recognize it | Where a change goes |
 | --- | --- | --- |
@@ -17,9 +13,15 @@ An add-on is an opt-in set of synced files on top of either payload, listed unde
 | Project-owned | Seeded once by `init` from `template/`, or an extension point below | The consumer, freely |
 | Generated | Rebuilt by the CLI, such as `sync-standards.lock` | Its inputs, then regenerate |
 
-A change every consumer should get belongs upstream. A change for one consumer belongs in that consumer's extension point. Don't copy canonical logic into a project-owned file to change it locally.
+A change that every consumer should get belongs upstream, and a change for one consumer in that consumer's extension point. Don't copy canonical logic into a project-owned file to change it locally.
 
-Sync also edits two kinds of project-owned files. It raises every Bun pin below the Bun the standards repository runs, such as `packageManager`, `BUN_VERSION`, and `oven/bun` image tags, and never lowers one, so a consumer can run a newer Bun but not hold an older one. In each Dockerfile or Containerfile stage that copies workspace manifests by name and runs `bun install`, it adds the COPY of each synced package's `package.json` the stage needs and removes the COPY of a package the standards dropped.
+`sync-standards.local.json` selects what a consumer receives. `"payload"` is `bun`, the default, or `core`, for a repository in any language, which leaves out the Bun workspace tooling. `"addons"` names opt-in sets of files, such as `pr-preview` for [pull request previews](../declarative-infra/references/pr-previews.md).
+
+Sync also edits two kinds of project-owned files. It raises Bun pins that are below the Bun the standards run, and never lowers one. In Dockerfiles that copy workspace manifests by name, it keeps the COPY lines of the synced packages up to date.
+
+## Running the CLI
+
+`bun standards help` lists the commands. In a repository without a Bun workspace, run `bash .agents/skills/standards-sync/scripts/standards.sh <command>` from the root wherever a skill writes `bun standards <command>`. It needs Bun installed. Use `bunx @davidvornholt/standards` only for `init`, because it runs whatever version Bun resolves instead of the one the repository is locked to.
 
 ## Extension points
 
@@ -28,7 +30,7 @@ Sync also edits two kinds of project-owned files. It raises every Bun pin below 
 | `biome.base.jsonc` | `biome.jsonc` |
 | `AGENTS.md` | Below its `## Project-specific rules` heading |
 | `justfile` and `secrets.just` | `local.just` |
-| `.github/settings.json` | `.github/settings.local.json` |
+| `.github/settings.json` | `.github/settings.local.json`, which can only add stricter settings, rulesets, and labels |
 | `.github/dependabot.yml` | Below its `# Project-specific updates` line |
 | `.agents/skills/*` | Unmanaged sibling skill directories |
 | `.github/workflows/standards-sync.yml` | `sync-standards.local.json` |
@@ -36,8 +38,6 @@ Sync also edits two kinds of project-owned files. It raises every Bun pin below 
 | `nix/standards-bun.nix` and `nix/bun-archives.json` | `flake.nix` and `dev-shell.local.nix` |
 | `nix/package-source.nix`, `nix/package-source-check.nix`, and `nix/bun-lock-deps.nix` | `flake.nix` and `nix/package.nix` |
 
-A core consumer has only the `AGENTS.md`, GitHub settings, skills, and sync workflow rows. An extension adds to its canonical file and doesn't replace it. GitHub settings can only add stricter settings, rulesets, and labels. A repository's own Dependabot blocks can't repeat a shared block's ecosystem, directory, and target branch, so a hold on a shared block goes upstream. Blocks that share an ecosystem and target branch list their directories without globs, because `check` can't tell whether two globs overlap.
-
-`standards help` lists the commands and options.
+A repository's own Dependabot blocks can't repeat a shared block's ecosystem, directory, and target branch, so a hold on a shared block goes upstream.
 
 Before changing declared repository settings, the automatic sync workflow, or Standards auto-merge, read [GitHub settings, automatic sync, and auto-merge](references/github.md).

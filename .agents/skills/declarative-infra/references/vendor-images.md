@@ -1,35 +1,12 @@
 # Vendor image updates
 
-This covers third-party containers whose publisher the infrastructure owner does not control. First-party apps use [App releases](app-release.md). Every update is a reviewed, digest-pinned manifest change deployed with the host.
+A vendor image is a third-party container, or a fork of one. Every update is a reviewed pull request that changes only a manifest of digests, deployed with the host. The implementation is [`infra/vendor`](https://github.com/davidvornholt/personal-infra/tree/main/infra/vendor) in davidvornholt/personal-infra, with the workflows `vendor-images.yml` and `vendor-completion.yml`. Copy it for another host repository.
 
-## Manifest
-
-- The infra repo owns a strict manifest holding, per release family, the approved image repositories, tag or version policy, release-notes URL, selected version, and per-image digest. It holds no credentials.
-- Derive every deployed reference only from the manifest, as `repository@sha256:digest`, and pin each image in exactly one place.
-- Prefer the official publisher. A fork you own is still a vendor image. It needs a documented concrete reason, such as a server customization, and an owner who keeps it current.
-- Existing production pins may be adopted unchanged, by showing that the evaluated container references stay the same.
-
-## Discovery and review
-
-- A trusted scheduled or manual workflow discovers versions only within the approved repositories and tag policy, reading public GHCR and Docker Hub with anonymous pull-scoped tokens. Prefer stable release tags. If upstream has only a moving tag, record that and resolve it to a digest per proposal.
-- Resolve every family member before writing anything. Any failure, including an ambiguous selection, fails discovery, without a partial update or a reported no-op.
-- The updater opens a manifest-only PR with the previous and proposed references, version, publisher, and release notes. Its candidate identity includes the full repository-to-digest map. Reruns reuse the open candidate, and a closed one stays closed.
-- There is no automatic merge, scheduled drift detector, or deployment deadline. Adding automatic merge later needs its own explicit release policy. A new version is informational until merged. Report failed discovery separately from failed deployment.
-
-## Superseding older candidates
-
-- A verified candidate (approved publishers, allowed version, digests for every member) retires every other trusted open candidate for its family whose release is provably older, without waiting for its own CI, merge, or deployment.
-- Close an older PR only when both PRs have the trusted updater as author, the same-repository canonical branch and identity, and manifest-only changes to that family, with the same members, publisher repositories, and version policy. Leave every other PR open.
-- The publisher defines newer. Compare versions under the declared policy. For a moving tag, the release it points at now is newest: resolve it in the same run and require the newer candidate's digest for every member.
-- Nothing else proves a release newer, so equal versions with different digests, publisher or family changes, and other incomparable candidates close nothing.
-- Close through the updater and link the replacement. Reruns retry unfinished retirement, and a failed closure or verification is reported as a failure.
-- A retired candidate is terminal: reruns do not recreate it, and merge and deployment gates reject it even if reopened. Repair or retry a failing newer candidate, or propose a newer one.
-- Cover every rule in this section with updater tests.
-
-## Release families and deployment
-
-- Images published as one vendor release, such as Immich server and machine learning, are one family: same upstream version, one PR. A separately versioned database or cache is its own family unless upstream declares a joint version. Members need not share a source SHA or Actions run.
-- Rollout is sequential. Establish mixed-version compatibility or stop the family before shared migrations. A failed required member or migration fails the deployment.
-- Deploy through the host repo's serialized main-branch pipeline. It requires the quality gate for the exact merge commit, rejects retired candidates, and checks that every digest resolves before changing anything. A run whose commit is no longer main applies nothing and reports superseded, neither complete nor failed.
-- Completion means every affected image's runtime digest and health plus all required postconditions on every changed host, for the exact merged PR, merge SHA, and deployment attempt. Attach the result and an evidence link to the PR.
-- Roll back with a new reviewed manifest change to verified old digests, deciding database recovery where needed.
+- The manifest is the only place an image is pinned, as `repository@sha256:digest`, and every deployed reference is derived from it.
+- Prefer the official publisher. A fork needs a recorded reason and an owner who keeps it current.
+- Prefer stable release tags. When upstream has only a moving tag, record that, and resolve it to a digest in each proposal.
+- Images published as one release, such as Immich's server and machine learning, are one family and update in one pull request. A database or cache with its own versions is a family of its own, unless upstream declares a joint version.
+- Discovery resolves every image of a family before it writes anything. Any failure fails the run, so a broken lookup never looks like "no update".
+- There is no automatic merge. A person reads the release notes and checks migrations and compatibility with backups.
+- A new candidate closes an older one of its family only when its release is provably newer under the declared version policy, or for a moving tag, when it holds the digests the tag names now. Anything else stays open. A closed candidate is never recreated or deployed, even if reopened.
+- An update is complete only when the changed hosts run the new digests and are healthy. Roll back with a new reviewed manifest change to the old digests.

@@ -28,10 +28,6 @@ Use sentence case for reader-facing text, including Markdown headings.
 
 Don't hard-wrap Markdown prose.
 
-## Package management
-
-Use Bun only, at the exact version declared by the root `packageManager`.
-
 ## Architecture
 
 - App code lives in `apps/*`. Business logic belongs in `src/features/<domain>` and app-wide infrastructure in `src/shared`. Code used by one app stays in that app unless it has an intentional shared contract.
@@ -40,7 +36,7 @@ Use Bun only, at the exact version declared by the root `packageManager`.
 
 ## Workspace scripts
 
-Operational scripts belong in the owning workspace's `package.json`. Root scripts stay minimal: the quality gates, including `lint` and `lint:fix`, plus a few filtered Turbo aliases that are actually useful. Biome lints the whole repository once from the root, so workspaces don't declare lint scripts. Canonical repo-spanning workflows and convenience recipes live in the root `justfile`, and project-specific recipes in `local.just`.
+Operational scripts belong in the owning workspace's `package.json`. The root has only the quality gates and a few filtered Turbo aliases that are actually useful. Project-specific recipes go in `local.just`.
 
 ## Effect standards
 
@@ -52,27 +48,19 @@ Use Effect extensively wherever it makes sense, because it helps agents write mo
 
 `sync-standards.json` lists what `standards sync` copies into consumers, in two payloads: `core`, for repositories in any language, and `bun`, which Bun consumers get on top of core. Put a path in `bun` when it assumes a Bun workspace. `AGENTS.md` is generated from the payloads' parts in `agents-md/` down to its `## Project-specific rules` heading: edit the parts and run `bun run check:fix`, which regenerates that part. A session-start hook in nix-config also adds the `## Working with the user` section of `agents-md/core.md` to David's sessions wherever the repository's `AGENTS.md` lacks that heading, so keep the heading and put only rules there that hold in any folder. Sync ships this repository's `.github/dependabot.yml` only down to its `# Project-specific updates` line, so update blocks for this repository alone go below that line.
 
-### Source-repository structure profile
-
-This repository is not a `standards structure` consumer. Its root gate runs the local CLI instead of `standards check`, and `packages/standards-cli` is a published bin-only package with a SemVer version. The `source` profile in `packages/standards-cli/src/structure-profile.ts` pins these exceptions. When the repository's shape changes, update that profile and the root `check` and `check:fix` scripts together.
-
-### Standards CLI bootstrap architecture
+### Standards CLI
 
 `packages/standards-cli` is exempt from the Effect standards. It must run through `bunx` before a consumer installs dependencies, so it uses plain async TypeScript and minimal runtime dependencies.
 
-### Standards CLI subcommand vs. justfile recipe
+Operator tooling with real logic, such as validation, credential resolution, provider calls, or structured output, becomes a tested `bun standards` subcommand. Justfile recipes stay one-line compositions of existing commands.
 
-Operator tooling with real logic, such as validation, credential resolution, provider calls, or structured output, becomes a tested `bun standards` subcommand. Justfile recipes stay one-line compositions of existing commands. Do not wrap a subcommand that is already a single obvious invocation.
+The root gate checks this repository with the `source` profile in `packages/standards-cli/src/structure-profile.ts` instead of `standards check`. Change the profile and the root scripts together.
 
-### Dependency version holds
+### Dependency versions
 
-Declare template-wide holds as `ignore` entries in the shared blocks of `.github/dependabot.yml`, above its `# Project-specific updates` line, each with a comment giving the reason and the lift condition. Every dependency that a synced package manifest declares needs such an entry, without a lift condition, because a bump rewrites a read-only file and fails `standards check` in every consumer. Never hold a version by closing Dependabot PRs or with `@dependabot ignore` comments. When a hold or held pin changes, update the hold entry and every affected pin in the root `package.json`, `template/package.json`, and the `biome.base.jsonc` schema URL together.
+Declare a hold for every repository as an `ignore` entry in the shared blocks of `.github/dependabot.yml`, with a comment giving the reason and when to lift it. Never hold a version by closing Dependabot pull requests or with `@dependabot ignore` comments.
 
-### Authoring the canonical Biome base
-
-`biome.base.jsonc` enables every applicable rule domain, the recommended set, and applicable opt-in nursery and security rules at `error`. On Biome upgrades, adopt new rules at `error` and opt out deliberately.
-
-### Bun upgrades
+On a Biome upgrade, adopt new rules at `error` and opt out deliberately.
 
 Let the `Bun upgrade` workflow raise Bun. For a manual run, use `bun standards bun upgrade --write` so the archive hashes and settings checker stay in sync.
 

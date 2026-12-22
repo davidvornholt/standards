@@ -21,6 +21,7 @@ const BASE = readFileSync(join(REPO_ROOT, 'biome.base.jsonc'), 'utf8');
 const PLUGIN_PATH = 'biome-plugins/no-sibling-feature-imports.grit';
 const PLUGIN = readFileSync(join(REPO_ROOT, PLUGIN_PATH), 'utf8');
 const WRAPPER = readFileSync(join(REPO_ROOT, 'template/biome.jsonc'), 'utf8');
+const SCHEMA_VERSION = /biomejs\.dev\/schemas\/(?<version>[^/]+)\//u;
 const WORKTREE_ENTRY = /, "!{1,2}\.claude\/worktrees"/u;
 
 type RunResult = { output: string; status: number };
@@ -108,6 +109,33 @@ describe('Bun runtime boundaries', () => {
     const result = check(dir);
     expect(result.status).not.toBe(0);
     expect(result.output).toContain('lint/nursery/noBunModules');
+  });
+});
+
+describe('Biome version pins', () => {
+  // A `$schema` of another version only draws a notice from Biome, so the gate
+  // would pass with an upgrade applied to some of these files.
+  it('names one version in every pin and schema URL', () => {
+    const pins = ['package.json', 'template/package.json'].map((path) => {
+      const manifest = JSON.parse(
+        readFileSync(join(REPO_ROOT, path), 'utf8'),
+      ) as { devDependencies: Record<string, string> };
+      return [path, manifest.devDependencies['@biomejs/biome']];
+    });
+    const schemas = [
+      'biome.jsonc',
+      'biome.base.jsonc',
+      'template/biome.jsonc',
+    ].map((path) => [
+      path,
+      readFileSync(join(REPO_ROOT, path), 'utf8').match(SCHEMA_VERSION)?.groups
+        ?.version,
+    ]);
+    const version = pins[0]?.[1];
+    expect(version).toBeDefined();
+    expect([...pins, ...schemas].filter(([, pin]) => pin !== version)).toEqual(
+      [],
+    );
   });
 });
 
