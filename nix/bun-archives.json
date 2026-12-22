@@ -1,16 +1,4 @@
 {
-  "1.4.3": {
-    "aarch64-linux": {
-      "asset": "bun-linux-aarch64.zip",
-      "assetId": 626788529,
-      "sha256": "efa9813da5ed72423bf847f916e8d2c47c0d776add972354026a75e10da9aa21"
-    },
-    "x86_64-linux": {
-      "asset": "bun-linux-x64-baseline.zip",
-      "assetId": 626789490,
-      "sha256": "1fc2edac843102909e3a1be1d8d9802cc6071cf074e67e88231f4ffe0f8b397b"
-    }
-  },
   "1.4.5": {
     "aarch64-linux": {
       "asset": "bun-linux-aarch64.zip",
@@ -21,6 +9,18 @@
       "asset": "bun-linux-x64-baseline.zip",
       "assetId": 766783535,
       "sha256": "dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463"
+    }
+  },
+  "1.5.0": {
+    "aarch64-linux": {
+      "asset": "bun-linux-aarch64.zip",
+      "assetId": 900958539,
+      "sha256": "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159"
+    },
+    "x86_64-linux": {
+      "asset": "bun-linux-x64-baseline.zip",
+      "assetId": 900961103,
+      "sha256": "95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d"
     }
   }
 }
