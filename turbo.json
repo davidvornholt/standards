@@ -37,6 +37,7 @@
         "$TURBO_ROOT$/.claude/skills/**",
         "$TURBO_ROOT$/.mise/config.toml",
         "$TURBO_ROOT$/biome.base.jsonc",
+        "$TURBO_ROOT$/biome-plugins/**",
         "$TURBO_ROOT$/justfile",
         "$TURBO_ROOT$/secrets.just",
         "$TURBO_ROOT$/nix/standards-bun.nix",

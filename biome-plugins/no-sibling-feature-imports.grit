@@ -1,0 +1,51 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects an import from one folder of src/features into another. Synced from
+// davidvornholt/standards.
+//
+// The first pattern covers paths that name the features folder. The others
+// cover relative paths that climb out of the importing file's own feature: one
+// pattern for each depth a file can have in its feature, because Grit can't
+// count the `../` segments.
+or {
+  JsModuleSource() as $source,
+  `import($source)`
+} where {
+  or {
+    and {
+      $filename <: r".*/src/features/([^/]+)/.*"($own),
+      $source <: r"['\"](?:[@~#]/(?:src/)?|(?:\.\./)+)features/([^/'\"]+).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+"($own),
+      $source <: r"['\"]\.\./([^./'\"][^/'\"]*).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+/[^/]+"($own),
+      $source <: r"['\"]\.\./\.\./([^./'\"][^/'\"]*).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+/[^/]+/[^/]+"($own),
+      $source <: r"['\"]\.\./\.\./\.\./([^./'\"][^/'\"]*).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+/[^/]+/[^/]+/[^/]+"($own),
+      $source <: r"['\"]\.\./\.\./\.\./\.\./([^./'\"][^/'\"]*).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+/[^/]+/[^/]+/[^/]+/[^/]+"($own),
+      $source <: r"['\"]\.\./\.\./\.\./\.\./\.\./([^./'\"][^/'\"]*).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+/[^/]+/[^/]+/[^/]+/[^/]+/[^/]+"($own),
+      $source <: r"['\"]\.\./\.\./\.\./\.\./\.\./\.\./([^./'\"][^/'\"]*).*"($other)
+    },
+    and {
+      $filename <: r".*/src/features/([^/]+)/[^/]+/[^/]+/[^/]+/[^/]+/[^/]+/[^/]+/[^/]+"($own),
+      $source <: r"['\"]\.\./\.\./\.\./\.\./\.\./\.\./\.\./([^./'\"][^/'\"]*).*"($other)
+    }
+  },
+  ! $other <: $own,
+  register_diagnostic(span=$source, message="A feature can't import another feature. Move what both need to src/shared, or compose the features in an entrypoint.", severity="error")
+}
