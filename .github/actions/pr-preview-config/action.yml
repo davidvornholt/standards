@@ -2,9 +2,9 @@ name: Read the pull request preview configuration
 description: Validate .github/pr-preview.json and output its values
 
 # Synced from davidvornholt/standards as part of the pr-preview add-on. The
-# declarative-infra skill's pull request previews reference describes each
-# field. Every value this action outputs is a single line that matches a
-# narrow pattern, so the workflows can pass it to a shell or a command line.
+# declarative-infra skill's pull request previews reference has an example.
+# Every value this action outputs is a single line that matches a narrow
+# pattern, so the workflows can pass it to a shell or a command line.
 
 outputs:
   domain:

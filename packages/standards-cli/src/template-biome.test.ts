@@ -21,6 +21,7 @@ const BIOME = join(REPO_ROOT, 'node_modules/.bin/biome');
 const BASE = readFileSync(join(REPO_ROOT, 'biome.base.jsonc'), 'utf8');
 const PLUGINS = 'biome-plugins';
 const WRAPPER = readFileSync(join(REPO_ROOT, 'template/biome.jsonc'), 'utf8');
+const SCHEMA_VERSION = /biomejs\.dev\/schemas\/(?<version>[^/]+)\//u;
 const WORKTREE_ENTRY = /, "!{1,2}\.claude\/worktrees"/u;
 
 type RunResult = { output: string; status: number };
@@ -122,6 +123,33 @@ const checkFile = (file: string, statement: string): string => {
   write(dir, file, `${statement}\n`);
   return check(dir).output;
 };
+
+describe('Biome version pins', () => {
+  // A `$schema` of another version only draws a notice from Biome, so the gate
+  // would pass with an upgrade applied to some of these files.
+  it('names one version in every pin and schema URL', () => {
+    const pins = ['package.json', 'template/package.json'].map((path) => {
+      const manifest = JSON.parse(
+        readFileSync(join(REPO_ROOT, path), 'utf8'),
+      ) as { devDependencies: Record<string, string> };
+      return [path, manifest.devDependencies['@biomejs/biome']];
+    });
+    const schemas = [
+      'biome.jsonc',
+      'biome.base.jsonc',
+      'template/biome.jsonc',
+    ].map((path) => [
+      path,
+      readFileSync(join(REPO_ROOT, path), 'utf8').match(SCHEMA_VERSION)?.groups
+        ?.version,
+    ]);
+    const version = pins[0]?.[1];
+    expect(version).toBeDefined();
+    expect([...pins, ...schemas].filter(([, pin]) => pin !== version)).toEqual(
+      [],
+    );
+  });
+});
 
 describe('sibling feature imports', () => {
   const Message = "A feature can't import another feature";
