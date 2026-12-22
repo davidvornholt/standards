@@ -13,6 +13,7 @@
   "files": {
     "ignoreUnknown": false
   },
+  "plugins": ["./biome-plugins/no-sibling-feature-imports.grit"],
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
