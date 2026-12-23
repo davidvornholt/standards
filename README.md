@@ -1,8 +1,8 @@
 # standards
 
-When a coding agent fixes what a code review found, the fix is new code that nobody has reviewed. `review-fix` is an agent skill for that: separate agents review a pull request, the blocking problems they find get fixed, and another review checks the fixes to code, with a [hard stop](https://david.vornholt.online/posts/review-loop-ran-for-46-hours) after at most three reviews. It ends with one comment on the pull request that lists every finding, the commit that fixed it or why it wasn't fixed, and the risk that remains, such as [this report](https://github.com/davidvornholt/standards/pull/638#issuecomment-7426859900).
+When a coding agent fixes what a code review found, the fix is new code that nobody has reviewed. `review-fix` is an agent skill for that: a separate agent reviews a pull request, the blocking problems it finds get fixed, and a new agent reviews the whole pull request again, with a [hard stop](https://david.vornholt.online/posts/review-loop-ran-for-46-hours) after at most three reviews. It ends with one comment on the pull request that lists every finding, the commit that fixed it or why it wasn't fixed, and the risk that remains, such as [this report](https://github.com/davidvornholt/standards/pull/638#issuecomment-7426859900).
 
-On two changes to this repository, review-fix found 15 problems, 8 of them in its own fixes, and CodeRabbit Pro found none. [The comparison](https://david.vornholt.online/posts/review-fix-versus-coderabbit) links every review, so you can check the count.
+On two changes to this repository, an earlier version of review-fix found 15 problems, 8 of them in its own fixes, and CodeRabbit Pro found none. [The comparison](https://david.vornholt.online/posts/review-fix-versus-coderabbit) links every review, so you can check the count.
 
 The rest of this repository is the set of agent rules, skills, and quality checks that David Vornholt uses in his own repositories, with a CLI that keeps them up to date. All of it is under the MIT license.
 
@@ -20,9 +20,9 @@ It asks which agents to install the skill for. Add `-g` to install it for all yo
 Use the review-fix skill on pull request 12.
 ```
 
-The reviewers run on GPT-6.3 Astra at medium effort. In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that an earlier version, GPT-6 Astra, found. If your agent can't run that model, name one it can, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.5 reviewers.` When you name none and it can't run Astra, the skill stops and asks you for a model rather than picking a weaker one itself, because a review that misses a bug reads like a review of a clean change.
+The reviewers run on GPT-6.3 Astra at medium effort. A change that handles sign-in, permissions, secrets, or untrusted input also gets a security reviewer on Claude Opus 5.6. In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that an earlier version, GPT-6 Astra, found. If your agent can't run one of these models, name another, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.6 reviewers.` When you name none, the skill stops and asks you for a model rather than picking a weaker one itself, because a review that misses a bug reads like a review of a clean change.
 
-The skill works in a separate Git worktree and pushes its fixes to the pull request's branch as new commits, without rewriting earlier ones. It opens an issue for each finding it defers that someone would otherwise run into. At the end it marks the pull request ready for review unless it has a question for you, and it merges only if you asked it to.
+The skill works in a separate Git worktree and pushes its fixes to the pull request's branch as new commits, without rewriting earlier ones. It opens issues for the findings that don't block the merge but that someone would run into. At the end it marks the pull request ready for review unless it has a question for you, and it merges only if you asked it to.
 
 ## Adopt all of the standards
 

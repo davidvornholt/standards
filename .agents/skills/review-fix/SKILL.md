@@ -5,48 +5,39 @@ description: Use when asked to review a pull request and fix its findings in the
 
 # Review and fix
 
-Run one review-and-fix cycle on a pull request, with at most three reviews, then report and stop. Reviewing a fix always turns up something, so never add a review or repair beyond the ones below.
+Review a pull request, fix what blocks it, and review the whole pull request again, with at most three reviews. Then report and stop, because every further review finds something.
 
-Work in a dedicated worktree on a draft pull request. Add commits rather than amending or force-pushing. Note the time you start, because the report gives the total time.
-
-## Reviewers
-
-Reviewers use GPT-6.3 Astra at medium effort unless the user names another model. If your harness can't run it, use T3 Code's `delegate_task`. If nothing can, stop and ask the user to name a model you can run. Never substitute a model yourself.
-
-Each reviewer is a separate read-only agent that follows the [review instructions](review.md) and looks for one kind of failure:
-
-- Behavior: correctness, error paths, edge cases, and whether the tests can fail.
-- Premise: whether the change solves the problem its description states and fits the architecture and operational contracts. This reviewer also owns documentation cuts and anything no other reviewer covers.
-
-A prose-only change gets only the premise reviewer, and any other change gets both. Add a reviewer for each specific risk the diff exposes, such as outbound mail or concurrency.
+Work in a dedicated worktree on a draft pull request, and add commits rather than amending or force-pushing. Note the time you start.
 
 ## Review
 
-Reuse a gate that passed on this exact commit, or run it once, and fix only mechanical failures the pull request introduced.
+Each review is one new read-only GPT-6.3 Astra agent at medium effort. Give it the range from base to head and the pull request's description, and ask it to review the change. For each finding it gives the file and line, what goes wrong, and how it knows. It also quotes comments and documentation that aren't worth what they cost their readers.
 
-Give each reviewer the range from base to head, the pull request's description, the gate result, its kind of failure, and the other reviewers' kinds. Retry one that doesn't report. If it still doesn't report, stop, because a partial review isn't a safe basis for fixes.
+When the change handles sign-in, permissions, secrets, or untrusted input, add a security reviewer on Claude Opus 5.6 to the first review, because Astra can refuse that job.
 
-Reviewers propose a label for each finding, and you decide the final one. Put each `ask` to the user yourself rather than in the report.
+If your harness can't run a model, use T3 Code's `delegate_task`. If nothing can run it, ask the user for another, and never substitute one yourself.
 
 ## Fix
 
-A worker on your own model fixes each blocker: it reproduces the failure, makes the smallest correction, adds the recommended test, and runs focused checks. If it can't reproduce the failure, don't fix it on speculation, and relabel the finding. Then make all cuts in one commit.
+A finding blocks when realistic use would lose or corrupt data, leak something private, open a security hole, crash, break a feature, a deployment, or a release, or give a wrong result that someone would act on. Confirm each finding in the code before you act on it, and drop what you can't confirm.
 
-One reviewer then reads only the fix commits, unless they change only prose or tests. If it finds a blocker the fixes left or a defect they introduced, repair it once. Review that repair the same way only if you judge that a reviewer could find a bug in it that someone would otherwise run into. If that review finds a defect, repair it once more and confirm that repair with tests alone. Defer or drop anything that was already there.
+- Fix every finding that blocks, with a test that fails without the fix. Never move one to an issue, also when it was there before the change or the description accepts it.
+- Fix any other finding when that is less work than writing its issue.
+- File an issue for the rest that someone would run into, one for all findings with the same cause. Drop what remains.
+- Make the cuts to comments and documentation.
+- Put a choice between durable product or architecture directions to the user.
+
+If you fixed a finding that blocks, review the whole pull request again, not only the fixes. Tell the reviewer which findings you filed or dropped, so that it doesn't repeat them. After the third review, confirm the fixes with tests alone.
 
 Run the full gate after the last change.
 
 ## Report
 
-File an issue for each deferred finding that someone would otherwise run into.
+Post one comment on the pull request:
 
-Post one comment on the pull request, leaving out any part with nothing in it:
+- One table row per finding: the review that found it (1, 2, or 3, and whether it was the security reviewer), whether it blocks, its file and line, what goes wrong, and the commit that fixed it, its issue, or why it was dropped.
+- One line with the number of reviews, the gate's result, and the total time.
+- Any risk that remains.
+- Last, the line `Reviewed through <full SHA of the head>.`, which `standards land` looks for. It counts the line only in a comment by the repository's owner or the account running `land`.
 
-- A table with one row per review, including skipped ones: what it reviewed, its reviewers, its findings by label, and the outcome.
-- One line with the final gate result and the total time.
-- One table row per finding: its file and line, what goes wrong, every reviewer that reported it, its label, and the commit that fixed it or why it wasn't fixed. Naming the reviewers shows which ones find what the others miss.
-- Each label you changed, and why.
-- Any risk that remains. If it would show only after deployment, name the check that covers it or file an issue for one.
-- Last, the line `Reviewed through <full SHA of the head the review covers>.`, which `standards land` looks for. It counts the line only in a comment by the repository's owner or the account running `land`.
-
-Run `gh pr ready` unless an `ask` is open. If you may land the pull request and are confident in it, land it. Otherwise report CI as pending, and stop.
+Run `gh pr ready` unless a question to the user is open. If you may land the pull request and are confident in it, land it. Otherwise report CI as pending, and stop.
