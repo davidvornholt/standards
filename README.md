@@ -20,7 +20,7 @@ It asks which agents to install the skill for. Add `-g` to install it for all yo
 Use the review-fix skill on pull request 12.
 ```
 
-The reviewers run on GPT-6.3 Astra at medium effort. A change that handles sign-in, permissions, secrets, or untrusted input also gets a security reviewer on Claude Opus 5.6. In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that an earlier version, GPT-6 Astra, found. If your agent can't run one of these models, name another, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.6 reviewers.` Choose a strong one, because a review that misses a bug reads like a review of a clean change.
+The reviewers run on GPT-6.3 Astra at medium effort. A security-sensitive change also gets one security review by Claude Opus 5.6. In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that an earlier version, GPT-6 Astra, found. If your agent can't run one of these models, name another, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.6 reviewers.` Choose a strong one, because a review that misses a bug reads like a review of a clean change.
 
 The skill pushes its fixes to the pull request's branch and opens issues for the findings that don't block the merge but that someone would run into.
 
