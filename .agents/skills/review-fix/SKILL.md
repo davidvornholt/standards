@@ -13,7 +13,7 @@ Fix every finding that would do someone real harm in realistic use. Fix others o
 
 If you fixed a finding that would do real harm, have the whole pull request reviewed again, not only the fixes, up to three reviews in total.
 
-Then comment on the pull request in this form, with one row per finding. `standards land` looks for the last line.
+Then comment on the pull request in this form, with one row per finding and one for what you cut. `standards land` looks for the last line.
 
 ```md
 <number> reviews in <total time> minutes.
