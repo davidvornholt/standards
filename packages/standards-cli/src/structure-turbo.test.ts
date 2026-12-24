@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   buildConsumer,
+  CANONICAL_TURBO_TASKS,
   cleanupStructureTmps,
   ROOT_LINT_TASKS,
   turboJson,
@@ -10,114 +11,133 @@ import { collectTurboProblems } from './structure-turbo';
 
 afterEach(cleanupStructureTmps);
 
-const problem = (key: string): string =>
-  `turbo.json: make task "${key}" depend on the workspace packages it uses, for example with "dependsOn": ["transit"] and a task "transit": { "dependsOn": ["^transit"] } that no package defines as a script; otherwise Turbo replays its cached result after a change to such a package`;
+const missing = (key: string, file = 'turbo.json'): string =>
+  `${file}: add "transit" to the "dependsOn" of task "${key}"; otherwise Turbo can replay its cached result after a change to a workspace package it uses`;
+const DEFINE_TRANSIT =
+  'turbo.json: define the task "transit" as { "dependsOn": ["^transit"] } without "inputs"; the tasks "check-types", "test", "test:browser" depend on it so that their hashes cover the files of every workspace package they use';
+const removeOverride = (key: string): string =>
+  `turbo.json: remove task "${key}"; an override of "transit" can drop the files of a package's dependencies from the hashes of the tasks that depend on it`;
+const WORKSPACE_TRANSIT =
+  'apps/web/turbo.json: remove task "transit"; an override of "transit" can drop the files of this package\'s dependencies from the hashes of the tasks that depend on it';
+
+const TRANSIT = { transit: { dependsOn: ['^transit'] } };
 
 const collect = (
   tasks: Record<string, unknown>,
+  workspaceTasks?: Record<string, unknown>,
 ): Promise<ReadonlyArray<string>> => {
   const consumer = buildConsumer();
   write(consumer, 'turbo.json', turboJson({ ...ROOT_LINT_TASKS, ...tasks }));
-  return collectTurboProblems(consumer);
+  if (workspaceTasks === undefined) {
+    return collectTurboProblems(consumer);
+  }
+  write(
+    consumer,
+    'apps/web/turbo.json',
+    JSON.stringify({ extends: ['//'], tasks: workspaceTasks }),
+  );
+  return collectTurboProblems(consumer, ['apps/web', 'packages/ui']);
 };
-
-const TRANSIT = { transit: { dependsOn: ['^transit'] } };
-const BUILD = { build: { dependsOn: ['^build'], outputs: ['dist/**'] } };
 
 describe('collectTurboProblems dependency hashes', () => {
   it.each([
     [
-      'a transit task',
+      'gate tasks that depend on transit',
       {
         ...TRANSIT,
-        'check-types': { dependsOn: ['transit'] },
-        test: { dependsOn: ['transit'] },
+        'check-types': { dependsOn: ['build', '^build', 'transit'] },
+        test: { dependsOn: ['^transit'] },
+        'test:browser': { dependsOn: ['build', 'transit'] },
+        'web#test': { dependsOn: ['web#build', 'transit'] },
       },
     ],
     [
-      'an upstream transit task',
-      { ...TRANSIT, test: { dependsOn: ['^transit'] } },
+      'uncached gate tasks without transit',
+      { 'test:browser': { cache: false }, 'web#test': { cache: false } },
     ],
-    ['upstream tests', { test: { dependsOn: ['^test'] } }],
-    [
-      'upstream builds',
-      { ...BUILD, 'check-types': { dependsOn: ['build', '^build'] } },
-    ],
-    [
-      'upstream type checks that depend on upstream builds',
-      {
-        ...BUILD,
-        test: { dependsOn: ['^check-types'] },
-        'check-types': { dependsOn: ['^build'] },
-      },
-    ],
-    [
-      'a browser suite that depends on its own build',
-      { ...BUILD, 'test:browser': { dependsOn: ['build'] } },
-    ],
-    [
-      'a package override that depends on its own build override',
-      {
-        ...TRANSIT,
-        ...BUILD,
-        test: { dependsOn: ['transit'] },
-        'web#build': { dependsOn: ['^build'] },
-        'web#test': { dependsOn: ['web#build'] },
-      },
-    ],
-    [
-      'an uncached browser suite without dependencies',
-      { 'test:browser': { cache: false } },
-    ],
-    ['tasks the gate does not run', { 'test:watch': { cache: true } }],
+    ['tasks the gate does not run', { 'test:watch': { outputs: [] } }],
+    ['a root task', { ...TRANSIT, '//#test': { outputs: [] } }],
   ])('accepts %s', async (_label, tasks) => {
     expect(await collect(tasks)).toEqual([]);
   });
 
   it.each([
     [
-      'no dependencies',
-      { 'check-types': {}, test: { outputs: [] } },
-      ['check-types', 'test'],
+      'gate tasks without transit',
+      { 'check-types': { dependsOn: ['build', '^build'] }, test: {} },
+      [DEFINE_TRANSIT, missing('check-types'), missing('test')],
     ],
     [
-      'only its own package tasks',
-      { ...BUILD, build: {}, test: { dependsOn: ['build'] } },
-      ['test'],
-    ],
-    [
-      'an upstream task that covers only direct dependencies',
-      { build: { outputs: ['dist/**'] }, test: { dependsOn: ['^build'] } },
-      ['test'],
-    ],
-    [
-      'an undefined upstream task',
-      { test: { dependsOn: ['^transit'] } },
-      ['test'],
-    ],
-    [
-      'a package override that drops the generic dependencies',
+      'upstream builds, which an override along the chain can break',
       {
         ...TRANSIT,
-        test: { dependsOn: ['transit'] },
-        'web#test': { outputs: [] },
+        build: { dependsOn: ['^build'] },
+        test: { dependsOn: ['^build'] },
       },
-      ['web#test'],
+      [missing('test')],
     ],
     [
-      'a cached browser suite',
-      { 'test:browser': { dependsOn: ['//#lint'] } },
-      ['test:browser'],
-    ],
-    [
-      'a cycle of own package tasks',
+      'a package override that drops transit',
       {
-        test: { dependsOn: ['check-types'] },
-        'check-types': { dependsOn: ['test'] },
+        ...CANONICAL_TURBO_TASKS,
+        'web#test': { dependsOn: ['other#build'] },
       },
-      ['test', 'check-types'],
+      [missing('web#test')],
     ],
-  ])('rejects %s', async (_label, tasks, keys) => {
-    expect(await collect(tasks)).toEqual(keys.map(problem));
+    [
+      'a transit task with narrowed inputs',
+      {
+        ...CANONICAL_TURBO_TASKS,
+        transit: { dependsOn: ['^transit'], inputs: ['src/**'] },
+      },
+      [DEFINE_TRANSIT],
+    ],
+    [
+      'a transit task that does not recurse',
+      { ...CANONICAL_TURBO_TASKS, transit: {} },
+      [DEFINE_TRANSIT],
+    ],
+    [
+      'a package override of transit',
+      { ...CANONICAL_TURBO_TASKS, 'ui#transit': { outputs: [] } },
+      [removeOverride('ui#transit')],
+    ],
+  ])('rejects %s', async (_label, tasks, expected) => {
+    expect(await collect(tasks)).toEqual(expected);
+  });
+});
+
+describe('collectTurboProblems workspace turbo.json', () => {
+  it.each([
+    ['narrowed inputs', { test: { inputs: ['src/**'] } }],
+    ['dependencies that keep transit', { test: { dependsOn: ['transit'] } }],
+    [
+      'dependencies that extend the root ones',
+      { test: { dependsOn: ['$TURBO_EXTENDS$', 'build'] } },
+    ],
+    ['an uncached task', { test: { cache: false, dependsOn: [] } }],
+  ])('accepts %s', async (_label, workspaceTasks) => {
+    expect(await collect(CANONICAL_TURBO_TASKS, workspaceTasks)).toEqual([]);
+  });
+
+  it.each([
+    [
+      'dependencies that replace the root ones',
+      { test: { dependsOn: ['build'] } },
+      [missing('test', 'apps/web/turbo.json')],
+    ],
+    [
+      'a dependency override of a task the root leaves uncached',
+      { 'test:browser': { dependsOn: ['build'] } },
+      [],
+    ],
+    ['a transit override', { transit: {} }, [WORKSPACE_TRANSIT]],
+  ])('handles %s', async (_label, workspaceTasks, expected) => {
+    expect(
+      await collect(
+        { ...CANONICAL_TURBO_TASKS, 'test:browser': { cache: false } },
+        workspaceTasks,
+      ),
+    ).toEqual(expected);
   });
 });

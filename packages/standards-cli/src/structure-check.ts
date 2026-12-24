@@ -208,21 +208,24 @@ export const collectStructureProblems = async (
   consumer: string,
   profile: StructureProfile,
 ): Promise<ReadonlyArray<string>> => {
-  const [root, turboProblems, ciProblems] = await Promise.all([
+  const [root, ciProblems] = await Promise.all([
     readJsonFile(join(consumer, 'package.json')),
-    collectTurboProblems(consumer),
     collectCiProblems(consumer),
   ]);
   if (root === null) {
     return [
       'package.json must exist and contain a JSON object',
-      ...turboProblems,
+      ...(await collectTurboProblems(consumer)),
       ...ciProblems,
     ];
   }
   const { workspaces, problems: workspaceProblems } = await readWorkspaces(
     consumer,
     root,
+  );
+  const turboProblems = await collectTurboProblems(
+    consumer,
+    workspaces.map((ws) => ws.rel),
   );
   const workspaceNames = new Set(
     workspaces
