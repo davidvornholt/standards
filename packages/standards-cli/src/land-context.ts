@@ -51,6 +51,7 @@ export type PullRequest = {
   readonly number: number;
   readonly url: string;
   readonly state: string;
+  readonly isDraft: boolean;
   readonly headRefOid: string;
   readonly headRefName: string;
   readonly baseRefName: string;
@@ -228,7 +229,7 @@ export const runIdOf = (detailsUrl: string | null | undefined): number => {
 };
 
 export const PR_FIELDS =
-  'number,url,state,headRefOid,headRefName,baseRefName,isCrossRepository,mergeCommit';
+  'number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,mergeCommit';
 
 export const viewPr = <T = PullRequest>(
   context: LandContext,

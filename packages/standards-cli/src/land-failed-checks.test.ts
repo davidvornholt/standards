@@ -282,9 +282,9 @@ describe('standards land with cancelled checks', () => {
     // and the cancelled check can show before the new run's checks do.
     const cancelled = check({ conclusion: 'CANCELLED' });
     openPr({
+      isDraft: true,
       polls: [
         {
-          isDraft: true,
           mergeStateStatus: 'DRAFT',
           statusCheckRollup: [check({ status: 'IN_PROGRESS', conclusion: '' })],
         },

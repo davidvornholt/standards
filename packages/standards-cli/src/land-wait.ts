@@ -49,14 +49,17 @@ export type WaitRequest = {
   readonly prNumber: number;
   readonly repo: Repository;
   readonly noWait: boolean;
+  // Whether the pull request was a draft when land read it first.
+  readonly startedAsDraft: boolean;
   readonly hasCi: (head: string, base: string) => boolean;
 };
 
 type WaitState = {
   shown: { readonly head: string; readonly waiting: string } | null;
   last: Poll | null;
-  // How many polls land has read.
-  polls: number;
+  // Whether land may still mark a draft ready: only once, and only when it
+  // started as one.
+  mayMarkReady: boolean;
   readonly again: Map<number, boolean>;
   readonly workflows: Map<number, string>;
   readonly deadline: number;
@@ -237,7 +240,7 @@ const advance = (
   if (status === 'DIRTY') {
     throw new LandError(`PR #${prNumber} has merge conflicts.`);
   }
-  if (poll.isDraft && state.polls > 1) {
+  if (poll.isDraft && !state.mayMarkReady) {
     // The prs skill converts a pull request back to a draft before pushing
     // more work, so the draft says its author isn't done.
     throw new LandError(
@@ -245,6 +248,7 @@ const advance = (
     );
   }
   if (poll.isDraft) {
+    state.mayMarkReady = false;
     run(context, 'gh', ['pr', 'ready', String(prNumber), '--repo', repo.url]);
   } else if (status === 'BEHIND') {
     updateBranch(context, request, state);
@@ -329,7 +333,6 @@ const pollOnce = (
       return poll;
     }
     state.last = poll;
-    state.polls += 1;
     return { poll, ready: advance(context, request, poll, state) };
   } catch (error) {
     if (isCommandTimeout(error) && Date.now() >= state.deadline) {
@@ -373,7 +376,7 @@ export const waitForChecks = (
   pollUntilReady(context, request, {
     shown: null,
     last: null,
-    polls: 0,
+    mayMarkReady: request.startedAsDraft,
     again: new Map(),
     workflows: new Map(),
     deadline: context.deadline ?? Date.now() + context.waitMs,

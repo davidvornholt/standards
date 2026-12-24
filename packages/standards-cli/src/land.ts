@@ -6,6 +6,7 @@
 import { cleanUp } from './land-cleanup';
 import {
   currentBranch,
+  errorMessage,
   ghJson,
   git,
   type LandContext,
@@ -23,6 +24,25 @@ import { MERGED_ELSEWHERE, waitForChecks } from './land-wait';
 import { ciDetector } from './land-workflows';
 
 const TRAILING_SLASHES = /\/+$/u;
+
+// The pull request's head may have moved since land read it, so cleanup
+// needs it read again. It is merged, so a failed read is only a warning.
+const cleanUpMergedElsewhere = (
+  context: LandContext,
+  prNumber: number,
+  repo: Repository,
+  root: string,
+): void => {
+  context.print(`PR #${prNumber} was merged while land waited.`);
+  try {
+    const merged = viewPr<PullRequest>(context, String(prNumber), repo);
+    warnedCleanUp(context, merged, repo, root);
+  } catch (error) {
+    context.warn(
+      `PR #${prNumber} is merged, but land couldn't read it to clean up: ${errorMessage(error)} Run \`standards land ${prNumber}\` again to clean up.`,
+    );
+  }
+};
 
 export type LandOptions = {
   readonly noWait: boolean;
@@ -77,13 +97,11 @@ export const land = async (
     prNumber: pr.number,
     repo,
     noWait,
+    startedAsDraft: pr.isDraft,
     hasCi: ciDetector(waiting, repo, pr),
   });
   if (settled === MERGED_ELSEWHERE) {
-    context.print(`PR #${pr.number} was merged while land waited.`);
-    // Its head may have moved since land read it.
-    const merged = viewPr<PullRequest>(context, String(pr.number), repo);
-    warnedCleanUp(context, merged, repo, root);
+    cleanUpMergedElsewhere(context, pr.number, repo, root);
     return;
   }
   // Someone may have pushed while land waited.
