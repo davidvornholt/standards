@@ -1,5 +1,6 @@
 // Waiting until GitHub may merge a pull request's current head and its checks
-// have passed. Marks a draft ready and updates a branch that is behind.
+// have passed. Marks a draft ready at the start and updates a branch that is
+// behind.
 
 import { checkStates } from './land-check-states';
 import {
@@ -48,12 +49,17 @@ export type WaitRequest = {
   readonly prNumber: number;
   readonly repo: Repository;
   readonly noWait: boolean;
+  // Whether the pull request was a draft when land read it first.
+  readonly startedAsDraft: boolean;
   readonly hasCi: (head: string, base: string) => boolean;
 };
 
 type WaitState = {
   shown: { readonly head: string; readonly waiting: string } | null;
   last: Poll | null;
+  // Whether land may still mark a draft ready: only on the first poll, and
+  // only when the pull request started as one.
+  mayMarkReady: boolean;
   readonly again: Map<number, boolean>;
   readonly workflows: Map<number, string>;
   readonly deadline: number;
@@ -66,6 +72,11 @@ export type SettledHead = {
   readonly head: string;
   readonly updates: number;
 };
+
+// Someone else merged the pull request while land waited.
+export const MERGED_ELSEWHERE = 'merged elsewhere';
+
+export type WaitOutcome = SettledHead | typeof MERGED_ELSEWHERE;
 
 type Poll = {
   readonly head: string;
@@ -83,9 +94,12 @@ const readPoll = (
   context: LandContext,
   request: WaitRequest,
   state: WaitState,
-): Poll => {
+): Poll | typeof MERGED_ELSEWHERE => {
   const { prNumber, repo } = request;
   const pr = viewPr<PolledPr>(context, String(prNumber), repo, POLL_FIELDS);
+  if (pr.state === 'MERGED') {
+    return MERGED_ELSEWHERE;
+  }
   if (pr.state !== 'OPEN') {
     throw new LandError(
       `PR #${prNumber} became ${pr.state} while land waited.`,
@@ -226,6 +240,15 @@ const advance = (
   if (status === 'DIRTY') {
     throw new LandError(`PR #${prNumber} has merge conflicts.`);
   }
+  const { mayMarkReady } = state;
+  state.mayMarkReady = false;
+  if (poll.isDraft && !mayMarkReady) {
+    // The prs skill converts a pull request back to a draft before pushing
+    // more work, so the draft says its author isn't done.
+    throw new LandError(
+      `Not merging PR #${prNumber}: it was converted to a draft while land waited.`,
+    );
+  }
   if (poll.isDraft) {
     run(context, 'gh', ['pr', 'ready', String(prNumber), '--repo', repo.url]);
   } else if (status === 'BEHIND') {
@@ -302,9 +325,14 @@ const pollOnce = (
   context: LandContext,
   request: WaitRequest,
   state: WaitState,
-): { readonly poll: Poll; readonly ready: boolean } => {
+):
+  | { readonly poll: Poll; readonly ready: boolean }
+  | typeof MERGED_ELSEWHERE => {
   try {
     const poll = readPoll(context, request, state);
+    if (poll === MERGED_ELSEWHERE) {
+      return poll;
+    }
     state.last = poll;
     return { poll, ready: advance(context, request, poll, state) };
   } catch (error) {
@@ -319,11 +347,15 @@ const pollUntilReady = async (
   context: LandContext,
   request: WaitRequest,
   state: WaitState,
-): Promise<SettledHead> => {
+): Promise<WaitOutcome> => {
   if (Date.now() >= state.deadline) {
     throw timeoutError(context, request.prNumber, state);
   }
-  const { poll, ready } = pollOnce(context, request, state);
+  const polled = pollOnce(context, request, state);
+  if (polled === MERGED_ELSEWHERE) {
+    return polled;
+  }
+  const { poll, ready } = polled;
   if (ready) {
     return { head: poll.head, updates: state.updates };
   }
@@ -337,14 +369,15 @@ const pollUntilReady = async (
 };
 
 // Returns the head commit once GitHub may merge it and its checks have
-// passed.
+// passed, or MERGED_ELSEWHERE when someone else merged it first.
 export const waitForChecks = (
   context: LandContext,
   request: WaitRequest,
-): Promise<SettledHead> =>
+): Promise<WaitOutcome> =>
   pollUntilReady(context, request, {
     shown: null,
     last: null,
+    mayMarkReady: request.startedAsDraft,
     again: new Map(),
     workflows: new Map(),
     deadline: context.deadline ?? Date.now() + context.waitMs,
