@@ -145,3 +145,28 @@ describe('standards land on a pull request in a GitHub stack', () => {
     );
   });
 });
+
+describe('standards land on a GitHub stack behind its base', () => {
+  it('stops instead of adding a merge commit', () => {
+    inStack([
+      { number: 123, merged: false },
+      { number: 124, merged: false },
+    ]);
+    for (const behind of [
+      { mergeStateStatus: 'BEHIND' },
+      { mergeStateStatus: 'CLEAN', behindBy: [2] },
+    ]) {
+      const { behindBy, ...pr } = behind;
+      Object.assign(fixture.pr, pr);
+      fixture.github.behindBy = behindBy ?? [0];
+      const result = land(fixture, ['123']);
+      expect(result.status, JSON.stringify(behind)).toBe(1);
+      expect(result.stderr).toContain(
+        'PR #123 lacks commits of its base branch, and it is in GitHub stack 7',
+      );
+      expect(result.stderr).toContain('gh stack rebase');
+      expect(calls(fixture, 'pr', 'update-branch')).toEqual([]);
+      expect(asyncMergeCalls()).toEqual([]);
+    }
+  });
+});

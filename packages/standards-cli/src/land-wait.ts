@@ -51,6 +51,8 @@ export type WaitRequest = {
   readonly noWait: boolean;
   // Whether the pull request was a draft when land read it first.
   readonly startedAsDraft: boolean;
+  // The GitHub stack that holds the pull request, or null.
+  readonly stack: number | null;
   readonly hasCi: (head: string, base: string) => boolean;
 };
 
@@ -212,6 +214,14 @@ const updateBranch = (
   request: WaitRequest,
   state: WaitState,
 ): void => {
+  const { prNumber, stack } = request;
+  if (stack !== null) {
+    // GitHub merges a stack only while its history is linear, so a merge
+    // commit would make it refuse the merge after a full CI run.
+    throw new LandError(
+      `PR #${prNumber} lacks commits of its base branch, and it is in GitHub stack ${stack}, which a merge commit would break. Run \`gh stack rebase\` and \`gh stack push\`, or use "Rebase stack" on the pull request's page, then run land again.`,
+    );
+  }
   // A merge commit keeps the old head in the new one's history.
   state.updates += 1;
   run(context, 'gh', [
