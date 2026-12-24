@@ -23,7 +23,11 @@
       "persistent": true
     },
     "test": {
+      "dependsOn": ["transit"],
       "outputs": []
+    },
+    "transit": {
+      "dependsOn": ["^transit"]
     },
     "test:browser": {
       "dependsOn": ["build"],

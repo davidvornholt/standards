@@ -15,7 +15,7 @@ import {
 } from './structure-profile';
 import { filteredTurboAliasProblem, hasSafeCommands } from './structure-script';
 import { collectCiSecretsProblems } from './structure-secrets';
-import { collectTurboLintProblems } from './structure-turbo';
+import { collectTurboProblems } from './structure-turbo';
 import { inspectWorkspace, type Workspace } from './structure-workspace';
 
 const ROOT_FIXED_SCRIPTS = new Set([
@@ -210,7 +210,7 @@ export const collectStructureProblems = async (
 ): Promise<ReadonlyArray<string>> => {
   const [root, turboProblems, ciProblems] = await Promise.all([
     readJsonFile(join(consumer, 'package.json')),
-    collectTurboLintProblems(consumer),
+    collectTurboProblems(consumer),
     collectCiProblems(consumer),
   ]);
   if (root === null) {

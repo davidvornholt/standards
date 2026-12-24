@@ -70,7 +70,77 @@ const rootLintProblems = (
   ];
 };
 
-export const collectTurboLintProblems = async (
+// The gate's tasks that check behavior. A cached result of one is replayed
+// whenever its hash is unchanged, and the hash covers only the package's own
+// files unless the task depends on a task in every workspace package it uses.
+const DEPENDENCY_HASHED_TASKS: ReadonlyArray<string> = [
+  'check-types',
+  'test',
+  'test:browser',
+];
+
+const taskName = (key: string): string => key.slice(key.lastIndexOf('#') + 1);
+
+const dependsOnOf = (task: unknown): ReadonlyArray<string> =>
+  isRecord(task) && Array.isArray(task.dependsOn)
+    ? task.dependsOn.filter((dep): dep is string => typeof dep === 'string')
+    : [];
+
+// Whether the task's hash covers the files of every workspace package its
+// package depends on, directly or transitively. That holds when it depends on
+// `^X` and X in turn depends on `^X` (Turbo hashes X in every package even
+// where no package defines an X script, which is what a "transit" task relies
+// on) or on another task with this property, or when it depends on a task of
+// its own package that has this property.
+const hashesDependencies = (
+  tasks: Record<string, unknown>,
+  key: string,
+  visited: ReadonlySet<string> = new Set(),
+): boolean => {
+  if (visited.has(key)) {
+    return false;
+  }
+  const seen = new Set([...visited, key]);
+  const separator = key.lastIndexOf('#');
+  const owner = separator === -1 ? '' : key.slice(0, separator + 1);
+  return dependsOnOf(tasks[key]).some((dep) => {
+    if (dep.startsWith('^')) {
+      const name = dep.slice(1);
+      return (
+        Object.hasOwn(tasks, name) &&
+        (dependsOnOf(tasks[name]).includes(dep) ||
+          hashesDependencies(tasks, name, seen))
+      );
+    }
+    if (dep.startsWith('//#')) {
+      return false;
+    }
+    const target = dep.includes('#') ? dep : `${owner}${dep}`;
+    return hashesDependencies(
+      tasks,
+      Object.hasOwn(tasks, target) ? target : taskName(target),
+      seen,
+    );
+  });
+};
+
+const dependencyHashProblems = (
+  tasks: Record<string, unknown>,
+): ReadonlyArray<string> =>
+  Object.entries(tasks)
+    .filter(
+      ([key, task]) =>
+        !key.startsWith(`${ROOT_PACKAGE}#`) &&
+        DEPENDENCY_HASHED_TASKS.includes(taskName(key)) &&
+        !(isRecord(task) && task.cache === false) &&
+        !hashesDependencies(tasks, key),
+    )
+    .map(
+      ([key]) =>
+        `turbo.json: make task "${key}" depend on the workspace packages it uses, for example with "dependsOn": ["transit"] and a task "transit": { "dependsOn": ["^transit"] } that no package defines as a script; otherwise Turbo replays its cached result after a change to such a package`,
+    );
+
+export const collectTurboProblems = async (
   consumer: string,
 ): Promise<ReadonlyArray<string>> => {
   const config = await readTurboConfig(consumer);
@@ -86,5 +156,6 @@ export const collectTurboLintProblems = async (
         (key) =>
           `turbo.json: remove task "${key}"; linting runs once at the repository root through the root tasks "${ROOT_LINT_TASK}" and "${ROOT_LINT_FIX_TASK}"`,
       ),
+    ...dependencyHashProblems(tasks),
   ];
 };

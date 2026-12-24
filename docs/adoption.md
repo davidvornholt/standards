@@ -78,7 +78,7 @@ bun add --dev --exact @davidvornholt/standards
 bun standards init
 ```
 
-Commit `sync-standards.lock`; it is the drift baseline. Then run `bun standards check` and fix what it reports. The files in [`template/`](../template) show the expected project-owned wiring, such as the root scripts and the `turbo.json` lint tasks.
+Commit `sync-standards.lock`; it is the drift baseline. Then run `bun standards check` and fix what it reports. The files in [`template/`](../template) show the expected project-owned wiring, such as the root scripts, the `turbo.json` lint tasks, and the `transit` task that makes a package's tests rerun when a workspace package it uses changes.
 
 Biome's `noUndeclaredEnvVars` rule requires every environment variable that code reads to be declared in `turbo.json`. Declare it in the `env` of each task whose output depends on it, so Turbo does not reuse a result cached with a different value. Declare the rest, such as settings that only a running server reads, in `passThroughEnv` on `//#lint`, which adds them to no cache key.
 
