@@ -98,7 +98,7 @@ export const land = async (
     repo,
     noWait,
     startedAsDraft: pr.isDraft,
-    stack: stack?.number ?? null,
+    stack: () => stackOf(waiting, pr.number, repo)?.number ?? null,
     hasCi: ciDetector(waiting, repo, pr),
   });
   if (settled === MERGED_ELSEWHERE) {

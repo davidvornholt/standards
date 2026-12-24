@@ -147,6 +147,19 @@ describe('standards land on a pull request in a GitHub stack', () => {
 });
 
 describe('standards land on a GitHub stack behind its base', () => {
+  it('stops when the pull request joined a stack while land waited', () => {
+    fixture.github.stack = {
+      number: 7,
+      joinsAfter: 1,
+      members: [[{ number: 123, merged: false }]],
+    };
+    Object.assign(fixture.pr, { mergeStateStatus: 'BEHIND' });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('it is in GitHub stack 7');
+    expect(calls(fixture, 'pr', 'update-branch')).toEqual([]);
+  });
+
   it('stops instead of adding a merge commit', () => {
     inStack([
       { number: 123, merged: false },
@@ -164,7 +177,9 @@ describe('standards land on a GitHub stack behind its base', () => {
       expect(result.stderr).toContain(
         'PR #123 lacks commits of its base branch, and it is in GitHub stack 7',
       );
-      expect(result.stderr).toContain('gh stack rebase');
+      expect(result.stderr).toContain(
+        'Run `gh stack checkout 7`, `gh stack rebase` and `gh stack push`',
+      );
       expect(calls(fixture, 'pr', 'update-branch')).toEqual([]);
       expect(asyncMergeCalls()).toEqual([]);
     }
