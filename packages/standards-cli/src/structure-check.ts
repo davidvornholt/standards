@@ -15,7 +15,7 @@ import {
 } from './structure-profile';
 import { filteredTurboAliasProblem, hasSafeCommands } from './structure-script';
 import { collectCiSecretsProblems } from './structure-secrets';
-import { collectTurboLintProblems } from './structure-turbo';
+import { collectTurboProblems } from './structure-turbo';
 import { inspectWorkspace, type Workspace } from './structure-workspace';
 
 const ROOT_FIXED_SCRIPTS = new Set([
@@ -208,21 +208,27 @@ export const collectStructureProblems = async (
   consumer: string,
   profile: StructureProfile,
 ): Promise<ReadonlyArray<string>> => {
-  const [root, turboProblems, ciProblems] = await Promise.all([
+  const [root, ciProblems] = await Promise.all([
     readJsonFile(join(consumer, 'package.json')),
-    collectTurboLintProblems(consumer),
     collectCiProblems(consumer),
   ]);
   if (root === null) {
     return [
       'package.json must exist and contain a JSON object',
-      ...turboProblems,
+      ...(await collectTurboProblems(consumer)),
       ...ciProblems,
     ];
   }
   const { workspaces, problems: workspaceProblems } = await readWorkspaces(
     consumer,
     root,
+  );
+  const turboProblems = await collectTurboProblems(
+    consumer,
+    workspaces.map((ws) => ({
+      rel: ws.rel,
+      name: typeof ws.manifest.name === 'string' ? ws.manifest.name : undefined,
+    })),
   );
   const workspaceNames = new Set(
     workspaces

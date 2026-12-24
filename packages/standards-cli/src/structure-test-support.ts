@@ -35,8 +35,9 @@ export const ROOT_LINT_TASKS = {
 };
 export const CANONICAL_TURBO_TASKS = {
   ...ROOT_LINT_TASKS,
-  'check-types': { outputs: [] },
-  test: { outputs: [] },
+  'check-types': { dependsOn: ['transit'], outputs: [] },
+  test: { dependsOn: ['transit'], outputs: [] },
+  transit: { dependsOn: ['^transit'] },
 };
 export const turboJson = (
   tasks: Record<string, unknown> = CANONICAL_TURBO_TASKS,
