@@ -79,9 +79,11 @@ export type FakeGithub = {
   // The login of the account gh is signed in to, or null to fail the lookup.
   viewer: string | null;
   // The GitHub stack that holds the pull request, or null. Each lookup of its
-  // members, bottom first, applies the next entry; the last one stays.
+  // members, bottom first, applies the next entry; the last one stays. The
+  // first `joinsAfter` lookups of the pull request find it in no stack.
   stack: {
     readonly number: number;
+    joinsAfter?: number;
     readonly members: Array<
       Array<{ readonly number: number; readonly merged: boolean }>
     >;
