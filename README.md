@@ -20,7 +20,7 @@ It asks which agents to install the skill for. Add `-g` to install it for all yo
 Use the review-fix skill on pull request 12.
 ```
 
-The reviewers run on GPT-6.3 Astra at medium effort. A security-sensitive change also gets one security review by Claude Opus 5.6. Claude Code can run GPT-6.3 Astra only through the [Codex CLI](https://github.com/openai/codex), installed and logged in. Codex alone can't run Claude Opus 5.6, so it leaves the security review out and says so.
+The reviewers run on GPT-6.3 Astra at medium effort. A security-sensitive change also gets one security review by Claude Opus 5.6. Claude Code can run GPT-6.3 Astra only through the [Codex CLI](https://github.com/openai/codex), installed and logged in. Codex alone can't run Claude Opus 5.6, so it leaves the security review out or runs it on another model.
 
 In [a comparison of four model setups](https://david.vornholt.online/posts/cheap-ai-code-reviews), cheaper models missed three real bugs that an earlier version, GPT-6 Astra, found. If your agent can't run one of these models, name another, for example `Use the review-fix skill on pull request 12, with Claude Opus 5.6 reviewers.` Choose a strong one, because a review that misses a bug reads like a review of a clean change.
 
