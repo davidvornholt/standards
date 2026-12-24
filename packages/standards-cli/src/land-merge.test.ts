@@ -54,8 +54,9 @@ describe('standards land on an open pull request', () => {
     // The draft is marked ready, updated with its base, and merged only once
     // the new head's checks pass and its last update is a minute old.
     openPr({
+      isDraft: true,
       polls: [
-        { isDraft: true, mergeStateStatus: 'DRAFT' },
+        { mergeStateStatus: 'DRAFT' },
         { mergeStateStatus: 'BEHIND' },
         {
           headRefOid: NEW_HEAD,
