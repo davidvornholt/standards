@@ -232,6 +232,21 @@ describe('standards land on a pull request that changes while it waits', () => {
     expect(mergeCalls(fixture)).toEqual([]);
   });
 
+  it('stops when a draft marked ready by someone else becomes a draft again', () => {
+    Object.assign(fixture.pr, {
+      isDraft: true,
+      polls: [
+        { isDraft: false, statusCheckRollup: [running] },
+        { isDraft: true, mergeStateStatus: 'DRAFT' },
+      ],
+    });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('it was converted to a draft');
+    expect(calls(fixture, 'pr', 'ready')).toEqual([]);
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+
   it('cleans up when someone else merges the pull request', () => {
     git(fixture, ['switch', 'feature/topic']);
     Object.assign(fixture.pr, {

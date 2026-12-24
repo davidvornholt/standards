@@ -57,8 +57,8 @@ export type WaitRequest = {
 type WaitState = {
   shown: { readonly head: string; readonly waiting: string } | null;
   last: Poll | null;
-  // Whether land may still mark a draft ready: only once, and only when it
-  // started as one.
+  // Whether land may still mark a draft ready: only on the first poll, and
+  // only when the pull request started as one.
   mayMarkReady: boolean;
   readonly again: Map<number, boolean>;
   readonly workflows: Map<number, string>;
@@ -240,7 +240,9 @@ const advance = (
   if (status === 'DIRTY') {
     throw new LandError(`PR #${prNumber} has merge conflicts.`);
   }
-  if (poll.isDraft && !state.mayMarkReady) {
+  const { mayMarkReady } = state;
+  state.mayMarkReady = false;
+  if (poll.isDraft && !mayMarkReady) {
     // The prs skill converts a pull request back to a draft before pushing
     // more work, so the draft says its author isn't done.
     throw new LandError(
@@ -248,7 +250,6 @@ const advance = (
     );
   }
   if (poll.isDraft) {
-    state.mayMarkReady = false;
     run(context, 'gh', ['pr', 'ready', String(prNumber), '--repo', repo.url]);
   } else if (status === 'BEHIND') {
     updateBranch(context, request, state);
