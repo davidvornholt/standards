@@ -225,7 +225,10 @@ export const collectStructureProblems = async (
   );
   const turboProblems = await collectTurboProblems(
     consumer,
-    workspaces.map((ws) => ws.rel),
+    workspaces.map((ws) => ({
+      rel: ws.rel,
+      name: typeof ws.manifest.name === 'string' ? ws.manifest.name : undefined,
+    })),
   );
   const workspaceNames = new Set(
     workspaces

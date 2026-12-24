@@ -16,10 +16,9 @@ const ROOT_PACKAGE = '//';
 
 const readTurboConfig = async (
   consumer: string,
+  file = 'turbo.json',
 ): Promise<Record<string, unknown> | null> => {
-  const raw = await readFile(join(consumer, 'turbo.json'), 'utf8').catch(
-    () => null,
-  );
+  const raw = await readFile(join(consumer, file), 'utf8').catch(() => null);
   if (raw === null) {
     return null;
   }
@@ -125,71 +124,114 @@ const transitProblems = (
 const missingTransitProblem = (file: string, key: string): string =>
   `${file}: add "${TRANSIT}" to the "dependsOn" of task "${key}"; otherwise Turbo can replay its cached result after a change to a workspace package it uses`;
 
-const dependencyHashProblems = (
-  tasks: Record<string, unknown>,
-): ReadonlyArray<string> => {
-  const gateTasks = Object.entries(tasks).filter(
-    ([key, task]) =>
-      !key.startsWith(`${ROOT_PACKAGE}#`) &&
-      DEPENDENCY_HASHED_TASKS.includes(taskName(key)) &&
-      !isUncached(task),
-  );
-  return gateTasks.length === 0
-    ? []
-    : [
-        ...transitProblems(tasks),
-        ...gateTasks
-          .filter(([, task]) => !dependsOnTransit(task))
-          .map(([key]) => missingTransitProblem('turbo.json', key)),
-      ];
+const isCachedGateTask = ([key, task]: [string, unknown]): boolean =>
+  !key.startsWith(`${ROOT_PACKAGE}#`) &&
+  DEPENDENCY_HASHED_TASKS.includes(taskName(key)) &&
+  !isUncached(task);
+
+export type TurboWorkspace = {
+  readonly rel: string;
+  readonly name: string | undefined;
 };
 
-// A workspace turbo.json merges into the root config per task, but its
-// `dependsOn` replaces the root's unless it lists `$TURBO_EXTENDS$`.
+// Turbo reads a workspace's task config from either file name.
+const WORKSPACE_CONFIG_FILES: ReadonlyArray<string> = [
+  'turbo.json',
+  'turbo.jsonc',
+];
+
+const rootTaskFor = (
+  rootTasks: Record<string, unknown>,
+  workspaceName: string | undefined,
+  key: string,
+): unknown => {
+  const packageKey = `${workspaceName}#${key}`;
+  return workspaceName !== undefined && Object.hasOwn(rootTasks, packageKey)
+    ? rootTasks[packageKey]
+    : rootTasks[key];
+};
+
+const effectiveWorkspaceTask = (
+  task: unknown,
+  rootTask: unknown,
+): { cached: boolean; deps: ReadonlyArray<unknown> } => {
+  const own = isRecord(task) ? task : {};
+  const ownDeps = dependsOnOf(own);
+  return {
+    cached: Object.hasOwn(own, 'cache')
+      ? own.cache !== false
+      : !isUncached(rootTask),
+    deps: Object.hasOwn(own, 'dependsOn')
+      ? [
+          ...(ownDeps.includes(EXTENDS_MARKER) ? dependsOnOf(rootTask) : []),
+          ...ownDeps,
+        ]
+      : dependsOnOf(rootTask),
+  };
+};
+
+// A workspace config merges into the root's entry for that package per task:
+// `cache` falls back to the root's, and `dependsOn` replaces the root's unless
+// it lists `$TURBO_EXTENDS$`. Returns whether any of its gate tasks is cached.
 const workspaceDependencyHashProblems = async (
   consumer: string,
-  rel: string,
+  workspace: TurboWorkspace,
   rootTasks: Record<string, unknown>,
-): Promise<ReadonlyArray<string>> => {
-  const config = await readTurboConfig(join(consumer, rel));
-  const tasks = config !== null && isRecord(config.tasks) ? config.tasks : {};
-  const file = `${rel}/turbo.json`;
-  return Object.entries(tasks).flatMap(([key, task]) => {
-    if (key === TRANSIT) {
-      return [
-        `${file}: remove task "${TRANSIT}"; an override of "${TRANSIT}" can drop the files of this package's dependencies from the hashes of the tasks that depend on it`,
-      ];
+): Promise<{ cached: boolean; problems: ReadonlyArray<string> }> => {
+  const configs = await Promise.all(
+    WORKSPACE_CONFIG_FILES.map(async (fileName) => ({
+      file: `${workspace.rel}/${fileName}`,
+      config: await readTurboConfig(join(consumer, workspace.rel), fileName),
+    })),
+  );
+  const found = configs.find((candidate) => candidate.config !== null);
+  if (found === undefined || found.config === null) {
+    return { cached: false, problems: [] };
+  }
+  const { file, config } = found;
+  const tasks = isRecord(config.tasks) ? config.tasks : {};
+  const cachedGateTasks = Object.entries(tasks).flatMap(([key, task]) => {
+    if (!DEPENDENCY_HASHED_TASKS.includes(key)) {
+      return [];
     }
-    const overridesDependsOn =
-      isRecord(task) && Object.hasOwn(task, 'dependsOn');
-    const cached =
-      isRecord(task) && Object.hasOwn(task, 'cache')
-        ? task.cache !== false
-        : !isUncached(rootTasks[key]);
-    return DEPENDENCY_HASHED_TASKS.includes(key) &&
-      cached &&
-      overridesDependsOn &&
-      !dependsOnTransit(task) &&
-      !dependsOnOf(task).includes(EXTENDS_MARKER)
-      ? [missingTransitProblem(file, key)]
-      : [];
+    const effective = effectiveWorkspaceTask(
+      task,
+      rootTaskFor(rootTasks, workspace.name, key),
+    );
+    return effective.cached ? [{ key, deps: effective.deps }] : [];
   });
+  return {
+    cached: cachedGateTasks.length > 0,
+    problems: [
+      ...(Object.hasOwn(tasks, TRANSIT)
+        ? [
+            `${file}: remove task "${TRANSIT}"; an override of "${TRANSIT}" can drop the files of this package's dependencies from the hashes of the tasks that depend on it`,
+          ]
+        : []),
+      ...cachedGateTasks
+        .filter(({ deps }) => !dependsOnTransit({ dependsOn: deps }))
+        .map(({ key }) => missingTransitProblem(file, key)),
+    ],
+  };
 };
 
 export const collectTurboProblems = async (
   consumer: string,
-  workspaceRels: ReadonlyArray<string> = [],
+  workspaces: ReadonlyArray<TurboWorkspace> = [],
 ): Promise<ReadonlyArray<string>> => {
   const config = await readTurboConfig(consumer);
   if (config === null) {
     return ['turbo.json must exist and contain a JSON object'];
   }
   const tasks = isRecord(config.tasks) ? config.tasks : {};
-  const workspaceProblems = await Promise.all(
-    workspaceRels.map((rel) =>
-      workspaceDependencyHashProblems(consumer, rel, tasks),
+  const workspaceResults = await Promise.all(
+    workspaces.map((workspace) =>
+      workspaceDependencyHashProblems(consumer, workspace, tasks),
     ),
   );
+  const rootGateTasks = Object.entries(tasks).filter(isCachedGateTask);
+  const needsTransit =
+    rootGateTasks.length > 0 || workspaceResults.some(({ cached }) => cached);
   return [
     ...rootLintProblems(tasks),
     ...Object.keys(tasks)
@@ -198,7 +240,10 @@ export const collectTurboProblems = async (
         (key) =>
           `turbo.json: remove task "${key}"; linting runs once at the repository root through the root tasks "${ROOT_LINT_TASK}" and "${ROOT_LINT_FIX_TASK}"`,
       ),
-    ...dependencyHashProblems(tasks),
-    ...workspaceProblems.flat(),
+    ...(needsTransit ? transitProblems(tasks) : []),
+    ...rootGateTasks
+      .filter(([, task]) => !dependsOnTransit(task))
+      .map(([key]) => missingTransitProblem('turbo.json', key)),
+    ...workspaceResults.flatMap(({ problems }) => problems),
   ];
 };

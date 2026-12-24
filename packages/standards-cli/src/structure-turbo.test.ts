@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { collectStructureProblems } from './structure-check';
 import {
   buildConsumer,
   CANONICAL_TURBO_TASKS,
@@ -24,19 +25,27 @@ const TRANSIT = { transit: { dependsOn: ['^transit'] } };
 
 const collect = (
   tasks: Record<string, unknown>,
-  workspaceTasks?: Record<string, unknown>,
 ): Promise<ReadonlyArray<string>> => {
   const consumer = buildConsumer();
   write(consumer, 'turbo.json', turboJson({ ...ROOT_LINT_TASKS, ...tasks }));
-  if (workspaceTasks === undefined) {
-    return collectTurboProblems(consumer);
-  }
+  return collectTurboProblems(consumer);
+};
+
+// Goes through the full structure check, so that workspace discovery and the
+// package names it passes on are covered too.
+const collectWithWorkspace = (
+  tasks: Record<string, unknown>,
+  workspaceTasks: Record<string, unknown>,
+  file = 'turbo.json',
+): Promise<ReadonlyArray<string>> => {
+  const consumer = buildConsumer();
+  write(consumer, 'turbo.json', turboJson({ ...ROOT_LINT_TASKS, ...tasks }));
   write(
     consumer,
-    'apps/web/turbo.json',
+    `apps/web/${file}`,
     JSON.stringify({ extends: ['//'], tasks: workspaceTasks }),
   );
-  return collectTurboProblems(consumer, ['apps/web', 'packages/ui']);
+  return collectStructureProblems(consumer, 'consumer');
 };
 
 describe('collectTurboProblems dependency hashes', () => {
@@ -107,6 +116,11 @@ describe('collectTurboProblems dependency hashes', () => {
   });
 });
 
+const UNCACHED_BROWSER = {
+  ...CANONICAL_TURBO_TASKS,
+  'test:browser': { cache: false },
+};
+
 describe('collectTurboProblems workspace turbo.json', () => {
   it.each([
     ['narrowed inputs', { test: { inputs: ['src/**'] } }],
@@ -116,28 +130,71 @@ describe('collectTurboProblems workspace turbo.json', () => {
       { test: { dependsOn: ['$TURBO_EXTENDS$', 'build'] } },
     ],
     ['an uncached task', { test: { cache: false, dependsOn: [] } }],
+    [
+      'a dependency override of a task the root leaves uncached',
+      { 'test:browser': { dependsOn: ['build'] } },
+    ],
   ])('accepts %s', async (_label, workspaceTasks) => {
-    expect(await collect(CANONICAL_TURBO_TASKS, workspaceTasks)).toEqual([]);
+    expect(
+      await collectWithWorkspace(UNCACHED_BROWSER, workspaceTasks),
+    ).toEqual([]);
+  });
+
+  it('accepts a dependency override of a task the root leaves uncached for that package', async () => {
+    expect(
+      await collectWithWorkspace(
+        { ...CANONICAL_TURBO_TASKS, '@repo/web#test': { cache: false } },
+        { test: { dependsOn: [] } },
+      ),
+    ).toEqual([]);
   });
 
   it.each([
     [
       'dependencies that replace the root ones',
+      UNCACHED_BROWSER,
       { test: { dependsOn: ['build'] } },
       [missing('test', 'apps/web/turbo.json')],
     ],
     [
-      'a dependency override of a task the root leaves uncached',
-      { 'test:browser': { dependsOn: ['build'] } },
-      [],
+      'caching a task the root leaves uncached',
+      { ...UNCACHED_BROWSER, test: { cache: false } },
+      { test: { cache: true } },
+      [missing('test', 'apps/web/turbo.json')],
     ],
-    ['a transit override', { transit: {} }, [WORKSPACE_TRANSIT]],
-  ])('handles %s', async (_label, workspaceTasks, expected) => {
+    [
+      'a task only the workspace defines',
+      { ...ROOT_LINT_TASKS },
+      { test: { outputs: [] } },
+      [DEFINE_TRANSIT, missing('test', 'apps/web/turbo.json')],
+    ],
+    [
+      'dependencies that replace a cached package override at the root',
+      {
+        ...UNCACHED_BROWSER,
+        test: { cache: false },
+        '@repo/web#test': { dependsOn: ['transit'] },
+      },
+      { test: { dependsOn: [] } },
+      [missing('test', 'apps/web/turbo.json')],
+    ],
+    [
+      'a transit override',
+      UNCACHED_BROWSER,
+      { transit: {} },
+      [WORKSPACE_TRANSIT],
+    ],
+  ])('rejects %s', async (_label, tasks, workspaceTasks, expected) => {
+    expect(await collectWithWorkspace(tasks, workspaceTasks)).toEqual(expected);
+  });
+
+  it('reads a workspace turbo.jsonc', async () => {
     expect(
-      await collect(
-        { ...CANONICAL_TURBO_TASKS, 'test:browser': { cache: false } },
-        workspaceTasks,
+      await collectWithWorkspace(
+        UNCACHED_BROWSER,
+        { test: { dependsOn: [] } },
+        'turbo.jsonc',
       ),
-    ).toEqual(expected);
+    ).toEqual([missing('test', 'apps/web/turbo.jsonc')]);
   });
 });
