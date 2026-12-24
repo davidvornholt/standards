@@ -3,7 +3,7 @@
 // first needs a review-fix report on the head or a reason to skip one. The prs
 // skill describes the behavior.
 
-import { type Checkout, deleteBranch, updateBase } from './land-cleanup';
+import { cleanUp } from './land-cleanup';
 import {
   currentBranch,
   ghJson,
@@ -16,18 +16,13 @@ import {
   runVisibly,
   viewPr,
 } from './land-context';
-import { finishMerge } from './land-finish';
+import { finishMerge, warnedCleanUp } from './land-finish';
 import { postNote, reviewNote, settledNote } from './land-review';
 import { mergeInStack, stackOf } from './land-stack';
-import { waitForChecks } from './land-wait';
+import { MERGED_ELSEWHERE, waitForChecks } from './land-wait';
 import { ciDetector } from './land-workflows';
 
 const TRAILING_SLASHES = /\/+$/u;
-
-const openCheckout = (context: LandContext): Checkout => ({
-  root: resolvedPath(git(context, 'rev-parse', '--show-toplevel')),
-  current: currentBranch(context),
-});
 
 export type LandOptions = {
   readonly noWait: boolean;
@@ -40,8 +35,9 @@ export const land = async (
   selector: string | null,
   { noWait, noReview }: LandOptions,
 ): Promise<void> => {
-  const checkout = openCheckout(context);
-  if (selector === null && checkout.current === null) {
+  const root = resolvedPath(git(context, 'rev-parse', '--show-toplevel'));
+  const current = currentBranch(context);
+  if (selector === null && current === null) {
     throw new LandError('Detached HEAD: specify a PR number or branch.');
   }
   const repo = ghJson<Repository>(
@@ -51,18 +47,17 @@ export const land = async (
     '--json',
     'url,nameWithOwner,defaultBranchRef,deleteBranchOnMerge',
   );
-  const pr = viewPr<PullRequest>(
-    context,
-    selector ?? checkout.current ?? '',
-    repo,
-  );
+  const pr = viewPr<PullRequest>(context, selector ?? current ?? '', repo);
   if (!pr.url.startsWith(`${repo.url.replace(TRAILING_SLASHES, '')}/pull/`)) {
     throw new LandError('The PR belongs to another repository.');
   }
   if (pr.state === 'MERGED') {
-    // Running land on a merged pull request only cleans up.
-    deleteBranch(context, pr, repo, checkout);
-    updateBase(context, pr.baseRefName);
+    // Running land on a merged pull request only cleans up, so a step that
+    // fails fails the command.
+    const problems = cleanUp(context, pr, repo, root);
+    if (problems.length > 0) {
+      throw new LandError(problems.join('\n'));
+    }
     return;
   }
   if (pr.state !== 'OPEN') {
@@ -84,6 +79,13 @@ export const land = async (
     noWait,
     hasCi: ciDetector(waiting, repo, pr),
   });
+  if (settled === MERGED_ELSEWHERE) {
+    context.print(`PR #${pr.number} was merged while land waited.`);
+    // Its head may have moved since land read it.
+    const merged = viewPr<PullRequest>(context, String(pr.number), repo);
+    warnedCleanUp(context, merged, repo, root);
+    return;
+  }
   // Someone may have pushed while land waited.
   const finalNote = settledNote(context, review, note, settled);
   if (finalNote !== null) {
@@ -110,5 +112,5 @@ export const land = async (
           { prNumber: pr.number, repo, head: settled.head },
           finalStack,
         );
-  await finishMerge(context, { prNumber: pr.number, repo, accepted }, checkout);
+  await finishMerge(context, { prNumber: pr.number, repo, accepted }, root);
 };

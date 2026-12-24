@@ -1,7 +1,7 @@
 // Finishing a merge that land asked GitHub for: confirming that the pull
 // request is merged, then cleaning up after it.
 
-import { type Checkout, deleteBranch, updateBase } from './land-cleanup';
+import { cleanUp } from './land-cleanup';
 import {
   errorMessage,
   type LandContext,
@@ -49,6 +49,18 @@ const readBack = async (
   return readBack(context, { prNumber, repo, accepted }, attempt + 1);
 };
 
+// Once the pull request is merged, a failed cleanup step is only a warning.
+export const warnedCleanUp = (
+  context: LandContext,
+  pr: PullRequest,
+  repo: Repository,
+  root: string,
+): void => {
+  for (const problem of cleanUp(context, pr, repo, root)) {
+    context.warn(`PR #${pr.number} is merged, but ${problem}`);
+  }
+};
+
 // Finishes the merge land just asked for. Only once the pull request is seen
 // as merged is a problem from here on a warning. land doesn't wait for the
 // runs the merge starts: an agent that has to act on a deploy watches that run
@@ -56,7 +68,7 @@ const readBack = async (
 export const finishMerge = async (
   context: LandContext,
   merge: MergeAttempt,
-  checkout: Checkout,
+  root: string,
 ): Promise<void> => {
   const { prNumber, repo, accepted } = merge;
   const pr = await readBack(context, merge);
@@ -81,12 +93,5 @@ export const finishMerge = async (
       'GitHub keeps merged branches in this repository. Enable "Automatically delete head branches" in its settings.',
     );
   }
-  try {
-    deleteBranch(context, pr, repo, checkout);
-    updateBase(context, pr.baseRefName);
-  } catch (error) {
-    context.warn(
-      `PR #${prNumber} is merged, but local cleanup stopped: ${errorMessage(error)}`,
-    );
-  }
+  warnedCleanUp(context, pr, repo, root);
 };
