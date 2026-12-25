@@ -327,3 +327,44 @@ describe('standards land with cancelled checks', () => {
     expect(mergeCalls(fixture)).toEqual([]);
   });
 });
+
+describe('standards land with CodeBuild runner statuses', () => {
+  const runnerStatus = (state: string): Record<string, string> => ({
+    __typename: 'StatusContext',
+    context: 'AWS CodeBuild eu-central-1 (project)',
+    state,
+    startedAt: OLD_UPDATE,
+    targetUrl: 'https://eu-central-1.console.aws.amazon.com/codebuild/',
+  });
+
+  it("ignores a failed runner build status when the workflow's checks pass", () => {
+    // A build whose job a newer run cancelled reports "Build stopped".
+    openPr({ statusCheckRollup: [check(), runnerStatus('FAILURE')] });
+    const result = land(fixture, ['123']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(mergeCalls(fixture)).toEqual([mergeCall(fixture)]);
+  });
+
+  it('still stops on a failed check of a job that ran on CodeBuild', () => {
+    openPr({
+      statusCheckRollup: [
+        check({ conclusion: 'FAILURE' }),
+        runnerStatus('SUCCESS'),
+      ],
+    });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('check failed on');
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+
+  it('counts a CodeBuild status where no workflow reports checks', () => {
+    openPr({ statusCheckRollup: [runnerStatus('FAILURE')] });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'AWS CodeBuild eu-central-1 (project) failed on',
+    );
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+});
