@@ -130,7 +130,10 @@ describe('canonical dev database failures and readiness', () => {
     }
   });
 
-  it('verifies transient success and authenticated timeout failures', () => {
+  // Each start below runs the fake Podman once per readiness attempt, so every
+  // start gets its own test and time limit; together they time out on a busy
+  // computer.
+  it('verifies transient success', () => {
     const transient = fixture();
     present(transient);
     control(transient, 'transient', '2');
@@ -138,9 +141,15 @@ describe('canonical dev database failures and readiness', () => {
     expect(
       calls(transient).match(/"exec","--env","PGPASSWORD"/gu),
     ).toHaveLength(transientAttempts);
-    for (const reason of 'password authentication failed|role does not exist|database does not exist|server is starting'.split(
-      '|',
-    )) {
+  });
+
+  for (const reason of [
+    'password authentication failed',
+    'role does not exist',
+    'database does not exist',
+    'server is starting',
+  ]) {
+    it(`fails after every readiness attempt when ${reason}`, () => {
       const value = fixture();
       present(value);
       control(value, 'readiness-error', reason);
@@ -150,6 +159,6 @@ describe('canonical dev database failures and readiness', () => {
       expect(calls(value).match(/"exec","--env","PGPASSWORD"/gu)).toHaveLength(
         readinessAttempts,
       );
-    }
-  });
+    });
+  }
 });
