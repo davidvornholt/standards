@@ -16,11 +16,11 @@ If you fixed a finding that would do real harm, have the whole pull request revi
 Then comment on the pull request in this form, with one row per finding.
 
 ```md
-<number> reviews in <total time> minutes.
+<number> reviews in <total time> minutes. The last review covered <full SHA of the commit it reviewed>.
 
 | Review | Found by | Kind | Severity | What goes wrong | Outcome |
 | --- | --- | --- | --- | --- | --- |
 | 1 | GPT-6.3 Astra | bug, security, test, docs, or other | serious or minor | … | fixed in <commit>, filed as #<issue>, or dropped because … |
 
-Reviewed through <full SHA of the head>.
+Review-fix finished at <full SHA of the head>.
 ```

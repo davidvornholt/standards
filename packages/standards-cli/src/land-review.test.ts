@@ -64,7 +64,7 @@ describe('standards land and review-fix reports', () => {
         'repos/test/repo/issues/123/comments?per_page=100',
         '--paginate',
         '--jq',
-        '.[] | .user.login as $author | .body | split("\\n")[] | select(contains("Reviewed through ")) | {author: $author, line: .}',
+        '.[] | .user.login as $author | .body | split("\\n")[] | select(contains("Review-fix finished at ")) | {author: $author, line: .}',
       ],
     ]);
     expect(comments()).toEqual([]);
@@ -75,7 +75,7 @@ describe('standards land and review-fix reports', () => {
     fixture.pr.comments = [
       'x'.repeat(LONG_COMMENT),
       `Notes\r\n${reviewReport(String(fixture.pr.headRefOid))}\r\n`,
-      `See Reviewed through ${NEW_HEAD}.`,
+      `See Review-fix finished at ${NEW_HEAD}.`,
     ];
     const result = land(fixture, ['123']);
     expect(result.status, result.stderr).toBe(0);
@@ -135,7 +135,7 @@ describe('standards land and review-fix reports', () => {
 
   it('refuses without a report or --no-review, before it waits', () => {
     Object.assign(fixture.pr, {
-      comments: ['Reviewed through the weekend.'],
+      comments: ['Review-fix finished at the weekend.'],
       isDraft: true,
       mergeStateStatus: 'DRAFT',
     });

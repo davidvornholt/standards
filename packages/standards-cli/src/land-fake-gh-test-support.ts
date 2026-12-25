@@ -212,7 +212,7 @@ const prFiles = ({ pr }: Call): FakeGhResult =>
       .join('\n')}\n`,
   );
 
-// land asks gh's --jq for each comment line with "Reviewed through " and its
+// land asks gh's --jq for each comment line with "Review-fix finished at " and its
 // author, as one JSON object per line.
 const prComments = ({ pr }: Call): FakeGhResult =>
   ok(
@@ -224,7 +224,7 @@ const prComments = ({ pr }: Call): FakeGhResult =>
             : comment;
         return body
           .split('\n')
-          .filter((line) => line.includes('Reviewed through '))
+          .filter((line) => line.includes('Review-fix finished at '))
           .map((line) => `${JSON.stringify({ author, line })}\n`);
       })
       .join(''),
