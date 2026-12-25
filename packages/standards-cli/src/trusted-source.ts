@@ -14,7 +14,8 @@ const BRANCH_PREFIX = /^refs\/heads\//u;
 const git = (dir: string, args: ReadonlyArray<string>): string =>
   execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-C', dir, ...args], {
     encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'ignore'],
+    // A failed command's error then carries Git's own diagnosis.
+    stdio: ['ignore', 'pipe', 'pipe'],
   }).trim();
 
 const succeeds = (dir: string, args: ReadonlyArray<string>): boolean => {
@@ -57,6 +58,8 @@ const resolveTrusted = (dir: string, ref: string): string | undefined => {
     : git(dir, ['rev-parse', '--verify', `${found}^{commit}`]);
 };
 
+export class UntrustedRefError extends Error {}
+
 // Fetches `ref` of `url` into the empty repository `dir` and checks it out.
 // Returns the commit, or throws when the ref is missing or no branch or tag
 // of the remote contains it.
@@ -80,9 +83,7 @@ export const checkoutTrustedRef = (
   ]);
   const commit = resolveTrusted(dir, ref);
   if (commit === undefined) {
-    throw new Error(
-      `"${ref}" is no branch or tag of ${url} and no commit on one`,
-    );
+    throw new UntrustedRefError(ref);
   }
   execFileSync(
     'git',

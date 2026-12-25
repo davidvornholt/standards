@@ -72,7 +72,7 @@ import {
   selectedPayload,
   selectedSyncRef,
 } from './sync-policy';
-import { checkoutTrustedRef } from './trusted-source';
+import { checkoutTrustedRef, UntrustedRefError } from './trusted-source';
 
 const DEFAULT_UPSTREAM = 'github:davidvornholt/standards';
 
@@ -301,7 +301,9 @@ const resolveSource = (src: string, ref: string | undefined): Source => {
   } catch (error) {
     cleanup();
     throw new Error(
-      `Cannot fetch "${target}" from ${url}; expected a tag, branch, or full commit sha on one of them`,
+      error instanceof UntrustedRefError
+        ? `Cannot fetch "${target}" from ${url}; expected a tag, branch, or full commit sha on one of them`
+        : `Cannot fetch "${target}" from ${url}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
