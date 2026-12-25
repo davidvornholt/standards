@@ -133,12 +133,15 @@ it('runs the CLI of the locked commit, not the newest one', () => {
   });
 });
 
-it('runs a commit that only a branch other than main holds', () => {
+it.each([
+  ['a branch other than main', ['branch', 'pinned']],
+  ['an annotated tag', ['tag', '--annotate', '--message', 'pinned', 'pinned']],
+])('runs a commit that only %s holds', (_name, refCommand) => {
   const up = buildUpstream();
-  commitUpstream(up, 'main');
-  git(up, ['switch', '--quiet', '--create', 'pinned']);
+  const main = commitUpstream(up, 'main');
   const pinned = commitUpstream(up, 'pinned');
-  git(up, ['switch', '--quiet', '-']);
+  git(up, refCommand);
+  git(up, ['reset', '--quiet', '--hard', main]);
   const consumer = consumerAt(pinned);
 
   expect(

@@ -161,7 +161,8 @@ jobs:
               exit 1
             fi
             rev="$ref"
-          elif ! rev=$(git -C "$source" rev-parse --quiet --verify "refs/trusted/heads/$ref^{commit}" || git -C "$source" rev-parse --quiet --verify "refs/trusted/tags/$ref^{commit}"); then
+          # A tag wins over a branch of the same name, as in Git's own lookup.
+          elif ! rev=$(git -C "$source" rev-parse --quiet --verify "refs/trusted/tags/${ref#refs/tags/}^{commit}" || git -C "$source" rev-parse --quiet --verify "refs/trusted/heads/${ref#refs/heads/}^{commit}"); then
             echo "::error::The sync policy ref $ref names no branch or tag of $repository"
             exit 1
           fi

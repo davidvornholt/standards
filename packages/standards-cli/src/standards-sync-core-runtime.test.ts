@@ -170,7 +170,7 @@ const fixture = (
 };
 
 describe('standards sync workflow core runtime', () => {
-  it.each(['', 'main', 'v1', 'pinned'])(
+  it.each(['', 'main', 'v1', 'refs/tags/v1', 'pinned'])(
     'runs the CLI from the one upstream commit that ref %p names',
     (refKind) => {
       const { root, upstream, consumer, base } = fixture();
@@ -178,7 +178,9 @@ describe('standards sync workflow core runtime', () => {
       write(upstream, 'packages/standards-cli/src/cli.ts', cliSource('second'));
       const head = commitAll(upstream, 'second');
       const policyRef = refKind === 'pinned' ? base : refKind;
-      const expected = refKind === 'v1' || refKind === 'pinned' ? base : head;
+      const expected = ['v1', 'refs/tags/v1', 'pinned'].includes(refKind)
+        ? base
+        : head;
       const label = expected === base ? 'first' : 'second';
       const environment = stepEnvironment(root, upstream, policyRef);
 
