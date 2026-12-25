@@ -213,7 +213,6 @@ describe('collectStructureProblems root lint tasks', () => {
       {
         lint: { outputs: [] },
         'lint:fix': { cache: false, outputs: [] },
-        test: { outputs: [] },
       },
       [
         LINT_TASK_PROBLEMS.defineLint,

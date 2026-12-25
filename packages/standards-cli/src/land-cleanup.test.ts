@@ -248,7 +248,36 @@ const beforeGit = (pattern: string, command: string): void => {
   chmodSync(wrapper, 0o755);
 };
 
+// Runs `command` in the checkout right before land asks gh to merge, as
+// someone working there while land waits would.
+const beforeMerge = (command: string): void => {
+  const gh = join(fixture.root, 'bin', 'gh');
+  const fake = join(fixture.root, 'bin', 'fake-gh');
+  renameSync(gh, fake);
+  writeFileSync(
+    gh,
+    [
+      '#!/bin/sh',
+      `[ "$1 $2" = 'pr merge' ] && (cd '${fixture.checkout}' && ${command})`,
+      `exec '${fake}' "$@"`,
+      '',
+    ].join('\n'),
+  );
+  chmodSync(gh, 0o755);
+};
+
 describe('standards land racing other work in the repository', () => {
+  it('leaves a checkout on the branch it switched to while land waited', () => {
+    fixture.pr.state = 'OPEN';
+    git(fixture, ['branch', 'other-work']);
+    git(fixture, ['switch', 'feature/topic']);
+    beforeMerge('git switch --quiet other-work');
+    const result = land(fixture);
+    expect(result.status, result.stderr).toBe(0);
+    expect(currentBranchOf(fixture)).toBe('other-work');
+    expect(branchExists(fixture)).toBe(false);
+  });
+
   it('keeps a branch that gains a commit just before its deletion', () => {
     git(fixture, ['switch', '-c', 'unpublished', 'feature/topic']);
     git(fixture, ['commit', '--allow-empty', '-m', 'unpublished']);
@@ -328,6 +357,30 @@ describe('standards land keeping a branch it may not delete', () => {
 });
 
 describe('standards land updating the base', () => {
+  it('fast-forwards the base although another worktree keeps the branch', () => {
+    const merged = addUpstream(fixture);
+    git(fixture, ['reset', '--hard', 'HEAD~1']);
+    git(fixture, [
+      'worktree',
+      'add',
+      join(fixture.root, 'topic'),
+      'feature/topic',
+    ]);
+    const cleanup = land(fixture, ['123']);
+    expect(cleanup.status).not.toBe(0);
+    expect(cleanup.stderr).toContain('land kept its local branch');
+    expect(gitOutput(fixture, ['rev-parse', 'trunk'])).toBe(merged);
+    git(fixture, ['reset', '--hard', 'HEAD~1']);
+    fixture.pr.state = 'OPEN';
+    const merge = land(fixture, ['123']);
+    expect(merge.status, merge.stderr).toBe(0);
+    expect(merge.stderr).toContain(
+      'PR #123 is merged, but land kept its local branch',
+    );
+    expect(gitOutput(fixture, ['rev-parse', 'trunk'])).toBe(merged);
+    expect(branchExists(fixture)).toBe(true);
+  });
+
   it('fast-forwards the base from its upstream', () => {
     const merged = addUpstream(fixture);
     git(fixture, ['reset', '--hard', 'HEAD~1']);
@@ -379,7 +432,7 @@ describe('standards land cleaning up after its own merge', () => {
     const result = land(fixture);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toContain(
-      'PR #123 is merged, but local cleanup stopped',
+      'PR #123 is merged, but land kept its local branch',
     );
     expect(result.stderr).toContain("tip isn't part of merged PR #123");
     expect(branchExists(fixture)).toBe(true);

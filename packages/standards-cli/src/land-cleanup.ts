@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import {
   currentBranch,
+  errorMessage,
   git,
   type LandContext,
   LandError,
@@ -17,13 +18,6 @@ import {
   runVisibly,
   shortSha,
 } from './land-context';
-
-export type Checkout = {
-  // The resolved top level of the checkout land runs in.
-  readonly root: string;
-  // Its branch when land started, or null when HEAD was detached.
-  readonly current: string | null;
-};
 
 type Worktree = Readonly<Record<string, string>>;
 
@@ -256,12 +250,16 @@ const removeBranch = (
   context.print(`Deleted branch ${branch} (was ${shortSha(tip)}).`);
 };
 
-export const deleteBranch = (
+// `root` is the resolved top level of the checkout land runs in. Its branch is
+// read now rather than when land started, because someone may have switched
+// it while land waited, and land must not switch it away from that branch.
+const deleteBranch = (
   context: LandContext,
   pr: PullRequest,
   repo: Repository,
-  checkout: Checkout,
+  root: string,
 ): void => {
+  const current = currentBranch(context);
   const branch = branchToDelete(pr, repo);
   git(context, 'check-ref-format', '--branch', branch);
   const ref = `refs/heads/${branch}`;
@@ -275,8 +273,8 @@ export const deleteBranch = (
       `Keeping ${quoted(branch)}: its tip isn't part of merged PR #${pr.number}. It may contain additional or rewritten work.`,
     );
   }
-  keepIfInUse(context, branch, checkout.root);
-  if (checkout.current === branch) {
+  keepIfInUse(context, branch, root);
+  if (current === branch) {
     leaveBranch(context, pr.baseRefName, listWorktrees(context));
   }
   // Check every worktree again, this one included: switching runs user hooks,
@@ -287,7 +285,7 @@ export const deleteBranch = (
 
 // The merge happened on GitHub, so a checkout on the base is now behind. Only
 // fast-forward it; bases in other worktrees are left alone.
-export const updateBase = (context: LandContext, base: string): void => {
+const updateBase = (context: LandContext, base: string): void => {
   if (currentBranch(context) !== base) {
     return;
   }
@@ -318,4 +316,30 @@ export const updateBase = (context: LandContext, base: string): void => {
       `Could not fast-forward ${quoted(base)}; update it manually.`,
     );
   }
+};
+
+// Runs both steps even when the first fails, because a kept branch, such as
+// one another worktree has checked out, must not leave the base branch behind.
+// Returns what each failed step left undone, for the caller to report.
+export const cleanUp = (
+  context: LandContext,
+  pr: PullRequest,
+  repo: Repository,
+  root: string,
+): ReadonlyArray<string> => {
+  const steps: ReadonlyArray<readonly [string, () => void]> = [
+    ['kept its local branch', () => deleteBranch(context, pr, repo, root)],
+    [
+      `didn't update the local ${quoted(pr.baseRefName)} branch`,
+      () => updateBase(context, pr.baseRefName),
+    ],
+  ];
+  return steps.flatMap(([undone, step]) => {
+    try {
+      step();
+      return [];
+    } catch (error) {
+      return [`land ${undone}: ${errorMessage(error)}`];
+    }
+  });
 };

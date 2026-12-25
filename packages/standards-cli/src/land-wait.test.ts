@@ -2,9 +2,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import process from 'node:process';
 import { cleanupTmpDirs } from './cli-test-support';
 import {
+  branchExists,
   calls,
   check,
   createLand,
+  currentBranchOf,
+  git,
   type Land,
   land,
   mergeCall,
@@ -199,4 +202,62 @@ describe("standards land's limit on the wait for checks", () => {
     },
     SLOW_TEST_MS,
   );
+});
+
+describe('standards land on a pull request that changes while it waits', () => {
+  const running = check({ status: 'IN_PROGRESS', conclusion: '' });
+
+  it('stops when the pull request becomes a draft again', () => {
+    Object.assign(fixture.pr, {
+      statusCheckRollup: [running],
+      polls: [{}, { isDraft: true, mergeStateStatus: 'DRAFT' }],
+    });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'Not merging PR #123: it was converted to a draft while land waited.',
+    );
+    expect(calls(fixture, 'pr', 'ready')).toEqual([]);
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+
+  it('stops when a ready pull request is a draft on the first poll', () => {
+    Object.assign(fixture.pr, {
+      polls: [{ isDraft: true, mergeStateStatus: 'DRAFT' }],
+    });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('it was converted to a draft');
+    expect(calls(fixture, 'pr', 'ready')).toEqual([]);
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+
+  it('stops when a draft marked ready by someone else becomes a draft again', () => {
+    Object.assign(fixture.pr, {
+      isDraft: true,
+      polls: [
+        { isDraft: false, statusCheckRollup: [running] },
+        { isDraft: true, mergeStateStatus: 'DRAFT' },
+      ],
+    });
+    const result = land(fixture, ['123']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('it was converted to a draft');
+    expect(calls(fixture, 'pr', 'ready')).toEqual([]);
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+
+  it('cleans up when someone else merges the pull request', () => {
+    git(fixture, ['switch', 'feature/topic']);
+    Object.assign(fixture.pr, {
+      statusCheckRollup: [running],
+      polls: [{}, { state: 'MERGED' }],
+    });
+    const result = land(fixture);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('PR #123 was merged while land waited.');
+    expect(mergeCalls(fixture)).toEqual([]);
+    expect(branchExists(fixture)).toBe(false);
+    expect(currentBranchOf(fixture)).toBe('trunk');
+  });
 });

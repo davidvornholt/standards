@@ -11,13 +11,19 @@
       "outputs": []
     },
     "check-types": {
+      "dependsOn": ["transit"],
       "outputs": []
     },
     "test": {
+      "dependsOn": ["transit"],
       "outputs": [],
       "passThroughEnv": ["GH_TOKEN", "GITHUB_TOKEN"]
     },
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
     "@davidvornholt/standards#test": {
+      "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/sync-standards.json",

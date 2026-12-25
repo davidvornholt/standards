@@ -10,8 +10,18 @@ const MERGE_COMMIT = 'f'.repeat(SHA_LENGTH);
 
 const notFound = (): FakeGhResult => failure('gh: Not Found (HTTP 404)\n');
 
-export const stackNumber = ({ github }: Call): FakeGhResult =>
-  ok(github.stack === null ? '' : `${github.stack.number}\n`);
+export const stackNumber = ({ github, saveGithub }: Call): FakeGhResult => {
+  const { stack } = github;
+  if (stack === null) {
+    return ok('');
+  }
+  if ((stack.joinsAfter ?? 0) > 0) {
+    stack.joinsAfter = (stack.joinsAfter ?? 0) - 1;
+    saveGithub();
+    return ok('');
+  }
+  return ok(`${stack.number}\n`);
+};
 
 // land asks gh's --jq for the members' numbers and whether each is merged.
 export const stackMembers = ({ github, saveGithub }: Call): FakeGhResult => {
