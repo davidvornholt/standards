@@ -2,7 +2,7 @@
 
 When a coding agent fixes what a code review found, the fix is new code that nobody has reviewed. `review-fix` is an agent skill for that: a separate agent reviews a pull request, the blocking problems it finds get fixed, and a new agent reviews the whole pull request again, with a [hard stop](https://david.vornholt.online/posts/review-loop-ran-for-46-hours) after at most three reviews. It ends with one comment on the pull request that lists every finding and what became of it.
 
-On two changes to this repository, an earlier version of review-fix found 15 problems, 8 of them in its own fixes, and CodeRabbit Pro found none. [The comparison](https://david.vornholt.online/posts/review-fix-versus-coderabbit) links every review, so you can check the count.
+In [a comparison on 18 changes](https://david.vornholt.online/posts/review-fix-versus-greptile) with 31 serious bugs between them, review-fix fixed 28 and Greptile, a commercial AI reviewer, fixed 9. Every bug, review and fix is published there, so you can check the count.
 
 The rest of this repository is the set of agent rules, skills, and quality checks that David Vornholt uses in his own repositories, with a CLI that keeps them up to date. All of it is under the MIT license.
 
