@@ -9,7 +9,7 @@ Run `init` once per repository. Later updates use `bun standards sync`, or `bash
 - The weekly sync pull request and auto-merge need a GitHub repository, a CI age key in the `SOPS_AGE_KEY` Actions secret, and a private broker GitHub App owned by the repository's owner. A private App can be installed only on the account that owns it, so outside David's accounts, create your own after `init` with `bun standards creds login github --name <name>`, or `bash .agents/skills/standards-sync/scripts/standards.sh creds login github --name <name>` in a core repository (add `--org <org>` for an organization). GitHub App names are unique across GitHub and the default, `standards-broker`, is taken, so pass a name of your own.
 - Everything else that refers to infrastructure, such as CodeBuild runners, Cloudflare credentials, and the screenshot bucket, is used only after you configure it. Without `CI_CODEBUILD_PROJECT`, the workflows run on `ubuntu-latest`.
 
-Synced files follow `main` of davidvornholt/standards, which changes often. To pin them, set `"ref"` in `sync-standards.local.json` to a tag, branch, or commit, such as the release tag `"v0.39.1"`, and raise it when you want an update.
+Synced files follow `main` of davidvornholt/standards, which changes often. To pin them, set `"ref"` in `sync-standards.local.json` to a branch or tag of the upstream repository or a commit on one, such as the release tag `"v0.39.1"`, and raise it when you want an update.
 
 ## New repository
 

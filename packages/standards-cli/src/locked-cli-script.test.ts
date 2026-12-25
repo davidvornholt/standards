@@ -52,6 +52,10 @@ const buildUpstream = (): string => {
   git(up, ['config', 'user.email', 'test@example.com']);
   git(up, ['config', 'user.name', 'test']);
   git(up, ['config', 'commit.gpgsign', 'false']);
+  // GitHub filters fetches and serves any commit by its SHA, including one
+  // that only a fork's pull request holds.
+  git(up, ['config', 'uploadpack.allowFilter', 'true']);
+  git(up, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
   write(
     up,
     'package.json',
@@ -127,6 +131,48 @@ it('runs the CLI of the locked commit, not the newest one', () => {
     cwd: realpathSync(consumer),
     env: null,
   });
+});
+
+it('runs a commit that only a branch other than main holds', () => {
+  const up = buildUpstream();
+  commitUpstream(up, 'main');
+  git(up, ['switch', '--quiet', '--create', 'pinned']);
+  const pinned = commitUpstream(up, 'pinned');
+  git(up, ['switch', '--quiet', '-']);
+  const consumer = consumerAt(pinned);
+
+  expect(
+    ranVersion(
+      runScript(consumer, ['check'], { up, cache: mkTmp('locked-cli-cache-') }),
+    ).version,
+  ).toBe('pinned');
+});
+
+it('refuses a commit that only a pull request holds', () => {
+  const up = buildUpstream();
+  commitUpstream(up, 'main');
+  const pull = git(up, [
+    'commit-tree',
+    'HEAD^{tree}',
+    '-p',
+    'HEAD',
+    '-m',
+    'pull',
+  ]);
+  git(up, ['update-ref', 'refs/pull/1/head', pull]);
+  const cache = mkTmp('locked-cli-cache-');
+
+  const result = runScript(consumerAt(pull), ['check'], { up, cache });
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    `standards.sh: ${pull} from sync-standards.lock is on no branch or tag`,
+  );
+  expect(
+    existsSync(
+      join(cache, 'davidvornholt-standards/cli', `owner-standards-${pull}`),
+    ),
+  ).toBe(false);
 });
 
 it('reuses an installed commit without fetching it again', () => {

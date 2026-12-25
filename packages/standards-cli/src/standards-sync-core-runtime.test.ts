@@ -92,8 +92,10 @@ const seedUpstream = (
 ): string => {
   const upstream = join(root, 'upstream');
   git(root, 'init', '--initial-branch=main', upstream);
-  // GitHub serves any reachable commit by its SHA.
-  git(upstream, 'config', 'uploadpack.allowReachableSHA1InWant', 'true');
+  // GitHub filters fetches and serves any commit by its SHA, including one
+  // that only a fork's pull request holds.
+  git(upstream, 'config', 'uploadpack.allowFilter', 'true');
+  git(upstream, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   write(
     upstream,
     'package.json',
@@ -257,6 +259,37 @@ describe('standards sync workflow core runtime', () => {
         'must pin an exact bun@x.y.z packageManager',
       );
       expect(existsSync(join(root, 'github-output'))).toBe(false);
+    },
+  );
+});
+
+describe('standards sync workflow trusted ref', () => {
+  it.each(['pull request ref', 'pull request commit'])(
+    'refuses a %s',
+    (refKind) => {
+      const { root, upstream, consumer } = fixture();
+      const pull = git(
+        upstream,
+        'commit-tree',
+        'HEAD^{tree}',
+        '-p',
+        'HEAD',
+        '-m',
+        'pull',
+      );
+      git(upstream, 'update-ref', 'refs/pull/1/head', pull);
+      const policyRef = refKind === 'pull request ref' ? 'pull/1/head' : pull;
+      const result = runSyncStep(
+        consumer,
+        FETCH_STEP,
+        stepEnvironment(root, upstream, policyRef),
+      );
+
+      expect(result.status).toBe(1);
+      expect(`${result.stdout}${result.stderr}`).toContain(
+        `::error::The sync policy ref ${policyRef}`,
+      );
+      expect(existsSync(join(root, 'github-env'))).toBe(false);
     },
   );
 });
