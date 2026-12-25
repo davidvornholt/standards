@@ -9,6 +9,8 @@ Style with Tailwind utilities in the markup. When UI repeats, share it as a comp
 
 Author theme colors in `oklch(...)`, and use Lucide (`lucide-react`) for icons in React interfaces.
 
+David's own products use square corners (0 px radius), no all-caps labels and no gradients.
+
 ## Browser tests
 
 Each browser-rendered app has one browser suite: Playwright tests in `browser/*.browser.ts`, run by the app's `test:browser` script with `@davidvornholt/browser-testing`. The suite runs the app's production build against a fresh, real Postgres database, so it also tests the server, its queries, its migrations, and sign-in. To set one up, follow [Set up a browser suite](references/browser-suite.md).
