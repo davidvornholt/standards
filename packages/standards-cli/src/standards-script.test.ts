@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTmpDirs, mkTmp, write } from './cli-test-support';
 import {
@@ -93,6 +93,17 @@ describe('moveToLockedCli', () => {
       unknown
     >;
     expect(standardsScriptProblems(moved)).toEqual([]);
+  });
+
+  it('never writes through a linked manifest', async () => {
+    const outside = mkTmp('locked-cli-outside-');
+    const before = JSON.stringify(npmWired);
+    write(outside, 'package.json', before);
+    const consumer = mkTmp('locked-cli-');
+    symlinkSync(join(outside, 'package.json'), join(consumer, 'package.json'));
+
+    expect(await moveToLockedCli({ consumer, dryRun: false })).toEqual([]);
+    expect(read(outside, 'package.json')).toBe(before);
   });
 
   it('leaves an unreadable manifest alone', async () => {

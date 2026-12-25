@@ -7,6 +7,7 @@
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isContainedPath } from './contained-path';
 import { isRecord } from './github-settings-parse';
 import { hasSafeCommand } from './structure-script';
 
@@ -77,10 +78,15 @@ const moveScripts = (scripts: Record<string, unknown>): Array<string> => {
   return changes;
 };
 
+// A manifest that is a link outside the repository stays as it is, so sync
+// never writes through it.
 const readManifest = async (
+  consumer: string,
   path: string,
 ): Promise<Record<string, unknown> | null> => {
-  if (!existsSync(path)) {
+  if (
+    !(existsSync(path) && isContainedPath(consumer, 'package.json', 'file'))
+  ) {
     return null;
   }
   try {
@@ -103,7 +109,7 @@ export const moveToLockedCli = async ({
   readonly dryRun: boolean;
 }): Promise<ReadonlyArray<string>> => {
   const path = join(consumer, 'package.json');
-  const manifest = await readManifest(path);
+  const manifest = await readManifest(consumer, path);
   if (manifest === null) {
     return [];
   }

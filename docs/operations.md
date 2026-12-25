@@ -5,9 +5,8 @@
 Sync from a local standards checkout, and run its CLI instead of the one `sync-standards.lock` records, because GitHub doesn't have that commit:
 
 ```sh
-export STANDARDS_CLI_SOURCE=../standards
-bun standards sync --from ../standards
-bun run check
+STANDARDS_CLI_SOURCE=../standards bun standards sync --from ../standards
+STANDARDS_CLI_SOURCE=../standards bun run check
 ```
 
 The lock then describes content that may not exist upstream, so discard the result with `git restore -- sync-standards.lock <paths-touched-by-sync>`. After the canonical change is published, run a normal sync and commit that lock.
