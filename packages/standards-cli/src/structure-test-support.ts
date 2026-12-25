@@ -89,11 +89,11 @@ export const consumerRootManifest = (
   packageManager: 'bun@1.4.0',
   workspaces: ['apps/*', 'packages/*'],
   scripts: {
-    standards: 'standards',
+    standards: 'bash .agents/skills/standards-sync/scripts/standards.sh',
     check:
-      'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
     'check:fix':
-      'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
+      'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
     ...ROOT_LINT_SCRIPTS,
   },
   ...overrides,

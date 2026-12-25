@@ -74,8 +74,7 @@ Rename `&personal` to identify the person and machine, as [Secrets bootstrap](..
 | `.claude/skills/<name>` | `.agents/skills/<name>` |
 
 ```sh
-bun add --dev --exact @davidvornholt/standards
-bun standards init
+bunx @davidvornholt/standards init
 ```
 
 Commit `sync-standards.lock`; it is the drift baseline. Then run `bun standards check` and fix what it reports. The files in [`template/`](../template) show the expected project-owned wiring, such as the root scripts, the `turbo.json` lint tasks, and the `transit` task that makes a package's tests rerun when a workspace package it uses changes.

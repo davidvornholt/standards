@@ -141,7 +141,6 @@ const stepEnvironment = (
     ['GITHUB_ENV', join(root, 'github-env')],
     ['GITHUB_OUTPUT', join(root, 'github-output')],
     ['RUNNER_TEMP', join(root, 'runner')],
-    ['SYNC_PAYLOAD', 'core'],
     ['SYNC_POLICY_REF', policyRef],
   ]),
 });

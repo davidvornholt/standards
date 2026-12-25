@@ -1336,14 +1336,13 @@ const buildUpstream = (paths: ReadonlyArray<string> = STD_PATHS): string => {
       packageManager: 'bun@1.4.0',
       workspaces: ['apps/*'],
       scripts: {
-        standards: 'standards',
+        standards: 'bash .agents/skills/standards-sync/scripts/standards.sh',
         check:
-          'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+          'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
         'check:fix':
-          'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
+          'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
         ...ROOT_LINT_SCRIPTS,
       },
-      devDependencies: { '@davidvornholt/standards': '0.1.0' },
     }),
   );
   write(
@@ -1677,7 +1676,7 @@ describe('doctor', () => {
     expect(doctor.status).toBe(1);
     expect(doctor.stderr).toContain('biome.jsonc must extend');
     expect(doctor.stderr).toContain(`${DEPENDABOT} must exist`);
-    expect(doctor.stderr).toContain('@davidvornholt/standards');
+    expect(doctor.stderr).toContain('script "standards"');
     expect(doctor.stderr).toContain('script "check"');
     expect(doctor.stderr).toContain('script "check:fix"');
   });
@@ -1700,14 +1699,16 @@ describe('doctor', () => {
     const manifest = JSON.parse(read(consumer, 'package.json')) as {
       scripts: Record<string, string>;
     };
-    manifest.scripts.check = 'echo standards check';
-    manifest.scripts['check:fix'] = 'standards check --help';
+    manifest.scripts.check = 'echo bun run standards check';
+    manifest.scripts['check:fix'] = 'bun run standards check --help';
     write(consumer, 'package.json', JSON.stringify(manifest));
     const doctor = run(consumer, ['doctor', '--dir', consumer]);
     expect(doctor.status).toBe(1);
-    expect(doctor.stderr).toContain('script "check" must run standards check');
     expect(doctor.stderr).toContain(
-      'script "check:fix" must run standards check',
+      'script "check" must run bun run standards check',
+    );
+    expect(doctor.stderr).toContain(
+      'script "check:fix" must run bun run standards check',
     );
   });
 });
@@ -1887,11 +1888,10 @@ describe('structure', () => {
         workspaces: ['apps/*'],
         scripts: {
           check:
-            'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only --dry',
+            'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only --dry',
           'check:fix':
-            'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only --version',
+            'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only --version',
         },
-        devDependencies: { '@davidvornholt/standards': '0.1.0' },
       }),
     );
     const check = run(consumer, ['check', '--dir', consumer]);
@@ -2198,6 +2198,10 @@ const requireSuccessfulStage = (stage: string, result: RunResult): void => {
   }
 };
 
+// The consumer's `standards` script runs standards.sh, so the tests run the
+// packed package's bin directly.
+const PACKED_CLI_BIN = 'node_modules/.bin/standards';
+
 const installPackedCli = (): PackedCliInstallation => {
   const packed = mkTmp('standards-pack-');
   const pack = runExecutable('bun', join(import.meta.dir, '..'), [
@@ -2223,11 +2227,11 @@ const installPackedCli = (): PackedCliInstallation => {
       packageManager: 'bun@1.4.0',
       workspaces: ['apps/*'],
       scripts: {
-        standards: 'standards',
+        standards: 'bash .agents/skills/standards-sync/scripts/standards.sh',
         check:
-          'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+          'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
         'check:fix':
-          'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
+          'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
         ...ROOT_LINT_SCRIPTS,
       },
       devDependencies: {
@@ -2241,9 +2245,9 @@ const installPackedCli = (): PackedCliInstallation => {
   ]);
   requireSuccessfulStage('install', install);
 
-  const help = runExecutable('bun', consumer, ['standards', 'help']);
+  const help = runExecutable('bun', consumer, [PACKED_CLI_BIN, 'help']);
   const sourceProfile = runExecutable('bun', consumer, [
-    'standards',
+    PACKED_CLI_BIN,
     'structure',
     '--profile',
     'source',
@@ -2265,7 +2269,7 @@ describe('packed artifact token contract', () => {
     const consumer = mkTmp('sync-cons-');
     expect(
       runExecutable('bun', runner, [
-        'standards',
+        PACKED_CLI_BIN,
         'init',
         '--from',
         upstream,
@@ -2275,7 +2279,7 @@ describe('packed artifact token contract', () => {
     ).toBe(0);
 
     const check = runExecutable('bun', runner, [
-      'standards',
+      PACKED_CLI_BIN,
       'check',
       '--dir',
       consumer,
@@ -2317,10 +2321,15 @@ describe('packed artifact distribution', () => {
 
     const { up, url } = buildGitUpstream();
     const check = (): RunResult =>
-      runExecutable('bun', consumer, ['standards', 'check', '--dir', consumer]);
+      runExecutable('bun', consumer, [
+        PACKED_CLI_BIN,
+        'check',
+        '--dir',
+        consumer,
+      ]);
     expect(
       runExecutable('bun', consumer, [
-        'standards',
+        PACKED_CLI_BIN,
         'init',
         '--from',
         up,
@@ -2343,7 +2352,7 @@ describe('packed artifact distribution', () => {
     write(consumer, 'sync-standards.local.json', '{ "ref": "v1" }\n');
     expect(
       runExecutable('bun', consumer, [
-        'standards',
+        PACKED_CLI_BIN,
         'sync',
         '--from',
         url,

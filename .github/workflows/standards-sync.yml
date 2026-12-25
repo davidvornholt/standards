@@ -14,14 +14,9 @@ name: Standards sync
 #   { "ref": "v0.7.0" }    tag, branch, or full commit sha to sync from
 #                          instead of main. The CLI reads the same file, so a
 #                          local `bun standards sync` obeys the same pin.
-#                          Without a ref, each run in a Bun consumer also
-#                          raises @davidvornholt/standards in package.json
-#                          to the newest release.
 #   { "payload": "core" }  receive only the language-neutral standards, for a
-#                          repository that isn't a Bun workspace. This
-#                          workflow then runs the CLI from the upstream
-#                          source it syncs. The default, "bun", adds the Bun
-#                          workspace standards.
+#                          repository that isn't a Bun workspace. The
+#                          default, "bun", adds the Bun workspace standards.
 #   { "addons": ["pr-preview"] }
 #                          also receive the named add-ons that
 #                          sync-standards.json offers.
@@ -128,14 +123,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # A Bun consumer runs the standards CLI its lockfile pins. Any other
-      # consumer has no installed CLI, so it runs the CLI from the standards
-      # commit this run syncs from, and the CLI always matches the content it
-      # mirrors. Resolve a branch or tag once: if it moved between this fetch
-      # and the sync, an older CLI would mirror newer content.
+      # Run the CLI from the standards commit this run syncs from, so the CLI
+      # always matches the content it mirrors. Resolve a branch or tag once:
+      # if it moved between this fetch and the sync, an older CLI would mirror
+      # newer content.
       - name: Fetch trusted standards CLI source
         id: standards-source
-        if: needs.policy.outputs.payload == 'core'
         env:
           SYNC_POLICY_REF: ${{ needs.policy.outputs.ref }}
         run: |
@@ -170,36 +163,22 @@ jobs:
             echo "STANDARDS_SYNC_SOURCE=$source"
           } >> "$GITHUB_ENV"
 
-      # The core payload runs the CLI under the Bun its own source declares.
+      # The CLI runs under the Bun its own source declares.
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: ${{ steps.standards-source.outputs.bun-version || '1.5.0' }}
+          bun-version: ${{ steps.standards-source.outputs.bun-version }}
 
-      - name: Install dependencies
-        if: needs.policy.outputs.payload == 'bun'
-        run: bun install --frozen-lockfile
-
-      # Preserve the CLI before checking out a reusable branch. That branch can
-      # change package scripts, Bun configuration, and dependencies. Without a
-      # Bun workspace, install the CLI's production dependencies into the
+      # Preserve the sync inputs before checking out a reusable branch, which
+      # can change them. Install the CLI's production dependencies into the
       # fetched standards source, outside the workspace, from its own lockfile.
       - name: Preserve trusted sync runtime
-        env:
-          SYNC_PAYLOAD: ${{ needs.policy.outputs.payload }}
         run: |
           runtime=$(mktemp -d "$RUNNER_TEMP/standards-sync.XXXXXX")
-          if [ "$SYNC_PAYLOAD" = core ]; then
-            (
-              cd "$STANDARDS_SYNC_SOURCE"
-              bun install --frozen-lockfile --filter @davidvornholt/standards --production --ignore-scripts
-            )
-          else
-            # Bun isolated packages resolve dependencies through their real
-            # store paths. Keep that internal symlink graph in the independent
-            # copy.
-            cp -a node_modules "$runtime/node_modules"
-          fi
+          (
+            cd "$STANDARDS_SYNC_SOURCE"
+            bun install --frozen-lockfile --filter @davidvornholt/standards --production --ignore-scripts
+          )
           cp sync-standards.json "$runtime/sync-standards.json"
           if [ -f sync-standards.local.json ]; then
             jq -cS . sync-standards.local.json > "$runtime/policy.json"
@@ -347,15 +326,11 @@ jobs:
             echo "manual=$manual"
           } >> "$GITHUB_OUTPUT"
 
-      # Forward the validated policy pin explicitly as a second fail-closed
-      # boundary. The CLI also reads and validates the same document, so local
-      # init/sync commands and this workflow retain one policy owner. The
-      # broker tokens are action outputs, not ambient variables, so the sync
+      # Sync exactly the commit the CLI was fetched from. The CLI also reads
+      # and validates the policy, so local init/sync commands and this
+      # workflow retain one policy owner. The broker tokens are action outputs, not ambient variables, so the sync
       # engine and fetched canonical content never receive them.
       - name: Sync canonical files from upstream
-        env:
-          SYNC_PAYLOAD: ${{ needs.policy.outputs.payload }}
-          SYNC_POLICY_REF: ${{ needs.policy.outputs.ref }}
         run: |
           trusted_source="$(jq -er '.upstream | strings | select(length > 0)' "$STANDARDS_SYNC_RUNTIME/sync-standards.json")"
           branch_source="$(jq -er '.upstream | strings | select(length > 0)' sync-standards.json)"
@@ -369,64 +344,12 @@ jobs:
             exit 1
           fi
           cd "$STANDARDS_SYNC_RUNTIME"
-          if [ "$SYNC_PAYLOAD" = core ]; then
-            cli=(bun --no-env-file "$STANDARDS_SYNC_SOURCE/packages/standards-cli/src/cli.ts")
-            ref="$STANDARDS_SYNC_REV"
-          else
-            cli=(bun --no-env-file node_modules/@davidvornholt/standards/src/cli.ts)
-            ref="$SYNC_POLICY_REF"
-          fi
-          if [ -n "$ref" ]; then
-            "${cli[@]}" sync --from "$trusted_source" --dir "$GITHUB_WORKSPACE" --ref "$ref"
-          else
-            "${cli[@]}" sync --from "$trusted_source" --dir "$GITHUB_WORKSPACE"
-          fi
+          bun --no-env-file "$STANDARDS_SYNC_SOURCE/packages/standards-cli/src/cli.ts" \
+            sync --from "$trusted_source" --dir "$GITHUB_WORKSPACE" --ref "$STANDARDS_SYNC_REV"
 
-      # Nothing else raises the consumer's exact CLI pin, and a pin left far
-      # behind can't read newer canonical content. So each sync raises it to
-      # the newest npm release, and the refresh below records that release in
-      # bun.lock. This job still ran the CLI preserved above; the new release
-      # first runs in the sync PR's required checks, so a release that breaks
-      # the consumer holds the PR open with a red check. A `ref` policy holds
-      # the content at an older commit the newest CLI may not read, so it holds
-      # the pin too. No release-age hold as in Dependabot: the release comes
-      # from the upstream whose content this sync mirrors without one. A
-      # failed registry read only skips the raise until the next run.
-      - name: Raise standards CLI pin
-        id: cli-pin
-        if: needs.policy.outputs.payload == 'bun' && needs.policy.outputs.ref == ''
-        run: |
-          set -o pipefail
-          name=@davidvornholt/standards
-          stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          if ! latest=$(curl --fail --silent --show-error --max-time 60 "https://registry.npmjs.org/-/package/${name/\//%2F}/dist-tags" | jq -er '.latest | strings'); then
-            echo "::warning::Could not read the newest $name release from npm, so this sync leaves its pin in package.json as it is."
-            exit 0
-          fi
-          if [[ ! "$latest" =~ $stable ]]; then
-            echo "::warning::The newest $name release on npm is not a stable SemVer: $latest. This sync leaves its pin in package.json as it is."
-            exit 0
-          fi
-          current=$(jq -r --arg name "$name" '.devDependencies[$name] // empty' package.json)
-          if [[ ! "$current" =~ $stable ]]; then
-            echo "::notice::package.json doesn't pin $name to an exact release (\"$current\"), so this sync leaves it as it is."
-            exit 0
-          fi
-          if [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$current" ]; then
-            echo "package.json already pins $name $current, the newest release or later."
-            exit 0
-          fi
-          jq --indent 2 --arg name "$name" --arg version "$latest" '.devDependencies[$name] = $version' package.json > "$RUNNER_TEMP/package.json"
-          mv "$RUNNER_TEMP/package.json" package.json
-          echo "Raised $name in package.json from $current to $latest."
-          {
-            echo "from=$current"
-            echo "to=$latest"
-          } >> "$GITHUB_OUTPUT"
-
-      # Canonical package manifests can change dependency ranges, and the step
-      # above can raise the CLI pin, after the frozen pre-sync install. Refresh
-      # the consumer lock before deciding whether the mirror produced a change,
+      # Canonical package manifests can change dependency ranges, and sync can
+      # drop the standards package from the root manifest. Refresh the
+      # consumer lock before deciding whether the mirror produced a change,
       # so the sync branch remains installable with --frozen-lockfile. Bun
       # reads the trusted empty config only as `--config=<path>`: a separate
       # path argument becomes a package to add, and the branch's own
@@ -481,8 +404,6 @@ jobs:
       # holds no broker token: the read-only job token reads the public upstream
       # comparison, and a failed comparison drops only the commit list. Commit
       # subjects and paths reach the file through jq and printf arguments only.
-      # The CLI pin comes from the base and branch manifests, not from the raise
-      # step, because an earlier run may have raised it on a reused branch.
       - name: Describe sync pull request
         if: steps.mirror.outputs.changed == 'true'
         env:
@@ -511,10 +432,9 @@ jobs:
           stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           pin() { git show "$1:package.json" 2>/dev/null | jq -r '.devDependencies["@davidvornholt/standards"] // empty' 2>/dev/null || true; }
           pin_before=$(pin "origin/$SYNC_BASE_REF")
-          pin_after=$(pin HEAD)
-          raised=
-          if [[ "$pin_before" =~ $stable && "$pin_after" =~ $stable && "$pin_before" != "$pin_after" ]]; then
-            raised=true
+          dropped=
+          if [ -n "$pin_before" ] && [ -z "$(pin HEAD)" ]; then
+            dropped=true
           fi
           bun_pin() { git show "$1:package.json" 2>/dev/null | jq -r '.packageManager // empty | strings | ltrimstr("bun@")' 2>/dev/null || true; }
           bun_before=$(bun_pin "origin/$SYNC_BASE_REF")
@@ -525,10 +445,10 @@ jobs:
             bun_raised=true
             managed=$({ git show "origin/$SYNC_BASE_REF:sync-standards.lock" 2>/dev/null || true; cat sync-standards.lock; } | jq -cs '[.[] | .files // {} | keys[]] | unique')
           fi
-          # The root manifest and bun.lock are never mirrored, so a raised pin
-          # alone changes no mirrored file. A Bun raise edits files the lock
-          # doesn't list, so then only locked files count as mirrored.
-          mirrored=$(jq --arg raised "$raised" --arg bun "$bun_raised" --argjson managed "$managed" '[.[] | select(. != "sync-standards.lock" and ($raised == "" or (. != "package.json" and . != "bun.lock")) and (. as $path | $bun == "" or ($managed | index($path))))] | length' <<<"$paths")
+          # The root manifest and bun.lock are never mirrored. A Bun raise edits
+          # files the lock doesn't list, so then only locked files count as
+          # mirrored.
+          mirrored=$(jq --arg bun "$bun_raised" --argjson managed "$managed" '[.[] | select(. != "sync-standards.lock" and . != "package.json" and . != "bun.lock" and (. as $path | $bun == "" or ($managed | index($path))))] | length' <<<"$paths")
           compare_url=
           commits=
           if [ -n "$previous" ] && [ "$previous" != "$current" ] && [ -n "$repo" ]; then
@@ -569,8 +489,8 @@ jobs:
             else
               printf '**Now.** The mirrored files match `%s` at `%s`.\n' "$source" "${current:0:7}"
             fi
-            if [ -n "$raised" ]; then
-              printf '\n**CLI.** This sync also raises `@davidvornholt/standards` in `package.json` from `%s` to `%s` and updates `bun.lock` to match. The sync run itself used `%s`, so the required checks on this pull request are the first to run `%s`. If they fail, the new release may be the cause. This pull request does not merge until they pass.\n' "$pin_before" "$pin_after" "$pin_before" "$pin_after"
+            if [ -n "$dropped" ]; then
+              printf '\n**CLI.** This sync also removes `@davidvornholt/standards` from `package.json` and `bun.lock`. The `standards` script now runs the CLI from the commit that `sync-standards.lock` records, so the CLI always matches the synced files.\n'
             fi
             if [ -n "$bun_raised" ]; then
               printf '\n**Bun.** This sync also raises the Bun pins here, such as `packageManager`, `BUN_VERSION`, `bun-version`, and `oven/bun` image tags and digests, from `%s` to `%s`, the Bun that `%s` at `%s` runs. The required checks on this pull request are the first to run Bun `%s` here. This pull request does not merge until they pass.\n' "$bun_before" "$bun_after" "$source" "${current:0:7}" "$bun_after"

@@ -36,7 +36,6 @@ const SETTINGS_CHECKER_FILES = [
     newline: '\\n',
   },
 ];
-const SYNC_WORKFLOW = '.github/workflows/standards-sync.yml';
 
 type Archive = {
   readonly asset: string;
@@ -289,14 +288,6 @@ export const runBunUpgrade = async ({
           dir,
           checker.file,
           settingsCheckerEdit(checker, { current, next }, pinned, upgraded),
-        ),
-      ),
-      editedFile(dir, SYNC_WORKFLOW, (text) =>
-        replaceOnce(
-          text,
-          SYNC_WORKFLOW,
-          `|| '${current}' }}`,
-          `|| '${next}' }}`,
         ),
       ),
     ])),

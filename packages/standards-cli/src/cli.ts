@@ -47,13 +47,13 @@ import {
 } from './own-part';
 import { runScreenshotsCommand } from './screenshots-commands';
 import { collectSourceTextProblems } from './source-text';
+import { moveToLockedCli, standardsScriptProblems } from './standards-script';
 import {
   collectCiProblems,
   collectStructureProblems,
   listWorkspaces,
 } from './structure-check';
 import type { StructureProfile } from './structure-profile';
-import { hasSafeCommand } from './structure-script';
 import {
   assertSafeRelativePath,
   loadManifest,
@@ -743,6 +743,13 @@ const runSync = async (
       });
       reportMirror(result, dryRun);
       const managed = Object.keys(result.files);
+      if (payload === 'bun') {
+        for (const change of await moveToLockedCli({ consumer, dryRun })) {
+          console.log(
+            `  ${dryRun ? 'would change' : 'changed'} package.json: ${change}`,
+          );
+        }
+      }
       const bunPins = { consumer, sourceDir: src.dir, managed, dryRun };
       const containerCopies = {
         consumer,
@@ -945,7 +952,6 @@ const runAgents = async (dir: string, write: boolean): Promise<boolean> => {
 };
 
 const inspectPackageJson = (packageRaw: string): ReadonlyArray<string> => {
-  const problems: Array<string> = [];
   let packageJson: unknown;
   try {
     packageJson = JSON.parse(packageRaw);
@@ -955,25 +961,7 @@ const inspectPackageJson = (packageRaw: string): ReadonlyArray<string> => {
   if (!isRecord(packageJson)) {
     return ['package.json must contain a JSON object'];
   }
-  const scripts = isRecord(packageJson.scripts) ? packageJson.scripts : {};
-  const devDependencies = isRecord(packageJson.devDependencies)
-    ? packageJson.devDependencies
-    : {};
-  if (typeof devDependencies?.['@davidvornholt/standards'] !== 'string') {
-    problems.push(
-      'package.json must declare @davidvornholt/standards directly',
-    );
-  }
-  for (const name of ['check', 'check:fix']) {
-    const script = scripts?.[name];
-    if (
-      typeof script !== 'string' ||
-      !hasSafeCommand(script, 'standards check')
-    ) {
-      problems.push(`package.json script "${name}" must run standards check`);
-    }
-  }
-  return problems;
+  return standardsScriptProblems(packageJson);
 };
 
 // Parse rather than search the text, so a comment or another field that names

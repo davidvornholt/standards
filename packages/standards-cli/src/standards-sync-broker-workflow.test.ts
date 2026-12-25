@@ -13,8 +13,6 @@ import {
   prToken,
   resolveClientIdName,
   syncName,
-  syncPayloadName,
-  syncPolicyRefName,
   type TokenConsumerContracts,
   workflowSource,
   writerMintName,
@@ -280,11 +278,7 @@ const credentialMutations = (): ReadonlyArray<
       expression("steps['broker-app-private-key'].outputs['value']"),
     ),
     (workflow) => {
-      mutableStep(workflow, syncName).env = {
-        [syncPayloadName]: expression('needs.policy.outputs.payload'),
-        [syncPolicyRefName]: expression('needs.policy.outputs.ref'),
-        leakedKey: privateKeyOutput,
-      };
+      mutableStep(workflow, syncName).env = { leakedKey: privateKeyOutput };
     },
     (workflow) => {
       const resolver = mutableStep(workflow, resolveClientIdName);
@@ -330,10 +324,7 @@ describe('Standards sync broker credential contract', () => {
     expect(
       namedStep(parsedWorkflow, 'Checkout').with?.['persist-credentials'],
     ).toBe(false);
-    expect(namedStep(parsedWorkflow, syncName).env).toEqual({
-      [syncPayloadName]: expression('needs.policy.outputs.payload'),
-      [syncPolicyRefName]: expression('needs.policy.outputs.ref'),
-    });
+    expect(namedStep(parsedWorkflow, syncName).env).toBeUndefined();
     expect(
       workflowSource.match(/steps\.sync-branch\.outputs\.branch/gu) ?? [],
     ).toHaveLength(1);

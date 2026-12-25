@@ -15,7 +15,7 @@ describe('collectStructureProblems browser suites', () => {
     const scripts = {
       ...(rootManifest().scripts as Record<string, string>),
       check:
-        'standards check && turbo run lint check-types test build --output-logs=errors-only',
+        'bun run standards check && turbo run lint check-types test build --output-logs=errors-only',
     };
     const consumer = buildConsumer(rootManifest({ scripts }));
     write(consumer, 'apps/web/browser/sign-in.browser.ts', 'export {};\n');

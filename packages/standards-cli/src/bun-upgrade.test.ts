@@ -21,7 +21,6 @@ const PINNED_FILES = [
   'packages/standards-cli/package.json',
   'nix/bun-archives.json',
   '.github/workflows/standards.yml',
-  '.github/workflows/standards-sync.yml',
   '.github/workflows/publish-standards-cli.yml',
   'packages/standards-cli/src/fixtures/trusted-settings-steps.json',
 ];
@@ -201,18 +200,12 @@ describe('runBunUpgrade with an upgrade', () => {
 
     expect(await upgrade(link, RELEASES)).toEqual({ current, next: NEXT });
     expect(read(dir, 'package.json')).toContain(`"bun@${NEXT}"`);
-    expect(read(dir, '.github/workflows/standards-sync.yml')).toContain(
-      `|| '${NEXT}' }}`,
-    );
   });
 
   it('raises every other Bun pin to that release', async () => {
     const dir = repo();
     await upgrade(dir, RELEASES);
 
-    expect(read(dir, '.github/workflows/standards-sync.yml')).toContain(
-      `|| '${NEXT}' }}`,
-    );
     expect(read(dir, '.github/workflows/publish-standards-cli.yml')).toContain(
       `BUN_VERSION: ${NEXT}\n`,
     );
@@ -264,13 +257,17 @@ describe('runBunUpgrade without an upgrade', () => {
 
   it('writes nothing when one edit fails', async () => {
     const dir = repo();
-    const sync = '.github/workflows/standards-sync.yml';
-    write(dir, sync, read(dir, sync).replace(`|| '${current}' }}`, '|| x }}'));
+    const checker = '.github/workflows/standards.yml';
+    write(
+      dir,
+      checker,
+      read(dir, checker).replaceAll('bun_asset=', 'bun_asset_id='),
+    );
     const before = snapshot(dir);
 
     await expect(
       upgrade(dir, [{ version: NEXT, publishedDaysAgo: 4 }]),
-    ).rejects.toThrow(`${sync} must contain`);
+    ).rejects.toThrow(`${checker} must contain`);
     expect(snapshot(dir)).toEqual(before);
   });
 

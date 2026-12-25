@@ -14,7 +14,7 @@ In a public repository, `--apply` also creates an Actions event policy that lets
 
 Unless `sync-standards.local.json` sets `"autoSync": false`, a weekly run keeps one sync pull request open from `standards-sync/update`. Commits you add to that branch to adapt the consumer survive the next run, but the description doesn't. The workflow owns the `standards-sync/` branch namespace and closes every other pull request from it.
 
-In a Bun consumer, the run also raises `@davidvornholt/standards` in `package.json`, unless the policy sets `ref`. A release that breaks the consumer shows up as a failed `check` on the sync pull request.
+The run uses the CLI from the standards commit it syncs, and the synced repository then runs the CLI from the same commit, so a CLI change that breaks the consumer shows up as a failed `check` on the sync pull request.
 
 The workflow and Standards auto-merge use the repository owner's private broker App, whose credentials are in `ci.broker_app` of `secrets/ci.yaml`. Install the App on the repository and run `bun standards creds add github --dest ci:ci.broker_app`. A repository with `"autoSync": false` may go without the App by having no `secrets/ci.yaml`.
 
