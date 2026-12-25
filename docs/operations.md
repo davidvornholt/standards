@@ -2,9 +2,10 @@
 
 ## Test an unpublished canonical change
 
-Sync from a local standards checkout:
+Sync from a local standards checkout, and run its CLI instead of the one `sync-standards.lock` records, because GitHub doesn't have that commit:
 
 ```sh
+export STANDARDS_CLI_SOURCE=../standards
 bun standards sync --from ../standards
 bun run check
 ```

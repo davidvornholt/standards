@@ -70,6 +70,7 @@ describe('moveToLockedCli', () => {
     const consumer = mkTmp('locked-cli-');
     const before = JSON.stringify({
       scripts: {
+        standards: STANDARDS_SCRIPT,
         check: 'echo standards check',
         'check:fix': 'standards checks',
       },
@@ -78,6 +79,20 @@ describe('moveToLockedCli', () => {
 
     expect(await moveToLockedCli({ consumer, dryRun: false })).toEqual([]);
     expect(read(consumer, 'package.json')).toBe(before);
+  });
+
+  it('adds the standards script that the npm bin stood in for', async () => {
+    const consumer = mkTmp('locked-cli-');
+    const { standards: _, ...scripts } = npmWired.scripts;
+    write(consumer, 'package.json', JSON.stringify({ ...npmWired, scripts }));
+
+    await moveToLockedCli({ consumer, dryRun: false });
+
+    const moved = JSON.parse(read(consumer, 'package.json')) as Record<
+      string,
+      unknown
+    >;
+    expect(standardsScriptProblems(moved)).toEqual([]);
   });
 
   it('leaves an unreadable manifest alone', async () => {

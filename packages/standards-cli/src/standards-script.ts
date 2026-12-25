@@ -58,7 +58,8 @@ const dropPackage = (manifest: Record<string, unknown>): Array<string> =>
 
 const moveScripts = (scripts: Record<string, unknown>): Array<string> => {
   const changes: Array<string> = [];
-  if (scripts.standards === 'standards') {
+  // The npm package's bin also ran when the script was absent.
+  if (scripts.standards === 'standards' || scripts.standards === undefined) {
     scripts.standards = STANDARDS_SCRIPT;
     changes.push('point the "standards" script at standards.sh');
   }
