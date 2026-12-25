@@ -14,13 +14,13 @@ import {
 } from './land-context';
 import type { SettledHead } from './land-wait';
 
-// The last line of a review-fix report, which names the head it covers.
-const REVIEW_LINE = /^Reviewed through (?<sha>[0-9a-f]{40})\.$/u;
+// The last line of a review-fix report, which names the head it finished at.
+const REVIEW_LINE = /^Review-fix finished at (?<sha>[0-9a-f]{40})\.$/u;
 // Prints each comment line that may be such a line, with the comment's
 // author, because all of the comments' text can overflow the output that land
 // buffers.
 const REVIEW_LINES_JQ =
-  '.[] | .user.login as $author | .body | split("\\n")[] | select(contains("Reviewed through ")) | {author: $author, line: .}';
+  '.[] | .user.login as $author | .body | split("\\n")[] | select(contains("Review-fix finished at ")) | {author: $author, line: .}';
 const COMMENTS_PER_PAGE = 100;
 const MERGE_PARENTS = 2;
 

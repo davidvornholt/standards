@@ -94,7 +94,7 @@ export const gitOutput = (
 
 // A review-fix report comment that covers head.
 export const reviewReport = (head: string): string =>
-  `| Review | Findings |\n| --- | --- |\n| 1 | none |\n\nReviewed through ${head}.`;
+  `| Review | Findings |\n| --- | --- |\n| 1 | none |\n\nReview-fix finished at ${head}.`;
 
 // Makes NEW_HEAD the merge commit that land's update of the branch puts on
 // the pull request's head, so the head's review-fix report still covers it.
