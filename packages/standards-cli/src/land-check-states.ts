@@ -154,6 +154,19 @@ const STATUS_CONTEXT_STATES: ReadonlyMap<string, 'passed' | 'pending'> =
     ['EXPECTED', 'pending'],
   ]);
 
+// AWS CodeBuild posts a commit status for each build that hosts a GitHub
+// Actions runner, all under one context per project, so the context shows
+// whichever build ended last. That can be a build that stopped because a
+// newer run cancelled its job, or one whose job another runner took, while
+// the run that counts is still going. The jobs report their own checks, and
+// a build that dies under a job fails that job's check, so where workflow
+// checks exist they decide and this status doesn't count.
+const RUNNER_STATUS_PATTERN = /^AWS CodeBuild \S+ \(.+\)$/u;
+
+const isRunnerStatus = (check: Check): boolean =>
+  check.__typename !== 'CheckRun' &&
+  RUNNER_STATUS_PATTERN.test(check.context ?? '');
+
 export type CheckOptions = {
   readonly quiet: boolean;
   readonly staleIds: ReadonlySet<number>;
@@ -177,7 +190,13 @@ export const checkStates = (
     unresolved: [],
     failed: [],
   };
-  for (const check of rollup) {
+  const hasWorkflowChecks = rollup.some(
+    (check) => check.__typename === 'CheckRun' && check.workflowName,
+  );
+  const counted = hasWorkflowChecks
+    ? rollup.filter((check) => !isRunnerStatus(check))
+    : rollup;
+  for (const check of counted) {
     const name = check.name || check.context || 'unnamed check';
     const state =
       check.__typename === 'CheckRun'
