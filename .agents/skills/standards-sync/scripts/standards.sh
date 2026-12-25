@@ -37,7 +37,9 @@ if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
   exit 1
 fi
 
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/davidvornholt-standards/cli"
+# Copies in the older cli/ folder were installed without the upstream check
+# below, so they aren't used.
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/davidvornholt-standards/checked-cli"
 source="$cache/${repository//\//-}-$rev"
 if [ ! -f "$source/.installed" ]; then
   # A Git hook that runs this script passes its repository's GIT_DIR,

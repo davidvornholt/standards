@@ -173,7 +173,11 @@ it('refuses a commit that only a pull request holds', () => {
   );
   expect(
     existsSync(
-      join(cache, 'davidvornholt-standards/cli', `owner-standards-${pull}`),
+      join(
+        cache,
+        'davidvornholt-standards/checked-cli',
+        `owner-standards-${pull}`,
+      ),
     ),
   ).toBe(false);
 });
@@ -192,7 +196,11 @@ it('reuses an installed commit without fetching it again', () => {
   ).toBe('locked');
   expect(
     existsSync(
-      join(cache, 'davidvornholt-standards/cli', `owner-standards-${locked}`),
+      join(
+        cache,
+        'davidvornholt-standards/checked-cli',
+        `owner-standards-${locked}`,
+      ),
     ),
   ).toBe(true);
 });

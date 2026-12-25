@@ -161,10 +161,19 @@ jobs:
               exit 1
             fi
             rev="$ref"
-          # A tag wins over a branch of the same name, as in Git's own lookup.
-          elif ! rev=$(git -C "$source" rev-parse --quiet --verify "refs/trusted/tags/${ref#refs/tags/}^{commit}" || git -C "$source" rev-parse --quiet --verify "refs/trusted/heads/${ref#refs/heads/}^{commit}"); then
-            echo "::error::The sync policy ref $ref names no branch or tag of $repository"
-            exit 1
+          else
+            # A tag wins over a branch of the same name, as in Git's own
+            # lookup. show-ref accepts only an existing ref name, not revision
+            # syntax that could name another commit.
+            if git -C "$source" show-ref --verify --quiet "refs/trusted/tags/${ref#refs/tags/}"; then
+              trusted="refs/trusted/tags/${ref#refs/tags/}"
+            elif git -C "$source" show-ref --verify --quiet "refs/trusted/heads/${ref#refs/heads/}"; then
+              trusted="refs/trusted/heads/${ref#refs/heads/}"
+            else
+              echo "::error::The sync policy ref $ref names no branch or tag of $repository"
+              exit 1
+            fi
+            rev=$(git -C "$source" rev-parse --verify "$trusted^{commit}")
           fi
           git -C "$source" checkout --quiet --detach "$rev"
           if ! package_manager="$(jq -er '.packageManager | select(type == "string" and test("^bun@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' "$source/package.json")"; then

@@ -72,6 +72,7 @@ import {
   selectedPayload,
   selectedSyncRef,
 } from './sync-policy';
+import { checkoutTrustedRef } from './trusted-source';
 
 const DEFAULT_UPSTREAM = 'github:davidvornholt/standards';
 
@@ -270,7 +271,7 @@ const writeLock = async (dir: string, lock: Lock): Promise<void> => {
 
 // Fetch the template into a working directory. Accepts a local path, a github:
 // shorthand, or any git URL. Remote sources default to `main`; `ref` pins a
-// tag, branch, or full commit sha instead (`git fetch` accepts all three).
+// tag, branch, or full commit sha on one of them instead.
 const resolveSource = (src: string, ref: string | undefined): Source => {
   if (existsSync(src)) {
     if (ref !== undefined) {
@@ -296,30 +297,14 @@ const resolveSource = (src: string, ref: string | undefined): Source => {
   const dir = mkdtempSync(join(tmpdir(), 'standards-'));
   const cleanup = (): void => rmSync(dir, { recursive: true, force: true });
   try {
-    // init + fetch instead of `clone --branch` so a full commit sha works as a
-    // ref, not only tags and branches (GitHub serves reachable sha fetches).
-    execFileSync('git', ['init', '--quiet', dir], { stdio: 'ignore' });
-    execFileSync(
-      'git',
-      ['-C', dir, 'fetch', '--quiet', '--depth', '1', '--', url, target],
-      { stdio: 'ignore' },
-    );
-    execFileSync(
-      'git',
-      ['-C', dir, 'checkout', '--quiet', '--detach', 'FETCH_HEAD'],
-      { stdio: 'ignore' },
-    );
+    return { dir, sha: checkoutTrustedRef(dir, url, target), cleanup };
   } catch (error) {
     cleanup();
     throw new Error(
-      `Cannot fetch "${target}" from ${url}; expected a tag, branch, or full commit sha reachable on the remote`,
+      `Cannot fetch "${target}" from ${url}; expected a tag, branch, or full commit sha on one of them`,
       { cause: error },
     );
   }
-  const sha = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], {
-    encoding: 'utf8',
-  }).trim();
-  return { dir, sha, cleanup };
 };
 
 type MirrorResult = {

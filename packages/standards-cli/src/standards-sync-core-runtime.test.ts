@@ -266,10 +266,10 @@ describe('standards sync workflow core runtime', () => {
 });
 
 describe('standards sync workflow trusted ref', () => {
-  it.each(['pull request ref', 'pull request commit'])(
+  it.each(['pull request ref', 'pull request commit', 'describe name'])(
     'refuses a %s',
     (refKind) => {
-      const { root, upstream, consumer } = fixture();
+      const { root, upstream, consumer, base } = fixture();
       const pull = git(
         upstream,
         'commit-tree',
@@ -280,7 +280,13 @@ describe('standards sync workflow trusted ref', () => {
         'pull',
       );
       git(upstream, 'update-ref', 'refs/pull/1/head', pull);
-      const policyRef = refKind === 'pull request ref' ? 'pull/1/head' : pull;
+      // Git reads `x-1-g<commit>` as that commit wherever it is present, so
+      // a lookup that accepts revision syntax would bypass the ref check.
+      const policyRef = {
+        'pull request ref': 'pull/1/head',
+        'pull request commit': pull,
+        'describe name': `x-1-g${base}`,
+      }[refKind];
       const result = runSyncStep(
         consumer,
         FETCH_STEP,

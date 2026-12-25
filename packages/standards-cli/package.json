@@ -157,6 +157,7 @@
     "src/structure-workspace.ts",
     "src/sync-payload.ts",
     "src/sync-policy.ts",
+    "src/trusted-source.ts",
     "src/yaml-parse.ts"
   ],
   "scripts": {
