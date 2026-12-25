@@ -592,7 +592,16 @@ jobs:
           git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
           source=$(mktemp -d "$RUNNER_TEMP/standards-source.XXXXXX")
           git init --quiet "$source"
-          git -C "$source" fetch --quiet --depth=1 --no-tags -- "https://github.com/$repository.git" "$rev"
+          git -C "$source" remote add origin "https://github.com/$repository.git"
+          # GitHub serves a commit of a fork's pull request through the
+          # upstream URL too, so a lock could name a stranger's code. Only
+          # someone who can push to upstream can put a commit on one of its
+          # branches or tags.
+          git -C "$source" fetch --quiet --filter=blob:none --no-tags origin '+refs/heads/*:refs/trusted/heads/*' '+refs/tags/*:refs/trusted/tags/*'
+          if ! containing=$(GIT_NO_LAZY_FETCH=1 git -C "$source" for-each-ref --count=1 --contains "$rev" refs/trusted 2>/dev/null) || [ -z "$containing" ]; then
+            echo "::error::The commit $rev that sync-standards.lock records is on no branch or tag of $repository, so the check won't run its standards CLI"
+            exit 1
+          fi
           git -C "$source" checkout --quiet --detach "$rev"
           if ! package_manager="$(jq -er '.packageManager | select(type == "string" and test("^bun@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' "$source/package.json")"; then
             echo "::error::The standards package.json at $rev must pin an exact bun@x.y.z packageManager"

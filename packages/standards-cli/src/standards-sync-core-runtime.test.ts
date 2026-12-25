@@ -92,8 +92,10 @@ const seedUpstream = (
 ): string => {
   const upstream = join(root, 'upstream');
   git(root, 'init', '--initial-branch=main', upstream);
-  // GitHub serves any reachable commit by its SHA.
-  git(upstream, 'config', 'uploadpack.allowReachableSHA1InWant', 'true');
+  // GitHub filters fetches and serves any commit by its SHA, including one
+  // that only a fork's pull request holds.
+  git(upstream, 'config', 'uploadpack.allowFilter', 'true');
+  git(upstream, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   write(
     upstream,
     'package.json',
@@ -168,7 +170,7 @@ const fixture = (
 };
 
 describe('standards sync workflow core runtime', () => {
-  it.each(['', 'main', 'v1', 'pinned'])(
+  it.each(['', 'main', 'v1', 'refs/tags/v1', 'pinned'])(
     'runs the CLI from the one upstream commit that ref %p names',
     (refKind) => {
       const { root, upstream, consumer, base } = fixture();
@@ -176,7 +178,9 @@ describe('standards sync workflow core runtime', () => {
       write(upstream, 'packages/standards-cli/src/cli.ts', cliSource('second'));
       const head = commitAll(upstream, 'second');
       const policyRef = refKind === 'pinned' ? base : refKind;
-      const expected = refKind === 'v1' || refKind === 'pinned' ? base : head;
+      const expected = ['v1', 'refs/tags/v1', 'pinned'].includes(refKind)
+        ? base
+        : head;
       const label = expected === base ? 'first' : 'second';
       const environment = stepEnvironment(root, upstream, policyRef);
 
@@ -257,6 +261,43 @@ describe('standards sync workflow core runtime', () => {
         'must pin an exact bun@x.y.z packageManager',
       );
       expect(existsSync(join(root, 'github-output'))).toBe(false);
+    },
+  );
+});
+
+describe('standards sync workflow trusted ref', () => {
+  it.each(['pull request ref', 'pull request commit', 'describe name'])(
+    'refuses a %s',
+    (refKind) => {
+      const { root, upstream, consumer, base } = fixture();
+      const pull = git(
+        upstream,
+        'commit-tree',
+        'HEAD^{tree}',
+        '-p',
+        'HEAD',
+        '-m',
+        'pull',
+      );
+      git(upstream, 'update-ref', 'refs/pull/1/head', pull);
+      // Git reads `x-1-g<commit>` as that commit wherever it is present, so
+      // a lookup that accepts revision syntax would bypass the ref check.
+      const policyRef = {
+        'pull request ref': 'pull/1/head',
+        'pull request commit': pull,
+        'describe name': `x-1-g${base}`,
+      }[refKind];
+      const result = runSyncStep(
+        consumer,
+        FETCH_STEP,
+        stepEnvironment(root, upstream, policyRef),
+      );
+
+      expect(result.status).toBe(1);
+      expect(`${result.stdout}${result.stderr}`).toContain(
+        `::error::The sync policy ref ${policyRef}`,
+      );
+      expect(existsSync(join(root, 'github-env'))).toBe(false);
     },
   );
 });

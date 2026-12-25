@@ -190,8 +190,10 @@ writeFileSync(args[args.indexOf('--dir') + 1] + '/check-run.json', JSON.stringif
 const seedUpstream = (root: string, packageManager: string): string => {
   const upstream = join(root, 'upstream');
   git(root, 'init', '--initial-branch=main', upstream);
-  // GitHub serves any reachable commit by its SHA.
-  git(upstream, 'config', 'uploadpack.allowReachableSHA1InWant', 'true');
+  // GitHub filters fetches and serves any commit by its SHA, including one
+  // that only a fork's pull request holds.
+  git(upstream, 'config', 'uploadpack.allowFilter', 'true');
+  git(upstream, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
   write(
     upstream,
     'package.json',
@@ -232,7 +234,7 @@ const seedUpstream = (root: string, packageManager: string): string => {
 };
 
 const coreFixture = (
-  lock: (sha: string) => Record<string, unknown>,
+  lock: (sha: string, upstream: string) => Record<string, unknown>,
   packageManager = `bun@${BUN_VERSION}`,
 ): {
   readonly root: string;
@@ -246,7 +248,7 @@ const coreFixture = (
   write(
     consumer,
     'sync-standards.lock',
-    JSON.stringify(lock(git(upstream, 'rev-parse', 'HEAD'))),
+    JSON.stringify(lock(git(upstream, 'rev-parse', 'HEAD'), upstream)),
   );
   // The default branch moves past the locked commit, so a fetch of its tip
   // would run a CLI that reports another commit.
@@ -331,6 +333,30 @@ describe('standards workflow core check', () => {
     expect(`${result.stdout}${result.stderr}`).toContain('::error::');
     expect(readAssignments(join(root, 'github-env'))).toEqual({});
     expect(readdirSync(join(root, 'runner'))).toEqual(['.keep']);
+  });
+
+  it('refuses a lock commit that only a pull request holds', () => {
+    let pull = '';
+    const { root, consumer, environment } = coreFixture((head, upstream) => {
+      pull = git(
+        upstream,
+        'commit-tree',
+        `${head}^{tree}`,
+        '-p',
+        head,
+        '-m',
+        'pull',
+      );
+      git(upstream, 'update-ref', 'refs/pull/1/head', pull);
+      return { upstream: UPSTREAM, sha: pull, files: {} };
+    });
+    const result = runStep(consumer, FETCH_STEP, environment);
+
+    expect(result.status).toBe(1);
+    expect(`${result.stdout}${result.stderr}`).toContain(
+      `::error::The commit ${pull} that sync-standards.lock records is on no branch or tag`,
+    );
+    expect(readAssignments(join(root, 'github-env'))).toEqual({});
   });
 
   it.each(['bun@1.4', 'bun@^1.4.3', 'npm@11.0.0'])(

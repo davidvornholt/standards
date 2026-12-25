@@ -52,6 +52,10 @@ const buildUpstream = (): string => {
   git(up, ['config', 'user.email', 'test@example.com']);
   git(up, ['config', 'user.name', 'test']);
   git(up, ['config', 'commit.gpgsign', 'false']);
+  // GitHub filters fetches and serves any commit by its SHA, including one
+  // that only a fork's pull request holds.
+  git(up, ['config', 'uploadpack.allowFilter', 'true']);
+  git(up, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
   write(
     up,
     'package.json',
@@ -129,6 +133,55 @@ it('runs the CLI of the locked commit, not the newest one', () => {
   });
 });
 
+it.each([
+  ['a branch other than main', ['branch', 'pinned']],
+  ['an annotated tag', ['tag', '--annotate', '--message', 'pinned', 'pinned']],
+])('runs a commit that only %s holds', (_name, refCommand) => {
+  const up = buildUpstream();
+  const main = commitUpstream(up, 'main');
+  const pinned = commitUpstream(up, 'pinned');
+  git(up, refCommand);
+  git(up, ['reset', '--quiet', '--hard', main]);
+  const consumer = consumerAt(pinned);
+
+  expect(
+    ranVersion(
+      runScript(consumer, ['check'], { up, cache: mkTmp('locked-cli-cache-') }),
+    ).version,
+  ).toBe('pinned');
+});
+
+it('refuses a commit that only a pull request holds', () => {
+  const up = buildUpstream();
+  commitUpstream(up, 'main');
+  const pull = git(up, [
+    'commit-tree',
+    'HEAD^{tree}',
+    '-p',
+    'HEAD',
+    '-m',
+    'pull',
+  ]);
+  git(up, ['update-ref', 'refs/pull/1/head', pull]);
+  const cache = mkTmp('locked-cli-cache-');
+
+  const result = runScript(consumerAt(pull), ['check'], { up, cache });
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain(
+    `standards.sh: ${pull} from sync-standards.lock is on no branch or tag`,
+  );
+  expect(
+    existsSync(
+      join(
+        cache,
+        'davidvornholt-standards/checked-cli',
+        `owner-standards-${pull}`,
+      ),
+    ),
+  ).toBe(false);
+});
+
 it('reuses an installed commit without fetching it again', () => {
   const up = buildUpstream();
   const locked = commitUpstream(up, 'locked');
@@ -143,7 +196,11 @@ it('reuses an installed commit without fetching it again', () => {
   ).toBe('locked');
   expect(
     existsSync(
-      join(cache, 'davidvornholt-standards/cli', `owner-standards-${locked}`),
+      join(
+        cache,
+        'davidvornholt-standards/checked-cli',
+        `owner-standards-${locked}`,
+      ),
     ),
   ).toBe(true);
 });

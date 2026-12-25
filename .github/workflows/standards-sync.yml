@@ -139,19 +139,42 @@ jobs:
             exit 1
           fi
           url="https://github.com/$repository.git"
-          if [ -z "$SYNC_POLICY_REF" ]; then
-            ref=HEAD
-          elif [[ "$SYNC_POLICY_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
-            ref="$SYNC_POLICY_REF"
-          else
-            echo "::error::The sync policy ref $SYNC_POLICY_REF can't be fetched as a branch, tag, or commit"
+          ref="$SYNC_POLICY_REF"
+          if [ -n "$ref" ] && [[ ! "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; then
+            echo "::error::The sync policy ref $ref can't be fetched as a branch, tag, or commit"
             exit 1
           fi
           git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
           source=$(mktemp -d "$RUNNER_TEMP/standards-source.XXXXXX")
           git init --quiet "$source"
-          git -C "$source" fetch --quiet --depth=1 --no-tags -- "$url" "$ref"
-          rev=$(git -C "$source" rev-parse --verify 'FETCH_HEAD^{commit}')
+          git -C "$source" remote add origin "$url"
+          # GitHub serves a commit of a fork's pull request through the
+          # upstream URL too, so the ref may name only a branch or tag of
+          # upstream, or a commit on one, which only someone who can push to
+          # upstream can create.
+          git -C "$source" fetch --quiet --filter=blob:none --no-tags origin '+HEAD:refs/trusted/default' '+refs/heads/*:refs/trusted/heads/*' '+refs/tags/*:refs/trusted/tags/*'
+          if [ -z "$ref" ]; then
+            rev=$(git -C "$source" rev-parse --verify 'refs/trusted/default^{commit}')
+          elif [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
+            if ! containing=$(GIT_NO_LAZY_FETCH=1 git -C "$source" for-each-ref --count=1 --contains "$ref" refs/trusted 2>/dev/null) || [ -z "$containing" ]; then
+              echo "::error::The sync policy ref $ref is on no branch or tag of $repository"
+              exit 1
+            fi
+            rev="$ref"
+          else
+            # A tag wins over a branch of the same name, as in Git's own
+            # lookup. show-ref accepts only an existing ref name, not revision
+            # syntax that could name another commit.
+            if git -C "$source" show-ref --verify --quiet "refs/trusted/tags/${ref#refs/tags/}"; then
+              trusted="refs/trusted/tags/${ref#refs/tags/}"
+            elif git -C "$source" show-ref --verify --quiet "refs/trusted/heads/${ref#refs/heads/}"; then
+              trusted="refs/trusted/heads/${ref#refs/heads/}"
+            else
+              echo "::error::The sync policy ref $ref names no branch or tag of $repository"
+              exit 1
+            fi
+            rev=$(git -C "$source" rev-parse --verify "$trusted^{commit}")
+          fi
           git -C "$source" checkout --quiet --detach "$rev"
           if ! package_manager="$(jq -er '.packageManager | select(type == "string" and test("^bun@(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))' "$source/package.json")"; then
             echo "::error::The standards package.json at $rev must pin an exact bun@x.y.z packageManager"

@@ -2077,6 +2077,27 @@ describe('ref pinning', () => {
     expect(read(consumer, 'sync-standards.lock')).toBe(lockBefore);
   });
 
+  it.each(['pull request ref', 'pull request commit'])(
+    'refuses a %s, which GitHub serves for forks too',
+    (refKind) => {
+      const { up, url } = buildGitUpstream();
+      const { consumer } = initConsumer(up);
+      git(up, ['config', 'uploadpack.allowAnySHA1InWant', 'true']);
+      write(up, 'managed/a.txt', 'stranger\n');
+      git(up, ['add', '-A']);
+      const tree = git(up, ['write-tree']);
+      const pull = git(up, ['commit-tree', tree, '-p', 'HEAD', '-m', 'pull']);
+      git(up, ['update-ref', 'refs/pull/1/head', pull]);
+      const ref = refKind === 'pull request ref' ? 'pull/1/head' : pull;
+
+      const result = sync(url, consumer, ['--ref', ref]);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Cannot fetch "${ref}"`);
+      expect(read(consumer, 'managed/a.txt')).not.toBe('stranger\n');
+    },
+  );
+
   it('rejects --ref combined with a local path source', () => {
     const up = buildUpstream();
     const { consumer } = initConsumer(up);

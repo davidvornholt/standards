@@ -3,7 +3,8 @@
 # one the Standards workflow runs in a core consumer. Run it from the
 # repository root:
 #   bash .agents/skills/standards-sync/scripts/standards.sh <command> [options]
-# Each commit is fetched and installed once into the user's cache.
+# Each commit is fetched and installed once into the user's cache, and only
+# when a branch or tag of the upstream repository contains it.
 # STANDARDS_CLI_SOURCE names a local standards checkout to run instead, for
 # testing a change that isn't on GitHub yet.
 set -euo pipefail
@@ -36,7 +37,9 @@ if [[ ! "$rev" =~ ^[0-9a-f]{40}$ ]]; then
   exit 1
 fi
 
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/davidvornholt-standards/cli"
+# Copies in the older cli/ folder were installed without the upstream check
+# below, so they aren't used.
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/davidvornholt-standards/checked-cli"
 source="$cache/${repository//\//-}-$rev"
 if [ ! -f "$source/.installed" ]; then
   # A Git hook that runs this script passes its repository's GIT_DIR,
@@ -57,7 +60,16 @@ if [ ! -f "$source/.installed" ]; then
     trap 'rm -rf -- "$staging"' EXIT
     git() { command git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
     git init --quiet "$staging"
-    git -C "$staging" fetch --quiet --depth=1 --no-tags -- "https://github.com/$repository.git" "$rev"
+    git -C "$staging" remote add origin "https://github.com/$repository.git"
+    # GitHub serves a commit of a fork's pull request through the upstream URL
+    # too, so a lock could name a stranger's code. Only someone who can push to
+    # upstream can put a commit on one of its branches or tags. This fetches
+    # their history without file contents.
+    git -C "$staging" fetch --quiet --filter=blob:none --no-tags origin '+refs/heads/*:refs/trusted/heads/*' '+refs/tags/*:refs/trusted/tags/*'
+    if ! containing=$(GIT_NO_LAZY_FETCH=1 git -C "$staging" for-each-ref --count=1 --contains "$rev" refs/trusted 2>/dev/null) || [ -z "$containing" ]; then
+      echo "standards.sh: $rev from $lock is on no branch or tag of $repository, so standards.sh won't run it" >&2
+      exit 1
+    fi
     git -C "$staging" checkout --quiet --detach "$rev"
     (cd "$staging" && bun install --frozen-lockfile --filter @davidvornholt/standards --production --ignore-scripts >&2)
     touch "$staging/.installed"
