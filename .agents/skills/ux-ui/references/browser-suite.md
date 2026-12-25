@@ -42,5 +42,5 @@ export default createBrowserTestConfig({
 ## Wire the scripts
 
 - In `apps/web/package.json`, add `"test:browser": "playwright test"` and the dev dependencies `@davidvornholt/browser-testing` (`workspace:*`), `@playwright/test`, and `@axe-core/playwright`, at the versions `packages/browser-testing/package.json` declares. `isolated-playwright` runs the suite without the host network, so it doesn't reach a database on the host; use it only for an app without a database.
-- In the root `package.json`, add `"test:browser": "turbo run test:browser"`, and run `test:browser` in `check` and `check:fix`: `standards check && turbo run lint check-types test build test:browser --output-logs=errors-only`, with `lint:fix` in `check:fix`.
+- In the root `package.json`, add `"test:browser": "turbo run test:browser"`, and run `test:browser` in `check` and `check:fix`: `bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only`, with `lint:fix` in `check:fix`.
 - In `turbo.json`, add the task `"test:browser": { "dependsOn": ["build"], "cache": false, "passThroughEnv": ["DATABASE_URL"] }`.
