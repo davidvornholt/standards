@@ -114,9 +114,9 @@ describe('source profile', () => {
     const scripts = {
       standards: `true && ${CLI}`,
       check:
-        'standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+        'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
       'check:fix':
-        'standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
+        'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
       lint: `true && ${ROOT_LINT_SCRIPTS.lint}`,
     };
     const problems = await collectStructureProblems(

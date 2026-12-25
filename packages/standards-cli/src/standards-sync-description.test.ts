@@ -27,8 +27,8 @@ const OUT_OF_DATE = `**Before.** This repository mirrors \`${UPSTREAM}\` at \`38
 const MATCHED = `**Now.** The mirrored files match \`${UPSTREAM}\` at \`2daab29\`.`;
 const LOCK_ONLY =
   '**Now.** `sync-standards.lock` points to `2daab29`. No mirrored files change.';
-const RAISED =
-  '**CLI.** This sync also raises `@davidvornholt/standards` in `package.json` from `0.31.0` to `0.38.0` and updates `bun.lock` to match. The sync run itself used `0.31.0`, so the required checks on this pull request are the first to run `0.38.0`. If they fail, the new release may be the cause. This pull request does not merge until they pass.';
+const DROPPED =
+  '**CLI.** This sync also removes `@davidvornholt/standards` from `package.json` and `bun.lock`. The `standards` script now runs the CLI from the commit that `sync-standards.lock` records, so the CLI always matches the synced files.';
 
 const BUN =
   '**Bun.** This sync also raises the Bun pins here, such as `packageManager`, `BUN_VERSION`, `bun-version`, and `oven/bun` image tags and digests, from `1.4.3` to `1.4.5`, the Bun that `davidvornholt/standards` at `2daab29` runs. The required checks on this pull request are the first to run Bun `1.4.5` here. This pull request does not merge until they pass.';
@@ -175,23 +175,23 @@ const scenarios: Array<Scenario> = [
     apiCalls: '',
   },
   {
-    name: 'a raised CLI pin alone at the recorded commit changes no mirrored file',
+    name: 'dropping the npm CLI alone at the recorded commit changes no mirrored file',
     base: {
       'bun.lock': 'old\n',
       'package.json': manifest('0.31.0'),
       'sync-standards.lock': lock(CURRENT),
     },
-    head: { 'bun.lock': 'new\n', 'package.json': manifest('0.38.0') },
+    head: { 'bun.lock': 'new\n', 'package.json': '{}\n' },
     expected: body(
       `**Before.** This repository already mirrors \`${UPSTREAM}\` at \`2daab29\`.`,
       LOCK_ONLY,
-      RAISED,
+      DROPPED,
       VERIFICATION,
     ),
     apiCalls: '',
   },
   {
-    name: 'a raised CLI pin with upstream changes lists every changed file',
+    name: 'dropping the npm CLI with upstream changes lists every changed file',
     base: {
       'bun.lock': 'old\n',
       'canonical.txt': 'one\n',
@@ -201,14 +201,14 @@ const scenarios: Array<Scenario> = [
     head: {
       'bun.lock': 'new\n',
       'canonical.txt': 'two\n',
-      'package.json': manifest('0.38.0'),
+      'package.json': '{}\n',
       'sync-standards.lock': lock(CURRENT),
     },
     compare: comparison(1, ['feat: one']),
     expected: body(
       OUT_OF_DATE,
       MATCHED,
-      RAISED,
+      DROPPED,
       COMPARE,
       '- feat: one',
       changedFiles([
@@ -222,38 +222,15 @@ const scenarios: Array<Scenario> = [
     apiCalls: `repos/${UPSTREAM}/compare/${PREVIOUS}...${CURRENT}\n`,
   },
   {
-    // A settings change also fails `check`, so the CLI paragraph must not
-    // blame every failure on the release.
-    name: 'a raised CLI pin with a settings change keeps the settings steps',
+    name: 'a manifest that keeps the npm CLI gets no CLI paragraph',
     base: {
       'package.json': manifest('0.31.0'),
       'sync-standards.lock': lock(CURRENT),
     },
-    head: {
-      '.github/settings.json': '{}\n',
-      'package.json': manifest('0.38.0'),
-    },
+    head: { 'package.json': manifest('0.38.0') },
     expected: body(
-      `**Before.** \`sync-standards.lock\` already points to \`${UPSTREAM}\` at \`2daab29\`, but some mirrored files here no longer match that commit.`,
-      MATCHED,
-      RAISED,
-      changedFiles(['.github/settings.json', 'package.json']),
-      BEFORE_MERGING,
-      VERIFICATION,
-    ),
-    apiCalls: '',
-  },
-  {
-    name: 'a pin that is not an exact release gets no CLI paragraph',
-    base: {
-      'package.json': manifest('0.31.0'),
-      'sync-standards.lock': lock(CURRENT),
-    },
-    head: { 'package.json': manifest('workspace:*') },
-    expected: body(
-      `**Before.** \`sync-standards.lock\` already points to \`${UPSTREAM}\` at \`2daab29\`, but some mirrored files here no longer match that commit.`,
-      MATCHED,
-      changedFiles(['package.json']),
+      `**Before.** This repository already mirrors \`${UPSTREAM}\` at \`2daab29\`.`,
+      LOCK_ONLY,
       VERIFICATION,
     ),
     apiCalls: '',

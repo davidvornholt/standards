@@ -4,7 +4,13 @@
 # repository root:
 #   bash .agents/skills/standards-sync/scripts/standards.sh <command> [options]
 # Each commit is fetched and installed once into the user's cache.
+# STANDARDS_CLI_SOURCE names a local standards checkout to run instead, for
+# testing a change that isn't on GitHub yet.
 set -euo pipefail
+
+if [ -n "${STANDARDS_CLI_SOURCE:-}" ]; then
+  exec bun --no-env-file "$STANDARDS_CLI_SOURCE/packages/standards-cli/src/cli.ts" "$@"
+fi
 
 lock=sync-standards.lock
 if [ ! -f "$lock" ]; then

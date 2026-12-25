@@ -143,6 +143,7 @@
     "src/screenshots-publish.ts",
     "src/screenshots-upload.ts",
     "src/sops-exec.ts",
+    "src/standards-script.ts",
     "src/source-text.ts",
     "src/split-file.ts",
     "src/structure-check.ts",
