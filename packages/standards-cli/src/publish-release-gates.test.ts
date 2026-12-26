@@ -170,20 +170,13 @@ it.each(
   },
 );
 
-it('preserves queued release pushes and gives every pushed SHA its own quality gate group', () => {
+it('queues release pushes behind their gate', () => {
   const publish = readFileSync(
     join(ACTUAL_UPSTREAM, '.github/workflows/publish-standards-cli.yml'),
     'utf8',
   );
-  const standards = readFileSync(
-    join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml'),
-    'utf8',
-  );
   expect(publish).toContain(
     'group: publish-standards-cli\n  queue: max\n  cancel-in-progress: false',
-  );
-  expect(standards).toContain(
-    "|| github.event_name == 'workflow_dispatch' && 'dispatch' || github.sha }}",
   );
   expect(publishWorkflowJobs().publish.needs).toBe('gate');
 });

@@ -27,12 +27,6 @@ export type TokenConsumerContracts = {
   readonly pullRequest: WorkflowStep;
   readonly writer: WorkflowStep;
 };
-export type MutableWorkflow = {
-  permissions: Record<string, string>;
-  jobs: {
-    sync: { permissions: Record<string, string>; steps: Array<WorkflowStep> };
-  };
-};
 
 const workflowPath = join(
   ACTUAL_UPSTREAM,
@@ -75,11 +69,11 @@ export const clientIdOutput = expression(
 export const privateKeyOutput = expression(
   'steps.broker-app-private-key.outputs.value',
 );
-export const resolveClientIdName = 'Resolve broker App client ID';
+const resolveClientIdName = 'Resolve broker App client ID';
 const resolveKeyName = 'Resolve broker App private key';
-export const writerMintName = 'Mint current-repository branch writer token';
-export const prMintName = 'Mint current-repository PR token';
-export const mergeMintName = 'Mint current-repository merge token';
+const writerMintName = 'Mint current-repository branch writer token';
+const prMintName = 'Mint current-repository PR token';
+const mergeMintName = 'Mint current-repository merge token';
 export const syncName = 'Sync canonical files from upstream';
 const writerConsumerName = 'Commit and push mirror changes';
 const prConsumerName = 'Reconcile sync pull requests';

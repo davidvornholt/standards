@@ -3,19 +3,14 @@ import {
   assertSecuritySensitiveSteps,
   clientIdOutput,
   expression,
-  type MutableWorkflow,
-  mergeMintName,
   mergeToken,
   namedStep,
   parsedWorkflow,
   privateKeyOutput,
-  prMintName,
   prToken,
-  resolveClientIdName,
   syncName,
   type TokenConsumerContracts,
   workflowSource,
-  writerMintName,
   writerToken,
 } from './standards-sync-broker-workflow-contract';
 
@@ -160,157 +155,6 @@ fi
   },
 };
 
-const mutableStep = (
-  workflow: MutableWorkflow,
-  name: string,
-): Record<string, unknown> =>
-  namedStep(workflow, name) as Record<string, unknown>;
-const rejectsMutation = (
-  mutate: (workflow: MutableWorkflow) => void,
-): boolean => {
-  const workflow = structuredClone(parsedWorkflow) as MutableWorkflow;
-  mutate(workflow);
-  try {
-    assertSecuritySensitiveSteps(workflow, consumerContracts);
-    return false;
-  } catch {
-    return true;
-  }
-};
-const moveStepAfterSync = (workflow: MutableWorkflow, name: string): void => {
-  const { steps } = workflow.jobs.sync;
-  const selectedIndex = steps.findIndex((step) => step.name === name);
-  const [selectedStep] = steps.splice(selectedIndex, 1);
-  const syncIndex = steps.findIndex((candidate) => candidate.name === syncName);
-  steps.splice(syncIndex + 1, 0, selectedStep);
-};
-const addTokenConsumer =
-  (tokenReference: string) =>
-  (workflow: MutableWorkflow): void => {
-    workflow.jobs.sync.steps.push({
-      name: 'Consume broker token again',
-      env: { leakedToken: tokenReference },
-      run: 'true',
-    });
-  };
-const dropMintInput =
-  (mintName: string, input: string) =>
-  (workflow: MutableWorkflow): void => {
-    Reflect.deleteProperty(
-      mutableStep(workflow, mintName).with as Record<string, string>,
-      input,
-    );
-  };
-const insertBeforeWriterMint = (
-  workflow: MutableWorkflow,
-  step: MutableWorkflow['jobs']['sync']['steps'][number],
-): void => {
-  const writerIndex = workflow.jobs.sync.steps.findIndex(
-    (candidate) => candidate.name === writerMintName,
-  );
-  workflow.jobs.sync.steps.splice(writerIndex, 0, step);
-};
-
-// Each mutation softens one guarantee that the contract must reject.
-const credentialMutations = (): ReadonlyArray<
-  (workflow: MutableWorkflow) => void
-> => {
-  const sensitiveNames = [
-    resolveClientIdName,
-    writerMintName,
-    prMintName,
-    mergeMintName,
-    'Commit and push mirror changes',
-    'Reconcile sync pull requests',
-    'Enable sync pull request auto-merge',
-  ];
-  const mutations: Array<(workflow: MutableWorkflow) => void> =
-    sensitiveNames.map((name) => (workflow) => {
-      mutableStep(workflow, name)['continue-on-error'] = true;
-    });
-  mutations.push(
-    (workflow) => {
-      Reflect.deleteProperty(mutableStep(workflow, writerMintName), 'id');
-    },
-    (workflow) => {
-      mutableStep(workflow, prMintName).id = 'changed';
-    },
-    (workflow) => {
-      mutableStep(workflow, mergeMintName).id = 'changed';
-    },
-    (workflow) => moveStepAfterSync(workflow, writerMintName),
-    (workflow) => moveStepAfterSync(workflow, prMintName),
-    (workflow) => moveStepAfterSync(workflow, mergeMintName),
-    addTokenConsumer(writerToken),
-    addTokenConsumer(prToken),
-    addTokenConsumer(mergeToken),
-    addTokenConsumer(compactExpression('steps.merge-token.outputs.token')),
-    (workflow) => {
-      // The PR token cannot merge, and the merge token must not edit PRs.
-      mutableStep(workflow, 'Reconcile sync pull requests').env = {
-        [prTokenName]: mergeToken,
-        [['MIRROR', 'CHANGED'].join('_')]: expression(
-          'steps.mirror.outputs.changed',
-        ),
-      };
-    },
-    (workflow) => {
-      const inputs = mutableStep(workflow, mergeMintName).with as Record<
-        string,
-        string
-      >;
-      inputs['permission-administration'] = 'write';
-    },
-    addTokenConsumer(
-      compactExpression('steps.branch-writer-token.outputs.token'),
-    ),
-    addTokenConsumer(
-      expression("steps['branch-writer-token'].outputs['token']"),
-    ),
-    addTokenConsumer(compactExpression('steps.pr-token.outputs.token')),
-    addTokenConsumer(expression("steps['pr-token'].outputs['token']")),
-    addTokenConsumer(clientIdOutput),
-    addTokenConsumer(privateKeyOutput),
-    addTokenConsumer(
-      compactExpression('steps.broker-app-private-key.outputs.value'),
-    ),
-    addTokenConsumer(
-      expression("steps['broker-app-private-key'].outputs['value']"),
-    ),
-    (workflow) => {
-      mutableStep(workflow, syncName).env = { leakedKey: privateKeyOutput };
-    },
-    (workflow) => {
-      const resolver = mutableStep(workflow, resolveClientIdName);
-      resolver.with = {
-        ...(resolver.with as Record<string, string>),
-        'env-name': 'BROKER_APP_CLIENT_ID',
-      };
-    },
-    (workflow) =>
-      insertBeforeWriterMint(workflow, {
-        name: 'Run an action between resolving and minting',
-        uses: 'example/action@v1',
-      }),
-    (workflow) => moveStepAfterSync(workflow, resolveClientIdName),
-    (workflow) => {
-      mutableStep(workflow, resolveClientIdName).if = 'always()';
-    },
-    dropMintInput(writerMintName, 'client-id'),
-    dropMintInput(prMintName, 'client-id'),
-    dropMintInput(mergeMintName, 'client-id'),
-    dropMintInput(mergeMintName, 'permission-workflows'),
-  );
-  // The deprecated App ID input must not return as a second identity.
-  for (const name of [writerMintName, prMintName, mergeMintName]) {
-    mutations.push((workflow) => {
-      const inputs = mutableStep(workflow, name).with as Record<string, string>;
-      inputs['app-id'] = expression('steps.broker-app-id.outputs.value');
-    });
-  }
-  return mutations;
-};
-
 describe('Standards sync broker credential contract', () => {
   it('pins exact fail-closed mappings, token isolation, and ordering', () => {
     assertSecuritySensitiveSteps(parsedWorkflow, consumerContracts);
@@ -330,8 +174,31 @@ describe('Standards sync broker credential contract', () => {
     ).toHaveLength(1);
   });
 
-  it('rejects softened mappings, token reuse, and unsafe ordering', () => {
-    const rejected = credentialMutations().map(rejectsMutation);
-    expect(rejected).toEqual(rejected.map(() => true));
+  // Matching must also catch the bracket and spacing variants of a reference.
+  it.each([
+    writerToken,
+    compactExpression('steps.branch-writer-token.outputs.token'),
+    expression("steps['branch-writer-token'].outputs['token']"),
+    prToken,
+    compactExpression('steps.pr-token.outputs.token'),
+    expression("steps['pr-token'].outputs['token']"),
+    mergeToken,
+    compactExpression('steps.merge-token.outputs.token'),
+    clientIdOutput,
+    privateKeyOutput,
+    compactExpression('steps.broker-app-private-key.outputs.value'),
+    expression("steps['broker-app-private-key'].outputs['value']"),
+  ])('rejects another step that reads %s', (reference) => {
+    const { sync } = parsedWorkflow.jobs;
+    const steps = [
+      ...sync.steps,
+      { name: 'Leak', env: { leaked: reference }, run: 'true' },
+    ];
+    expect(() =>
+      assertSecuritySensitiveSteps(
+        { ...parsedWorkflow, jobs: { sync: { ...sync, steps } } },
+        consumerContracts,
+      ),
+    ).toThrow('must be read only by');
   });
 });

@@ -114,11 +114,6 @@ class UnitConfig:
     def delivered(self) -> bool:
         return self.image_delivery == "ssh"
 
-    @property
-    def recreate_order(self) -> list[AppConfig]:
-        recreate = [app for app in self.apps.values() if not app.blue_green]
-        return sorted(recreate, key=lambda app: (app.priority, app.name))
-
 
 def _object(value: object, where: str) -> dict[str, object]:
     if not isinstance(value, dict):
