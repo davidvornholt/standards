@@ -43,6 +43,8 @@ export const expectedRunArguments = (
   'POSTGRES_PASSWORD',
   '-e',
   'POSTGRES_DB=file-db',
+  '-e',
+  'POSTGRES_INITDB_ARGS=--set fsync=off --set synchronous_commit=off --set full_page_writes=off',
   '-p',
   '127.0.0.1:5440:5432',
   '-v',
