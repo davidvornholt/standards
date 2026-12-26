@@ -10,7 +10,7 @@ CI can't see who may bypass a ruleset, so it fails on a declared bypass list tha
 
 In a public repository, `--apply` also creates an Actions event policy that lets `standards-auto-merge.yml` run on `pull_request_target`, which GitHub blocks there by default. If your own policy restricts actors, allow `dependabot[bot]`, the broker App, and everyone who can push.
 
-Give every repository a description: one phrase that says what it does, in the language of its users, without the tech stack.
+Give every repository a description: one phrase that says what it does, in the language of its users, without the tech stack or a final period.
 
 ## Automatic sync
 
