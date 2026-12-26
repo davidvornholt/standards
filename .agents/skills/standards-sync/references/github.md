@@ -10,6 +10,8 @@ CI can't see who may bypass a ruleset, so it fails on a declared bypass list tha
 
 In a public repository, `--apply` also creates an Actions event policy that lets `standards-auto-merge.yml` run on `pull_request_target`, which GitHub blocks there by default. If your own policy restricts actors, allow `dependabot[bot]`, the broker App, and everyone who can push.
 
+Give every repository a description (`gh repo edit --description`): one phrase that says what it does, in the language of its users, without a final period or the tech stack.
+
 ## Automatic sync
 
 Unless `sync-standards.local.json` sets `"autoSync": false`, a weekly run keeps one sync pull request open from `standards-sync/update`. Commits you add to that branch to adapt the consumer survive the next run, but the description doesn't. The workflow owns the `standards-sync/` branch namespace and closes every other pull request from it.
