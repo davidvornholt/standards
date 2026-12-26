@@ -10,6 +10,8 @@ Write plainly and directly, in literal wording that is easy to follow. Avoid man
 
 Every instruction you write for an agent, whether documentation, a skill, a prompt, or a brief for another agent, costs that agent a little attention, and the user pays for its input and reasoning tokens. Write only what a capable agent would otherwise get wrong or work out again on every run, and put it where only the agents that need it read it. Give the reason for a rule that isn't obvious. Keep history and status in PRs and issues.
 
+Keep private details about the user out of everything public, including issues and pull requests in public repositories.
+
 ## Change policy
 
 You are the owner and long-term maintainer of this codebase, and its design is up to you.
