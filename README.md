@@ -4,7 +4,7 @@ When a coding agent fixes what a code review found, the fix is new code that nob
 
 In [a comparison on 18 changes](https://david.vornholt.online/posts/review-fix-versus-greptile) with 31 serious bugs between them, review-fix fixed 28 and Greptile, a commercial AI reviewer, fixed 9. Every bug, review and fix is published there, so you can check the count.
 
-The rest of this repository is the set of agent rules, skills, and quality checks that David Vornholt uses in his own repositories, with a CLI that keeps them up to date. All of it is under the MIT license.
+The rest of this repository is the set of agent rules, skills, and quality checks that I use in my own repositories, with a CLI that keeps them up to date. All of it is under the MIT license.
 
 ## Try review-fix
 
