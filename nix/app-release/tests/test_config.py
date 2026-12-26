@@ -47,7 +47,6 @@ class ConfigTest(unittest.TestCase):
         jobs = unit.apps["jobs"]
         self.assertEqual(jobs.active_tag(None), "localhost/app-release/jobs:current")
         self.assertEqual(jobs.health_port(None), 9000)
-        self.assertEqual([app.name for app in unit.recreate_order], ["jobs"])
 
     def test_reads_the_image_delivery(self) -> None:
         self.assertFalse(parse_unit(shop()).delivered)

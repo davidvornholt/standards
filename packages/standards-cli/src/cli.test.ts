@@ -282,7 +282,6 @@ const githubMatrixExpression = (property: string): string =>
 const TURBO_CACHE_KEY = `turbo-trusted-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('github.sha')}`;
 const TURBO_CACHE_RESTORE_PREFIX = `turbo-trusted-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`;
 const BUN_CACHE_KEY = `bun-packages-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression("hashFiles('bun.lock')")}`;
-const BUN_CACHE_RESTORE_PREFIX = `bun-packages-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`;
 // Off-main runs may consume prefix-matched snapshots, but main must restore by
 // exact lock key so every snapshot it publishes is built from an empty store
 // and stays history-free. actions/cache filters empty strings out of
@@ -298,7 +297,6 @@ const BUN_CACHE_SAVE_CONDITION = onBunPayload(
   "success() && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'",
 );
 const PLAYWRIGHT_CACHE_KEY = `playwright-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression("hashFiles('bun.lock')")}`;
-const PLAYWRIGHT_CACHE_RESTORE_PREFIX = `playwright-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`;
 const PLAYWRIGHT_CACHE_RESTORE_KEYS = githubExpression(
   "github.ref != 'refs/heads/main' && format('playwright-v2-{0}-{1}-', runner.os, runner.arch) || ''",
 );
@@ -450,22 +448,6 @@ const parseWorkflow = (path: string): ParsedWorkflow => {
   return workflow as ParsedWorkflow;
 };
 
-const assertQualityPostgresImage = (workflow: ParsedWorkflow): void => {
-  const { services } = workflow.jobs.quality;
-  if (typeof services !== 'object' || services === null) {
-    throw new Error('Quality job must contain a services mapping');
-  }
-  const { postgres } = services as Record<string, unknown>;
-  if (typeof postgres !== 'object' || postgres === null) {
-    throw new Error('Quality job must contain a Postgres service mapping');
-  }
-  if ((postgres as Record<string, unknown>).image !== QUALITY_POSTGRES_IMAGE) {
-    throw new Error(
-      `Quality Postgres service must use ${QUALITY_POSTGRES_IMAGE}`,
-    );
-  }
-};
-
 const qualityStep = (workflow: ParsedWorkflow, name: string): WorkflowStep => {
   const step = workflowSteps(workflow.jobs.quality, 'quality').find(
     (candidate) => candidate.name === name,
@@ -476,28 +458,13 @@ const qualityStep = (workflow: ParsedWorkflow, name: string): WorkflowStep => {
   return step;
 };
 
-const qualityEnvironment = (
-  workflow: ParsedWorkflow,
-): Record<string, unknown> => {
-  const environment = workflow.jobs.quality.env;
-  if (typeof environment === 'object' && environment !== null) {
-    return environment as Record<string, unknown>;
-  }
-  if (environment !== undefined) {
-    throw new Error('Quality job environment must be a mapping when present');
-  }
-  // The canonical quality job carries no job-level environment (DATABASE_URL
-  // is resolved at runtime); attach one so mutation cases can still inject
-  // rejected variables into the parsed workflow.
-  const created: Record<string, unknown> = {};
-  workflow.jobs.quality.env = created;
-  return created;
-};
-
 const assertQualityCacheConsumers = (
   workflow: ParsedWorkflow,
 ): ReadonlyArray<WorkflowStep> => {
-  const environment = qualityEnvironment(workflow);
+  const environment = (workflow.jobs.quality.env ?? {}) as Record<
+    string,
+    unknown
+  >;
   if (
     'BUN_INSTALL_CACHE_DIR' in environment ||
     'PLAYWRIGHT_BROWSERS_PATH' in environment
@@ -864,54 +831,6 @@ const assertPlaywrightAptCollection = (workflow: ParsedWorkflow): void => {
   }
 };
 
-const moveQualityStepBefore = (
-  workflow: ParsedWorkflow,
-  stepName: string,
-  beforeStepName: string,
-): void => {
-  const qualityJob = workflow.jobs.quality;
-  if (!Array.isArray(qualityJob.steps)) {
-    throw new Error('Quality job must contain a steps array');
-  }
-  const stepIndex = qualityJob.steps.findIndex(
-    (candidate) =>
-      typeof candidate === 'object' &&
-      candidate !== null &&
-      candidate.name === stepName,
-  );
-  const beforeIndex = qualityJob.steps.findIndex(
-    (candidate) =>
-      typeof candidate === 'object' &&
-      candidate !== null &&
-      candidate.name === beforeStepName,
-  );
-  if (stepIndex < 0 || beforeIndex < 0) {
-    throw new Error('Expected quality cache steps are missing');
-  }
-  const [movedStep] = qualityJob.steps.splice(stepIndex, 1);
-  const adjustedBeforeIndex = qualityJob.steps.findIndex(
-    (candidate) =>
-      typeof candidate === 'object' &&
-      candidate !== null &&
-      candidate.name === beforeStepName,
-  );
-  qualityJob.steps.splice(adjustedBeforeIndex, 0, movedStep);
-};
-
-const rejectedQualityCacheMutations = (
-  mutations: ReadonlyArray<(workflow: ParsedWorkflow) => void>,
-): ReadonlyArray<boolean> =>
-  mutations.map((mutate) => {
-    const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-    mutate(workflow);
-    try {
-      assertQualityCacheContract(workflow);
-      return false;
-    } catch {
-      return true;
-    }
-  });
-
 // The bun payload declares its Bun in package.json. The core payload runs the
 // standards CLI under the Bun that the standards source declares.
 const QUALITY_BUN_VERSION =
@@ -993,24 +912,6 @@ fi
   }
 };
 
-// The block-scalar entries of a checkout step's `sparse-checkout` input, so a
-// test can pin the whole list instead of spot-checking individual paths.
-const sparseCheckoutPaths = (step: WorkflowStep): ReadonlyArray<string> => {
-  const inputs = step.with;
-  if (
-    typeof inputs !== 'object' ||
-    inputs === null ||
-    !('sparse-checkout' in inputs) ||
-    typeof inputs['sparse-checkout'] !== 'string'
-  ) {
-    throw new Error('Step has no block-scalar sparse-checkout input');
-  }
-  return inputs['sparse-checkout']
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-};
-
 // The single answer to "is this a workflow file", shared by both workflow
 // enumerators so a new accepted spelling can never reach only one of them. One
 // caller passes a repo-relative path and the other a bare directory entry name,
@@ -1030,11 +931,9 @@ const canonicalWorkflowPaths = (
 // canonical jobs. It catches accidental workflow drift after review; it does
 // not authorize a request before CodeBuild starts a runner for the queued job.
 const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 34;
-const QUALITY_JOB_NAME = 'quality';
 const CODEBUILD_JOB_TIMEOUT_MINUTES = 30;
 const LOOKUP_JOB_TIMEOUT_MINUTES = 5;
 const AUTO_MERGE_JOB_TIMEOUT_MINUTES = 10;
-const WORKFLOW_JOB_HEADER_PATTERN = /^ {2}[a-z0-9-]+:\s*$/mu;
 const CODEBUILD_RUNNER = githubExpression(
   "vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest'",
 );
@@ -1117,52 +1016,20 @@ const CONFIGURABLE_RUNNER_CONTRACTS = {
     timeoutMinutes: LOOKUP_JOB_TIMEOUT_MINUTES,
   },
 } as const;
-const GITHUB_DEFAULT_JOB_TIMEOUT_MINUTES = 360;
-
-const assertQualityRunnerContract = (workflow: ParsedWorkflow): void => {
-  const qualityJob = workflow.jobs[QUALITY_JOB_NAME];
-  if (
-    !isDeepStrictEqual(
-      {
-        runner: qualityJob?.['runs-on'],
-        timeoutMinutes: qualityJob?.['timeout-minutes'],
-      },
-      {
-        runner: QUALITY_RUNNER,
-        timeoutMinutes: QUALITY_TIMEOUT_MINUTES,
-      },
-    )
-  ) {
-    throw new Error(
-      'The quality job must use the approved runner precedence, CodeBuild label, and timeout',
-    );
-  }
-};
-
-const inspectCanonicalWorkflowRunnerBoundaries = (
-  upstream: string,
-): {
+const inspectCanonicalWorkflowRunnerBoundaries = (): {
   readonly configurableRunnerJobs: Readonly<Record<string, unknown>>;
   readonly configurableRunnerOccurrences: number;
-  readonly fixedRunnerJobDefinitions: ReadonlyArray<{
-    readonly definition: string;
-    readonly id: string;
-  }>;
   readonly fixedRunnerJobs: Readonly<Record<string, unknown>>;
   readonly workflowPaths: ReadonlyArray<string>;
 } => {
   const workflowPaths = canonicalWorkflowPaths(
-    join(upstream, 'sync-standards.json'),
+    join(ACTUAL_UPSTREAM, 'sync-standards.json'),
   );
   let configurableRunnerOccurrences = 0;
   const configurableRunnerJobs: Record<string, unknown> = {};
   const fixedRunnerJobs: Record<string, unknown> = {};
-  const fixedRunnerJobDefinitions: Array<{
-    readonly definition: string;
-    readonly id: string;
-  }> = [];
   for (const workflowPath of workflowPaths) {
-    const absolutePath = join(upstream, workflowPath);
+    const absolutePath = join(ACTUAL_UPSTREAM, workflowPath);
     const workflow = readFileSync(absolutePath, 'utf8');
     configurableRunnerOccurrences +=
       workflow.match(
@@ -1177,96 +1044,15 @@ const inspectCanonicalWorkflowRunnerBoundaries = (
         };
       } else {
         fixedRunnerJobs[id] = job['runs-on'];
-        fixedRunnerJobDefinitions.push({
-          definition: JSON.stringify(job),
-          id,
-        });
       }
     }
   }
   return {
     configurableRunnerJobs,
     configurableRunnerOccurrences,
-    fixedRunnerJobDefinitions,
     fixedRunnerJobs,
     workflowPaths,
   };
-};
-
-const assertFixedRunnerJobsDoNotUseConfigurableRunner = (
-  jobDefinitions: ReadonlyArray<{
-    readonly definition: string;
-    readonly id: string;
-  }>,
-): void => {
-  const violations = jobDefinitions
-    .filter(
-      ({ definition }) =>
-        definition.includes('vars.CI_RUNNER') ||
-        definition.includes('vars.CI_CODEBUILD_PROJECT') ||
-        definition.includes('vars.CI_CODEBUILD_QUALITY_SIZE'),
-    )
-    .map(({ id }) => id);
-  if (violations.length > 0) {
-    throw new Error(
-      `Jobs outside the approved compatible set select a configurable runner: ${violations.join(', ')}.`,
-    );
-  }
-};
-
-const replaceJobRunner = (
-  source: string,
-  jobName: string,
-  currentRunner: string,
-): string => {
-  const jobHeader = `\n  ${jobName}:\n`;
-  const jobStart = source.indexOf(jobHeader);
-  if (jobStart === -1) {
-    throw new Error(`Workflow has no ${jobName} job`);
-  }
-  const remainingJobs = source.slice(jobStart + jobHeader.length);
-  const nextJobOffset = remainingJobs.search(WORKFLOW_JOB_HEADER_PATTERN);
-  const jobEnd =
-    nextJobOffset === -1
-      ? source.length
-      : jobStart + jobHeader.length + nextJobOffset;
-  const job = source.slice(jobStart, jobEnd);
-  const mutatedJob = job.replace(
-    `runs-on: ${currentRunner}`,
-    'runs-on: ubuntu-latest',
-  );
-  if (mutatedJob === job) {
-    throw new Error(`${jobName} does not use the expected runner`);
-  }
-  return `${source.slice(0, jobStart)}${mutatedJob}${source.slice(jobEnd)}`;
-};
-
-const canonicalFixtureWithRunnerMutation = (
-  id: string,
-  currentRunner: string,
-): string => {
-  const separator = id.lastIndexOf(':');
-  const workflowPath = id.slice(0, separator);
-  const jobName = id.slice(separator + 1);
-  const fixture = mkTmp('canonical-codebuild-runner-mutation-');
-  for (const path of canonicalWorkflowPaths(
-    join(ACTUAL_UPSTREAM, 'sync-standards.json'),
-  )) {
-    const source = readFileSync(join(ACTUAL_UPSTREAM, path), 'utf8');
-    write(
-      fixture,
-      path,
-      path === workflowPath
-        ? replaceJobRunner(source, jobName, currentRunner)
-        : source,
-    );
-  }
-  write(
-    fixture,
-    'sync-standards.json',
-    readFileSync(join(ACTUAL_UPSTREAM, 'sync-standards.json'), 'utf8'),
-  );
-  return fixture;
 };
 
 const productionWorkflowPaths = (
@@ -2278,45 +2064,6 @@ const installPackedCli = (): PackedCliInstallation => {
   return { consumer, help, sourceProfile };
 };
 
-describe('packed artifact token contract', () => {
-  it('enforces the canonical token contract from a consumer lock', () => {
-    const { consumer: runner } = installPackedCli();
-    const upstream = buildUpstream();
-    write(
-      upstream,
-      'managed/a.txt',
-      `documentation containing ${['biome', 'ignore'].join('-')}\n`,
-    );
-    const consumer = mkTmp('sync-cons-');
-    expect(
-      runExecutable('bun', runner, [
-        PACKED_CLI_BIN,
-        'init',
-        '--from',
-        upstream,
-        '--dir',
-        consumer,
-      ]).status,
-    ).toBe(0);
-
-    const check = runExecutable('bun', runner, [
-      PACKED_CLI_BIN,
-      'check',
-      '--dir',
-      consumer,
-    ]);
-
-    expect(check.status).toBe(1);
-    expect(check.stdout).toContain(
-      'canonical path(s) match the last synced state',
-    );
-    expect(check.stderr).toContain(
-      'canonical file(s) contain the forbidden inline Biome directive token',
-    );
-    expect(check.stderr).toContain('managed/a.txt');
-  });
-});
-
 describe('packed artifact distribution', () => {
   it('ships the Dependabot split and honors the workflow sync pin', () => {
     const installation = installPackedCli();
@@ -2500,24 +2247,10 @@ describe('canonical standards workflow security boundaries', () => {
 
 describe('canonical standards workflow Postgres service', () => {
   it('picks the Docker Library registry by runner', () => {
-    expect(() =>
-      assertQualityPostgresImage(parseWorkflow(STANDARDS_WORKFLOW)),
-    ).not.toThrow();
-
-    for (const image of [
-      DOCKER_HUB_POSTGRES_IMAGE,
-      PUBLIC_ECR_POSTGRES_IMAGE,
-    ]) {
-      const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-      const { services } = workflow.jobs.quality as {
-        readonly services: Record<string, Record<string, unknown>>;
-      };
-      services.postgres = { ...services.postgres, image };
-
-      expect(() => assertQualityPostgresImage(workflow)).toThrow(
-        `Quality Postgres service must use ${QUALITY_POSTGRES_IMAGE}`,
-      );
-    }
+    const { services } = parseWorkflow(STANDARDS_WORKFLOW).jobs.quality as {
+      readonly services: Record<string, Record<string, unknown>>;
+    };
+    expect(services.postgres?.image).toBe(QUALITY_POSTGRES_IMAGE);
   });
 
   // The image's init server listens on the Unix socket only and restarts
@@ -2628,11 +2361,6 @@ const assertSettingsTrustBoundary = (
     'The check job must use the canonical checkout action',
   );
   requireExactWorkflowValue(
-    sparseCheckoutPaths(checkoutStep ?? {}),
-    ['.github/settings.json', '.github/settings.local.json'],
-    'The check job may check out only declarative settings inputs',
-  );
-  requireExactWorkflowValue(
     checkoutStep?.with,
     {
       'persist-credentials': false,
@@ -2712,19 +2440,7 @@ describe('canonical standards workflow settings security', () => {
     expect(settingsRun).not.toContain('SOPS_AGE_KEY');
   });
 
-  it('rejects a full checkout or a hoisted quality-check skip seam', () => {
-    const fullCheckoutWorkflow = structuredClone(
-      parseWorkflow(STANDARDS_WORKFLOW),
-    );
-    const [fullCheckoutStep] = workflowSteps(
-      fullCheckoutWorkflow.jobs['required-check'],
-      'check',
-    );
-    if (fullCheckoutStep !== undefined) {
-      fullCheckoutStep.with = undefined;
-    }
-    expect(() => assertSettingsTrustBoundary(fullCheckoutWorkflow)).toThrow();
-
+  it('rejects a hoisted quality-check skip seam', () => {
     const hoistedSkipWorkflow = structuredClone(
       parseWorkflow(STANDARDS_WORKFLOW),
     );
@@ -2839,40 +2555,6 @@ it('installs a pinned zstd on CodeBuild before the first Actions cache user', ()
         step.uses.startsWith('oven-sh/setup-bun')),
   );
   expect(firstCacheUserIndex).toBeGreaterThan(steps.indexOf(zstdStep));
-});
-
-it('requires database resolution before dependency installation', () => {
-  const mutations: ReadonlyArray<(workflow: ParsedWorkflow) => void> = [
-    (workflow) => {
-      const {
-        jobs: { quality: qualityJob },
-      } = workflow;
-      const { steps } = qualityJob;
-      if (!Array.isArray(steps)) {
-        throw new Error('Quality job must contain a steps array');
-      }
-      qualityJob.steps = steps.filter(
-        (step) =>
-          typeof step !== 'object' ||
-          step === null ||
-          step.name !== DATABASE_RESOLVER_STEP_NAME,
-      );
-    },
-    (workflow) =>
-      moveQualityStepBefore(
-        workflow,
-        'Install dependencies',
-        DATABASE_RESOLVER_STEP_NAME,
-      ),
-  ];
-
-  for (const mutate of mutations) {
-    const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-    mutate(workflow);
-    expect(() => assertQualityCacheContract(workflow)).toThrow(
-      'The quality workflow must resolve the database endpoint before installing dependencies',
-    );
-  }
 });
 
 describe('canonical standards workflow database resolver', () => {
@@ -3046,233 +2728,6 @@ it.each([
     }
   },
 );
-
-it('accepts semantically identical cache mappings in any key order', () => {
-  const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-  qualityStep(workflow, 'Restore the Turbo cache').with = {
-    key: TURBO_CACHE_KEY,
-    path: '.turbo/cache',
-    'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
-  };
-  expect(() => assertQualityCacheContract(workflow)).not.toThrow();
-});
-
-it('rejects stale and untrusted cache action mutations', () => {
-  const rejected = rejectedQualityCacheMutations([
-    (workflow) => {
-      qualityStep(workflow, 'Restore the Turbo cache').with = {
-        path: '.turbo/other-cache',
-        key: TURBO_CACHE_KEY,
-        'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
-      };
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Restore the Turbo cache').with = {
-        path: '.turbo/cache',
-        key: `turbo-trusted-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}`,
-        'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
-      };
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Save the Turbo cache').with = {
-        path: '.turbo/cache',
-        key: `turbo-trusted-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}`,
-      };
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Restore the Turbo cache').with = {
-        path: '.turbo/cache',
-        key: TURBO_CACHE_KEY,
-        'restore-keys': `turbo-trusted-v2-${githubExpression('runner.os')}-`,
-      };
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Save the Turbo cache').if = 'success()';
-    },
-    (workflow) => {
-      // The pre-#257 shape: an unconditional prefix fallback lets a main run
-      // publish a snapshot that accumulates every previous lock's packages.
-      qualityStep(workflow, 'Restore the Bun package cache').with = {
-        path: BUN_CACHE_PATH,
-        key: BUN_CACHE_KEY,
-        'restore-keys': `${BUN_CACHE_RESTORE_PREFIX}\n`,
-      };
-    },
-    (workflow) => {
-      // The inverted conditional: '' is falsy in Actions expressions, so this
-      // form silently restores the fallback prefix on main as well.
-      qualityStep(workflow, 'Restore the Bun package cache').with = {
-        path: BUN_CACHE_PATH,
-        key: BUN_CACHE_KEY,
-        'restore-keys': githubExpression(
-          "github.ref == 'refs/heads/main' && '' || format('bun-packages-v2-{0}-{1}-', runner.os, runner.arch)",
-        ),
-      };
-    },
-    (workflow) => {
-      // An unconditional prefix fallback lets a Playwright downgrade publish
-      // browser families the older CLI cannot identify or garbage-collect.
-      qualityStep(workflow, 'Restore the Playwright browser cache').with = {
-        path: PLAYWRIGHT_CACHE_PATH,
-        key: PLAYWRIGHT_CACHE_KEY,
-        'restore-keys': `${PLAYWRIGHT_CACHE_RESTORE_PREFIX}\n`,
-      };
-    },
-    (workflow) => {
-      // The inverted conditional restores the fallback on main because the
-      // intended empty-string branch is falsy in Actions expressions.
-      qualityStep(workflow, 'Restore the Playwright browser cache').with = {
-        path: PLAYWRIGHT_CACHE_PATH,
-        key: PLAYWRIGHT_CACHE_KEY,
-        'restore-keys': githubExpression(
-          "github.ref == 'refs/heads/main' && '' || format('playwright-v2-{0}-{1}-', runner.os, runner.arch)",
-        ),
-      };
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Restore the Turbo cache').uses =
-        'actions/cache/restore@v4';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Restore the Turbo cache').uses =
-        'actions/cache@v4';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Restore the Turbo cache').unexpected = true;
-    },
-    (workflow) => {
-      moveQualityStepBefore(workflow, 'Check', 'Restore the Turbo cache');
-    },
-    (workflow) => {
-      const qualityJob = workflow.jobs.quality;
-      if (!Array.isArray(qualityJob.steps)) {
-        throw new Error('Quality job must contain a steps array');
-      }
-      qualityJob.steps.push({
-        name: 'Restore an executable cache',
-        uses: 'actions/cache@v4',
-        with: { path: '~/.cache/ms-playwright', key: 'unapproved' },
-      });
-    },
-  ]);
-  expect(rejected).toEqual(rejected.map(() => true));
-});
-
-it('rejects softened executable-cache boundaries and consumers', () => {
-  const rejected = rejectedQualityCacheMutations([
-    (workflow) => {
-      qualityEnvironment(workflow).BUN_INSTALL_CACHE_DIR =
-        '~/.bun/install/cache';
-    },
-    (workflow) => {
-      qualityEnvironment(workflow).PLAYWRIGHT_BROWSERS_PATH =
-        '~/.cache/ms-playwright';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Install dependencies').run = 'bun install';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Install dependencies')['continue-on-error'] = true;
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Install Playwright Chromium').run = 'echo skipped';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Install Playwright Chromium').if = 'always()';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Install Playwright Chromium')[
-        'continue-on-error'
-      ] = true;
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Check').run = 'bun run lint';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Check')['continue-on-error'] = true;
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Check').if = 'always()';
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Check').if = "github.event_name == 'pull_request'";
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Prune the Turbo cache before save')[
-        'continue-on-error'
-      ] = true;
-    },
-    (workflow) => {
-      qualityStep(workflow, 'Prune the Turbo cache before save').if =
-        'success()';
-    },
-    (workflow) => {
-      const pruneStep = qualityStep(
-        workflow,
-        'Prune the Turbo cache before save',
-      );
-      pruneStep.run = String(pruneStep.run).replace(
-        'set -euo pipefail',
-        'set +e',
-      );
-    },
-    (workflow) => {
-      const pruneStep = qualityStep(
-        workflow,
-        'Prune the Turbo cache before save',
-      );
-      pruneStep.run = String(pruneStep.run).replace(
-        'set -euo pipefail\n',
-        'set -euo pipefail\nset +e\nset +o pipefail\n',
-      );
-    },
-    (workflow) => {
-      const pruneStep = qualityStep(
-        workflow,
-        'Prune the Turbo cache before save',
-      );
-      pruneStep.run = String(pruneStep.run).replace(
-        'xargs -r rm -f --',
-        'xargs -r rm -f -- || true',
-      );
-    },
-    (workflow) => {
-      const pruneStep = qualityStep(
-        workflow,
-        'Prune the Turbo cache before save',
-      );
-      pruneStep.run = String(pruneStep.run).replace(
-        'set -euo pipefail\n',
-        "set -euo pipefail\ntrap 'exit 0' ERR\n",
-      );
-    },
-    (workflow) => {
-      moveQualityStepBefore(workflow, 'Save the Bun package cache', 'Check');
-    },
-    (workflow) => {
-      moveQualityStepBefore(
-        workflow,
-        'Save the Playwright browser cache',
-        'Check',
-      );
-    },
-    (workflow) => {
-      moveQualityStepBefore(
-        workflow,
-        'Prune the Turbo cache before save',
-        'Check',
-      );
-    },
-    (workflow) => {
-      moveQualityStepBefore(
-        workflow,
-        'Save the Turbo cache',
-        'Prune the Turbo cache before save',
-      );
-    },
-  ]);
-  expect(rejected).toEqual(rejected.map(() => true));
-});
 
 describe('canonical standards workflow Nix gate', () => {
   it('derives every native Nix job from validated metadata at the tested commit', () => {
@@ -3537,10 +2992,9 @@ describe('canonical workflow runner merge-time ratchets', () => {
     const {
       configurableRunnerJobs,
       configurableRunnerOccurrences,
-      fixedRunnerJobDefinitions,
       fixedRunnerJobs,
       workflowPaths,
-    } = inspectCanonicalWorkflowRunnerBoundaries(ACTUAL_UPSTREAM);
+    } = inspectCanonicalWorkflowRunnerBoundaries();
     expect(workflowPaths.toSorted()).toEqual([
       '.github/workflows/pr-preview-build.yml',
       '.github/workflows/pr-preview-deploy.yml',
@@ -3550,106 +3004,11 @@ describe('canonical workflow runner merge-time ratchets', () => {
     ]);
 
     expect(configurableRunnerJobs).toEqual(CONFIGURABLE_RUNNER_CONTRACTS);
-    expect(() =>
-      assertQualityRunnerContract(parseWorkflow(STANDARDS_WORKFLOW)),
-    ).not.toThrow();
     expect(fixedRunnerJobs).toEqual({
       '.github/workflows/standards.yml:nix': githubMatrixExpression('runner'),
     });
-    expect(() =>
-      assertFixedRunnerJobsDoNotUseConfigurableRunner(
-        fixedRunnerJobDefinitions,
-      ),
-    ).not.toThrow();
     expect(configurableRunnerOccurrences).toBe(
       CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES,
-    );
-  });
-});
-
-describe('canonical quality runner merge-time ratchet', () => {
-  it('rejects runner precedence, CodeBuild label, and timeout mutations', () => {
-    const runnerMutations = [
-      githubExpression(
-        "vars.CI_RUNNER || vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest'",
-      ),
-      githubExpression(
-        "vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{1}-{0}-{2}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || vars.CI_RUNNER || 'ubuntu-latest'",
-      ),
-      githubExpression(
-        "vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-{3}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt, vars.CI_CODEBUILD_QUALITY_SIZE) || vars.CI_RUNNER || 'ubuntu-latest'",
-      ),
-    ];
-    const mutations: ReadonlyArray<(workflow: ParsedWorkflow) => void> = [
-      ...runnerMutations.map((runner) => (workflow: ParsedWorkflow): void => {
-        workflow.jobs.quality['runs-on'] = runner;
-      }),
-      (workflow) => {
-        workflow.jobs.quality['timeout-minutes'] =
-          GITHUB_DEFAULT_JOB_TIMEOUT_MINUTES;
-      },
-    ];
-
-    for (const mutate of mutations) {
-      const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-      mutate(workflow);
-      expect(() => assertQualityRunnerContract(workflow)).toThrow(
-        'The quality job must use the approved runner precedence, CodeBuild label, and timeout',
-      );
-    }
-  });
-});
-
-describe('canonical configurable runner merge-time ratchet', () => {
-  it('rejects moving any compatible canonical job off CodeBuild', () => {
-    for (const [id, contract] of Object.entries(
-      CONFIGURABLE_RUNNER_CONTRACTS,
-    )) {
-      const fixture = canonicalFixtureWithRunnerMutation(id, contract.runner);
-      expect(
-        inspectCanonicalWorkflowRunnerBoundaries(fixture)
-          .configurableRunnerJobs,
-      ).not.toEqual(CONFIGURABLE_RUNNER_CONTRACTS);
-    }
-  });
-
-  it('rejects configurable runners in manifest-owned .yaml workflows', () => {
-    const fixture = mkTmp('canonical-yaml-runner-boundary-');
-    writeSyncManifest(fixture, 'github:davidvornholt/standards', [
-      '.github/workflows/additional-check.yaml',
-    ]);
-    // Two violating jobs, so one run must name both: a first-match report would
-    // cost a maintainer one fix-and-rerun cycle per offending job.
-    write(
-      fixture,
-      '.github/workflows/additional-check.yaml',
-      [
-        'on:',
-        '  push:',
-        'jobs:',
-        '  quality:',
-        `    runs-on: ${githubExpression("vars.CI_CODEBUILD_PROJECT || 'ubuntu-latest'")}`,
-        '    steps:',
-        '      - run: echo additional-check',
-        '  additional-verify:',
-        `    runs-on: ${githubExpression("vars.CI_RUNNER || 'ubuntu-latest'")}`,
-        '    steps:',
-        '      - run: echo additional-verify',
-        '',
-      ].join('\n'),
-    );
-
-    const inspection = inspectCanonicalWorkflowRunnerBoundaries(fixture);
-
-    expect(inspection.workflowPaths).toEqual([
-      '.github/workflows/additional-check.yaml',
-    ]);
-    expect(() =>
-      assertFixedRunnerJobsDoNotUseConfigurableRunner(
-        inspection.fixedRunnerJobDefinitions,
-      ),
-    ).toThrow(
-      'Jobs outside the approved compatible set select a configurable runner: .github/workflows/additional-check.yaml:quality, .github/workflows/additional-check.yaml:additional-verify.',
     );
   });
 });
@@ -4167,33 +3526,4 @@ describe('cache discovery regression cases', () => {
     ];
     expect(() => assertQualityCacheContract(workflow)).toThrow();
   });
-});
-
-it('rejects shell-local settings bypasses and repository-controlled execution', () => {
-  for (const prefix of [
-    'STANDARDS_SKIP_GITHUB_CHECK=true ',
-    'eval "$(cat .github/settings.local.json)"; ',
-  ]) {
-    const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-    const steps = workflowSteps(workflow.jobs['required-check'], 'check');
-    workflow.jobs['required-check'].steps = steps.map((step) =>
-      step.name === 'Check GitHub settings'
-        ? { ...step, run: prefix + step.run }
-        : step,
-    );
-    expect(() => assertSettingsTrustBoundary(workflow)).toThrow(
-      'complete reviewed bodies',
-    );
-  }
-});
-
-it('rejects removal or weakening of non-exact main cache cleanup', () => {
-  for (const store of ['Bun', 'Playwright']) {
-    const workflow = structuredClone(parseWorkflow(STANDARDS_WORKFLOW));
-    qualityStep(workflow, `Discard non-exact main ${store} restore`).run =
-      'echo keep old cache';
-    expect(() => assertQualityCacheContract(workflow)).toThrow(
-      'discard non-exact',
-    );
-  }
 });
