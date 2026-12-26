@@ -2,7 +2,7 @@
 
 This applies to every repository with encrypted secrets, with or without hosts. The [secrets-and-config skill](../../secrets-and-config/SKILL.md) covers which values are secret and how development environments are generated.
 
-A repository on the `bun` payload uses `just secrets`: `edit <target>`, `updatekeys <target>` to re-encrypt for the recipients `.sops.yaml` now lists, `age-create`, and `age-recipient`. A target `<name>` is `secrets/<name>.yaml` or `infra/hosts/<name>/secrets.yaml`. A repository on the core payload runs `sops` and `age-keygen` on the files directly.
+A repository on the `bun` payload uses `just secrets`: `edit <target>`, `updatekeys <target>` to re-encrypt for the recipients `.sops.yaml` now lists, `age-create`, and `age-recipient`. After you remove a recipient, also run `sops rotate -i <file>`, because `updatekeys` keeps the data key, which the removed key can still decrypt from git history. A target `<name>` is `secrets/<name>.yaml` or `infra/hosts/<name>/secrets.yaml`. A repository on the core payload runs `sops` and `age-keygen` on the files directly.
 
 ## Identities and recipients
 
