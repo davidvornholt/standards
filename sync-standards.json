@@ -59,6 +59,9 @@
     }
   },
   "addons": {
+    "failing-writes": {
+      "paths": ["packages/failing-writes"]
+    },
     "pr-preview": {
       "paths": [
         ".github/actions/pr-preview-config",
