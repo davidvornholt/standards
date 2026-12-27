@@ -35,6 +35,7 @@
         "biome-plugins/no-sibling-feature-imports.grit",
         "biome-plugins/no-tailwind-palette-classes.grit",
         "biome-plugins/no-unasserted-accessibility-scan.grit",
+        "biome-plugins/no-uncancellable-request.grit",
         "justfile",
         "secrets.just",
         "nix/standards-bun.nix",

@@ -220,3 +220,31 @@ describe('accessibility scans without an assertion', () => {
     expect(checkFile('src/a.ts', statement)).not.toContain(Message);
   });
 });
+
+describe('requests that cancelling cannot stop', () => {
+  const Message = 'goes on after the work is cancelled';
+
+  it.each([
+    'export const a = generateText({ model, prompt });',
+    'export const a = Effect.tryPromise(() => fetch(url));',
+    'export const a = Effect.tryPromise({ try: () => fetch(url), catch: String });',
+    'export const a = Effect.tryPromise(async (signal) => { await fetch(b, { signal }); return fetch(c); });',
+  ])('rejects %s', (statement) => {
+    expect(checkFile('src/a.ts', statement)).toContain(Message);
+  });
+
+  it.each([
+    'export const a = streamText({ model, prompt, abortSignal: signal });',
+    'export const a = generateText(options);',
+    'export const a = Effect.tryPromise((signal) => fetch(url, { signal }));',
+    'export const a = Effect.tryPromise(() => load(url));',
+  ])('allows %s', (statement) => {
+    expect(checkFile('src/a.ts', statement)).not.toContain(Message);
+  });
+
+  it('leaves tests alone', () => {
+    expect(
+      checkFile('src/a.test.ts', 'export const a = generateText({ model });'),
+    ).not.toContain(Message);
+  });
+});
