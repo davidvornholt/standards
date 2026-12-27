@@ -197,10 +197,11 @@ jobs:
 
       # The snapshot supplies the results that the pull request restored from
       # it. An incomplete one isn't worth publishing, because it would look
-      # current to the request below.
+      # current to the request below. A restore that fails halfway still
+      # succeeds but names no matched key.
       - name: Merge the Turbo results
         id: turbo-results
-        if: steps.turbo-snapshot.outcome == 'success' && steps.turbo-snapshot.outputs.cache-hit != 'true'
+        if: steps.turbo-snapshot.outputs.cache-matched-key != '' && steps.turbo-snapshot.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 1
         run: |
@@ -1011,8 +1012,9 @@ jobs:
               ($tasks | sort_by(-.seconds)[] | "| `\(.id)` | \(.cache) | \((.seconds * 10 | round) / 10) |")
           ' "${summaries[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # `used` names every result this tree needs, and the files beside it are
-      # those main doesn't have yet. `reuse` publishes them after the merge.
+      # `used` names every result Turbo should have stored for this tree, also
+      # one it failed to write, and the files beside it are those main doesn't
+      # have yet. `reuse` publishes them after the merge.
       - name: Collect the new Turbo results
         id: turbo-results
         if: steps.payload.outputs.payload == 'bun' && success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -1023,11 +1025,15 @@ jobs:
           [ "${#summaries[@]}" -gt 0 ] || exit 0
           mkdir turbo-results
           while IFS=$'\t' read -r hash status; do
-            # Turbo stores nothing for a task that it may not cache.
-            [ -f ".turbo/cache/$hash.tar.zst" ] || continue
             echo "$hash" >> turbo-results/used
-            [ "$status" = HIT ] || cp -- ".turbo/cache/$hash"[.-]* turbo-results/
-          done < <(jq -r '.tasks[] | [.hash, .cache.status] | @tsv' "${summaries[@]}" | sort -u)
+            files=(".turbo/cache/$hash"[.-]*)
+            [ "$status" = HIT ] || [ "${#files[@]}" -eq 0 ] || cp -- "${files[@]}" turbo-results/
+          done < <(jq -r '
+            .tasks[]
+            | select(.resolvedTaskDefinition.cache and .command != "<NONEXISTENT>")
+            | [.hash, .cache.status]
+            | @tsv
+          ' "${summaries[@]}" | sort -u)
 
       # A failed upload only costs the next pull request some reruns.
       - name: Upload the new Turbo results

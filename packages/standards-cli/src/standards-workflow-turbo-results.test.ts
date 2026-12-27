@@ -56,11 +56,16 @@ const runStep = (step: string, files: Readonly<Record<string, string>>) => {
   };
 };
 
-const summary = (tasks: Readonly<Record<string, string>>): string =>
+const summary = (
+  tasks: Readonly<Record<string, string>>,
+  { cache = true, command = 'bun test' } = {},
+): string =>
   JSON.stringify({
     tasks: Object.entries(tasks).map(([hash, status]) => ({
       hash,
       cache: { status },
+      command,
+      resolvedTaskDefinition: { cache },
     })),
   });
 
@@ -73,12 +78,20 @@ describe('collecting the Turbo results of a pull request', () => {
       '.turbo/cache/aa-meta.json': '',
       '.turbo/cache/bb.tar.zst': '',
       '.turbo/cache/dd.tar.zst': '',
+      // Turbo could not write the result of cc.
       '.turbo/runs/1.json': summary({ aa: 'MISS', bb: 'HIT', cc: 'MISS' }),
       '.turbo/runs/2.json': summary({ aa: 'HIT' }),
+      '.turbo/runs/3.json': summary({ ee: 'MISS' }, { cache: false }),
+      '.turbo/runs/4.json': summary(
+        { ff: 'MISS' },
+        { command: '<NONEXISTENT>' },
+      ),
     });
     expect(status).toBe(0);
     expect(results).toEqual(['aa-meta.json', 'aa.tar.zst', 'used']);
-    expect(new Set(used.trim().split('\n'))).toEqual(new Set(['aa', 'bb']));
+    expect(new Set(used.trim().split('\n'))).toEqual(
+      new Set(['aa', 'bb', 'cc']),
+    );
   });
 
   it('collects nothing without a Turbo run', () => {
