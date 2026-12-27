@@ -105,10 +105,12 @@ const NO_SUCH_KEY =
 
 const startBucket = (accept: boolean) => {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+  const received: Array<Headers> = [];
   const server: Server<undefined> = serve({
     hostname: '127.0.0.1',
     port: 0,
     fetch: async (incoming) => {
+      received.push(incoming.headers);
       if (!accept) {
         return new Response(null, { status: HTTP_FORBIDDEN });
       }
@@ -124,7 +126,7 @@ const startBucket = (accept: boolean) => {
     },
   });
   cleanups.push(() => server.stop(true));
-  return { objects, url: `${server.url.origin}/results` };
+  return { objects, received, url: `${server.url.origin}/results` };
 };
 
 const startServer = async (url: string) => {
@@ -156,6 +158,9 @@ const startServer = async (url: string) => {
       env: Object.fromEntries([
         ...Object.entries(process.env),
         ['PATH', `${join(fixture, 'bin')}:${process.env.PATH}`],
+        // As on a CodeBuild runner.
+        ['AWS_REGION', 'eu-central-1'],
+        ['AWS_SESSION_TOKEN', 'runner-session'],
         ['ACCESS_KEY_ID', 'id'],
         ['SECRET_ACCESS_KEY', 'secret'],
         ['PLATFORM', 'Linux-X64'],
@@ -209,11 +214,30 @@ describe('test result store start', () => {
   });
 });
 
+describe('test result store credentials', () => {
+  it("signs for R2's region and keeps the runner's AWS session to itself", async () => {
+    const { received, url } = startBucket(true);
+    await startServer(url);
+    expect(received).not.toBeEmpty();
+    for (const headers of received) {
+      expect(headers.get('authorization')).toContain('/auto/s3/aws4_request');
+      expect(headers.get('x-amz-security-token')).toBeNull();
+    }
+  });
+});
+
 describe('test result store configuration', () => {
-  const configured = (ageKey: string, url: string): string => {
+  const configured = (
+    ageKey: string,
+    url: string,
+    secretFile = true,
+  ): string => {
     const fixture = mkTmp('test-results-store-');
     const githubOutput = join(fixture, 'github-output');
     write(fixture, 'github-output', '');
+    if (secretFile) {
+      write(fixture, 'secrets/test-results-ci.yaml', '');
+    }
     runProcess(
       'bash',
       fixture,
@@ -228,9 +252,10 @@ describe('test result store configuration', () => {
     return readFileSync(githubOutput, 'utf8');
   };
 
-  it('starts only with both a key and a bucket', () => {
+  it('starts only with a key, a bucket and the secret file', () => {
     expect(configured('key', 'https://bucket')).toBe('store=true\n');
     expect(configured('', 'https://bucket')).toBe('');
     expect(configured('key', '')).toBe('');
+    expect(configured('key', 'https://bucket', false)).toBe('');
   });
 });

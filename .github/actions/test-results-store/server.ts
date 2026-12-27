@@ -89,6 +89,7 @@ const createS3Store = (settings: Settings): ResultStore => {
   const { origin, pathname } = new URL(settings.url);
   const client = new S3Client({
     endpoint: origin,
+    region: 'auto',
     bucket: pathname.slice(1),
     accessKeyId: settings.accessKeyId,
     secretAccessKey: settings.secretAccessKey,

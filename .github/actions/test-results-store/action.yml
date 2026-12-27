@@ -14,7 +14,8 @@ runs:
   steps:
     # Without a store, every task runs. GitHub gives a pull request from a fork
     # or from Dependabot no secrets, and their code should not write results
-    # that other runs trust.
+    # that other runs trust. A branch from before the repository had a store
+    # has no secret file.
     - name: Check for a configured store
       id: configured
       shell: bash
@@ -23,7 +24,7 @@ runs:
         URL: ${{ inputs.url }}
       run: |
         set -euo pipefail
-        if [ -z "$URL" ] || [ -z "$AGE_KEY" ]; then
+        if [ -z "$URL" ] || [ -z "$AGE_KEY" ] || [ ! -f secrets/test-results-ci.yaml ]; then
           echo "::notice::This run has no test result store, so it runs every task."
           exit 0
         fi
@@ -68,8 +69,9 @@ runs:
           accessKeyId: env.ACCESS_KEY_ID,
           secretAccessKey: env.SECRET_ACCESS_KEY
         }')
-        unset ACCESS_KEY_ID SECRET_ACCESS_KEY
-        setsid bun --no-env-file "$SERVER" <<<"$settings" >"$environment" 2>"$log" &
+        # Bun's S3 client would otherwise send the session token of the runner's
+        # own AWS role to the bucket.
+        setsid env -i "PATH=$PATH" "HOME=$HOME" bun --no-env-file "$SERVER" <<<"$settings" >"$environment" 2>"$log" &
         server=$!
         for _ in $(seq 100); do
           if grep -q '^TURBO_TEAM=' "$environment"; then

@@ -96,6 +96,7 @@ The Standards workflow can keep Turbo's task results in a private Cloudflare R2 
 2. Create an age key that decrypts only the bucket's access key, in a new temporary directory outside the checkout. Add its public key and your own to a `.sops.yaml` rule for `secrets/test-results-ci.yaml`.
 
    ```sh
+   dir=$(mktemp -d)
    age-keygen -pq=false -o "$dir/key"
    age-keygen -y "$dir/key"
    grep AGE-SECRET-KEY "$dir/key" | gh secret set SOPS_AGE_KEY_TEST_RESULTS
