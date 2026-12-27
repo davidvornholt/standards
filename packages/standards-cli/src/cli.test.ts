@@ -82,28 +82,6 @@ const GATE_RUN_CONDITION =
 const BUN_PAYLOAD_CONDITION = "steps.payload.outputs.payload == 'bun'";
 const onBunPayload = (condition: string): string =>
   `${BUN_PAYLOAD_CONDITION} && ${condition}`;
-const TURBO_CACHE_SAVE_CONDITION = onBunPayload(
-  "success() && github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'",
-);
-const TURBO_CACHE_PRUNE_RUN = `set -euo pipefail
-cache_dir=.turbo/cache
-[ -d "$cache_dir" ] || exit 0
-shopt -s nullglob
-summaries=(.turbo/runs/*.json)
-if [ "\${#summaries[@]}" -gt 0 ]; then
-  used=$(jq -r '.tasks[].hash' "\${summaries[@]}")
-  find "$cache_dir" -type f -printf '%f\\t%p\\n' |
-    awk -F'\\t' -v used="$used" '
-      BEGIN { split(used, hashes, "\\n"); for (i in hashes) keep[hashes[i]] }
-      { hash = $1; sub(/[.-].*/, "", hash); if (!(hash in keep)) print $2 }' |
-    xargs -r rm -f --
-fi
-find "$cache_dir" -type f -printf '%T@\\t%k\\t%p\\n' |
-  sort -rn |
-  awk -F'\\t' -v budget=$((2 * 1024 * 1024)) \\
-    '{ total += $2; if (total > budget) print $3 }' |
-  xargs -r rm -f --
-`;
 const ZSTD_INSTALL_STEP = {
   name: 'Install zstd for the Actions cache',
   if: "vars.CI_CODEBUILD_PROJECT != ''",
@@ -279,8 +257,6 @@ const DATABASE_RESOLVER_ENV = {
 };
 const githubMatrixExpression = (property: string): string =>
   githubExpression(`matrix.${property}`);
-const TURBO_CACHE_KEY = `turbo-trusted-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression('github.sha')}`;
-const TURBO_CACHE_RESTORE_PREFIX = `turbo-trusted-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-`;
 const BUN_CACHE_KEY = `bun-packages-v2-${githubExpression('runner.os')}-${githubExpression('runner.arch')}-${githubExpression("hashFiles('bun.lock')")}`;
 // Off-main runs may consume prefix-matched snapshots, but main must restore by
 // exact lock key so every snapshot it publishes is built from an empty store
@@ -590,14 +566,28 @@ fi
   return consumerSteps;
 };
 
-const assertNoQualityLocalActions = (
+// The only local action in the job that runs repository code. Its key reaches
+// nothing but the test results, and main never restores one, because results
+// come from unmerged code and main publishes the caches that every run trusts.
+const TEST_RESULTS_STORE_STEP = {
+  name: 'Start the test result store',
+  if: onBunPayload(
+    "github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'",
+  ),
+  uses: './.github/actions/test-results-store',
+  with: {
+    'age-key': githubExpression('secrets.SOPS_AGE_KEY_TEST_RESULTS'),
+    url: githubExpression('vars.CI_TEST_RESULTS_URL'),
+  },
+};
+
+const assertQualityLocalActions = (
   steps: ReadonlyArray<WorkflowStep>,
 ): void => {
-  if (
-    steps.some(
-      (step) => typeof step.uses === 'string' && step.uses.startsWith('./'),
-    )
-  ) {
+  const localActions = steps.filter(
+    (step) => typeof step.uses === 'string' && step.uses.startsWith('./'),
+  );
+  if (!isDeepStrictEqual(localActions, [TEST_RESULTS_STORE_STEP])) {
     throw new Error(
       'Quality local actions require an explicit cache-boundary review',
     );
@@ -666,17 +656,6 @@ const assertNextCacheDetection = (workflow: ParsedWorkflow): void => {
 };
 
 const EXPECTED_QUALITY_CACHE_STEPS = [
-  {
-    name: 'Restore the Turbo cache',
-    id: 'turbo-cache',
-    if: BUN_PAYLOAD_CONDITION,
-    uses: 'actions/cache/restore@v6',
-    with: {
-      path: '.turbo/cache',
-      key: TURBO_CACHE_KEY,
-      'restore-keys': `${TURBO_CACHE_RESTORE_PREFIX}\n`,
-    },
-  },
   {
     name: 'Restore the Next.js build cache',
     if: NEXT_CACHE_RESTORE_CONDITION,
@@ -747,12 +726,6 @@ const EXPECTED_QUALITY_CACHE_STEPS = [
     uses: 'actions/cache/save@v6',
     with: { path: NEXT_CACHE_PATH, key: NEXT_CACHE_KEY },
   },
-  {
-    name: 'Save the Turbo cache',
-    if: TURBO_CACHE_SAVE_CONDITION,
-    uses: 'actions/cache/save@v6',
-    with: { path: '.turbo/cache', key: TURBO_CACHE_KEY },
-  },
 ];
 
 const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
@@ -763,7 +736,7 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
       typeof step.uses === 'string' &&
       step.uses.toLowerCase().startsWith('actions/cache'),
   );
-  assertNoQualityLocalActions(steps);
+  assertQualityLocalActions(steps);
   assertExactMainCacheCleanup(workflow);
   if (!isDeepStrictEqual(cacheSteps, EXPECTED_QUALITY_CACHE_STEPS)) {
     throw new Error('Quality cache actions do not match the approved contract');
@@ -771,7 +744,7 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
   assertQualityCacheConsumers(workflow);
 
   const orderedIndices = [
-    'Restore the Turbo cache',
+    TEST_RESULTS_STORE_STEP.name,
     'Restore the Next.js build cache',
     'Restore the Bun package cache',
     'Install dependencies',
@@ -786,8 +759,6 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
     'Save the Playwright system package cache',
     NEXT_CACHE_DETECT_STEP,
     'Save the Next.js build cache',
-    'Prune the Turbo cache before save',
-    'Save the Turbo cache',
   ].map((name) => steps.indexOf(qualityStep(workflow, name)));
   for (const [index, stepIndex] of orderedIndices.entries()) {
     const previousIndex = orderedIndices[index - 1];
@@ -795,22 +766,8 @@ const assertQualityCacheContract = (workflow: ParsedWorkflow): void => {
       stepIndex < 0 ||
       (previousIndex !== undefined && previousIndex >= stepIndex)
     ) {
-      throw new Error(
-        'Cache restore, consumers, prune, and save are out of order',
-      );
+      throw new Error('Cache restore, consumers, and save are out of order');
     }
-  }
-  const pruneStep = qualityStep(workflow, 'Prune the Turbo cache before save');
-  if (
-    !isDeepStrictEqual(pruneStep, {
-      name: 'Prune the Turbo cache before save',
-      if: TURBO_CACHE_SAVE_CONDITION,
-      run: TURBO_CACHE_PRUNE_RUN,
-    })
-  ) {
-    throw new Error(
-      'Turbo pruning must match the complete approved fail-closed program',
-    );
   }
   assertNextCacheDetection(workflow);
   assertPlaywrightAptCollection(workflow);
@@ -2403,7 +2360,7 @@ describe('canonical standards workflow settings security', () => {
     ]);
     for (const [job, name] of [
       ['reuse', 'Prove a validated pull request result'],
-      ['reuse', 'Request stale cache publication'],
+      ['reuse', 'Request missing package caches'],
       ['draft-state', 'Decide whether this draft run gates its head'],
     ] as const) {
       expect(
@@ -2449,6 +2406,8 @@ describe('canonical standards workflow settings security', () => {
   });
 });
 
+const SOPS_IDENTITY = /SOPS_AGE_KEY\w*/gu;
+
 describe('canonical standards workflow settings credential', () => {
   it('reads settings with the workflow token and no durable credential', () => {
     const workflow = readFileSync(STANDARDS_WORKFLOW, 'utf8');
@@ -2468,7 +2427,11 @@ describe('canonical standards workflow settings credential', () => {
     });
     expect(workflow).not.toContain('sops-secret');
     expect(workflow).not.toContain('secrets/ci.yaml');
-    expect(workflow).not.toContain('SOPS_AGE_KEY');
+    // The one identity the workflow names decrypts only the key of the test
+    // result store.
+    expect(workflow.match(SOPS_IDENTITY)).toEqual([
+      'SOPS_AGE_KEY_TEST_RESULTS',
+    ]);
     // The pinned App token lint ignores are the one place the gate may name
     // the App token action.
     expect(

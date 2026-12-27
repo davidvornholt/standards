@@ -1,0 +1,86 @@
+name: Start the test result store
+description: Let Turbo read and write task results in the repository's private bucket
+
+inputs:
+  age-key:
+    description: Age identity that decrypts secrets/test-results-ci.yaml
+    required: false
+  url:
+    description: S3 URL of the bucket, https://<account>.r2.cloudflarestorage.com/<bucket>
+    required: false
+
+runs:
+  using: composite
+  steps:
+    # Without a store, every task runs. GitHub gives a pull request from a fork
+    # no secrets. A branch from before the repository had a store has no secret
+    # file.
+    - name: Check for a configured store
+      id: configured
+      shell: bash
+      env:
+        AGE_KEY: ${{ inputs.age-key }}
+        URL: ${{ inputs.url }}
+      run: |
+        set -euo pipefail
+        if [ -z "$URL" ] || [ -z "$AGE_KEY" ] || [ ! -f secrets/test-results-ci.yaml ]; then
+          echo "::notice::This run has no test result store, so it runs every task."
+          exit 0
+        fi
+        echo "store=true" >> "$GITHUB_OUTPUT"
+
+    - name: Read the access key ID
+      id: access-key-id
+      if: steps.configured.outputs.store == 'true'
+      uses: ./.github/actions/sops-secret
+      with:
+        age-key: ${{ inputs.age-key }}
+        secret-file: secrets/test-results-ci.yaml
+        secret-key: test_results.access_key_id
+
+    - name: Read the secret access key
+      id: secret-access-key
+      if: steps.configured.outputs.store == 'true'
+      uses: ./.github/actions/sops-secret
+      with:
+        age-key: ${{ inputs.age-key }}
+        secret-file: secrets/test-results-ci.yaml
+        secret-key: test_results.secret_access_key
+
+    # The server keeps running until the job ends. An unreachable bucket costs
+    # time and no safety, because every task then runs, so it only warns.
+    - name: Start the server
+      if: steps.configured.outputs.store == 'true'
+      shell: bash
+      env:
+        ACCESS_KEY_ID: ${{ steps.access-key-id.outputs.value }}
+        PLATFORM: ${{ runner.os }}-${{ runner.arch }}
+        SECRET_ACCESS_KEY: ${{ steps.secret-access-key.outputs.value }}
+        SERVER: ${{ github.action_path }}/server.ts
+        URL: ${{ inputs.url }}
+      run: |
+        set -euo pipefail
+        environment="$RUNNER_TEMP/test-results-store.env"
+        log="$RUNNER_TEMP/test-results-store.log"
+        settings=$(jq -n '{
+          url: env.URL,
+          platform: env.PLATFORM,
+          accessKeyId: env.ACCESS_KEY_ID,
+          secretAccessKey: env.SECRET_ACCESS_KEY
+        }')
+        # Bun's S3 client would otherwise send the session token of the runner's
+        # own AWS role to the bucket.
+        setsid env -i "PATH=$PATH" "HOME=$HOME" bun --no-env-file "$SERVER" <<<"$settings" >"$environment" 2>"$log" &
+        server=$!
+        for _ in $(seq 100); do
+          if grep -q '^TURBO_TEAM=' "$environment"; then
+            cat "$environment" >> "$GITHUB_ENV"
+            echo "Turbo reads and writes results in the store."
+            exit 0
+          fi
+          kill -0 "$server" 2>/dev/null || break
+          sleep 0.1
+        done
+        kill "$server" 2>/dev/null || true
+        cat "$log"
+        echo "::warning::The test result store can't be reached, so this run runs every task."

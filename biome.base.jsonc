@@ -349,6 +349,18 @@
       }
     },
     {
+      // Scripts of the shared actions run with the runner's Bun and without
+      // installed packages.
+      "includes": [".github/actions/**"],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noBunModules": "off"
+          }
+        }
+      }
+    },
+    {
       // CLI scripts: console output is the user interface, and they read
       // environment configuration at the edge.
       "includes": [
