@@ -41,6 +41,7 @@
         "biome-plugins/no-tailwind-palette-classes.grit",
         "biome-plugins/no-unasserted-accessibility-scan.grit",
         "biome-plugins/no-uncancellable-request.grit",
+        "biome-plugins/no-unlogged-recovery.grit",
         "biome-plugins/no-unread-query-error.grit",
         "justfile",
         "secrets.just",

@@ -1,0 +1,30 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects replacing a failure with a value when nothing has read the failure.
+// The work then looks as if it had found nothing, and no log names the cause.
+// Turning an expected absence into Effect.succeedNone stays allowed.
+// Each repository turns this on in its own biome.jsonc.
+// Synced from davidvornholt/standards.
+or {
+  `Effect.$recover(() => $value)`,
+  `Effect.$recover($_, () => $value)`
+} as $call where {
+  $recover <: r"^(?:catch[A-Za-z]*|orElseSucceed)$",
+  or {
+    $recover <: `orElseSucceed`,
+    $value <: contains or {
+      `Effect.succeed($_)`,
+      `Effect.succeed<$_>($_)`,
+      `Effect.void`
+    }
+  },
+  ! $call <: within `$_.pipe($steps)` where {
+    $steps <: some `Effect.$tap($...)` where {
+      $tap <: r"^tap(?:Cause|CauseIf|Error|ErrorTag)$"
+    }
+  },
+  $filename <: r".*/apps/web/src/(?:.*/)?services/.*",
+  ! $filename <: r".*\.test\.[jt]sx?",
+  register_diagnostic(span=$call, message="Take the error and log its cause with Effect.logWarning, or do so with Effect.tapCause earlier in this pipe. Otherwise nobody learns why this failed.", severity="error")
+}
