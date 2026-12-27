@@ -1,0 +1,37 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects an AI SDK call without an abortSignal, and a fetch inside
+// Effect.tryPromise without a signal. Interrupting the effect doesn't stop such
+// a request, and a model call goes on costing money.
+// Options with a spread must name it too, because a reader can't see whether
+// the spread contains it.
+// Synced from davidvornholt/standards.
+or {
+  `$run({ $members })` as $call where {
+    $run <: r"^(?:generateText|streamText|generateObject|streamObject)$",
+    ! $members <: some or {
+      JsPropertyObjectMember(name=`abortSignal`),
+      JsShorthandPropertyObjectMember(name=`abortSignal`)
+    },
+    ! $filename <: r".*\.test\.[jt]sx?",
+    register_diagnostic(span=$call, message="Pass an abortSignal, such as the signal that the surrounding Effect.tryPromise gives to `try`. Without it the paid model request goes on after the work is cancelled.", severity="error")
+  },
+  `fetch($arguments)` as $call where {
+    $arguments <: or {
+      [$request],
+      [$request, `{ $members }`]
+    },
+    ! $request <: `new Request($_)`,
+    $call <: within or {
+      `Effect.tryPromise($_)`,
+      `Effect.tryPromise<$_>($_)`
+    },
+    ! $members <: some or {
+      JsPropertyObjectMember(name=`signal`),
+      JsShorthandPropertyObjectMember(name=`signal`)
+    },
+    ! $filename <: r".*\.test\.[jt]sx?",
+    register_diagnostic(span=$call, message="Pass the signal that Effect.tryPromise gives to `try` on to fetch. Without it the request goes on after the work is cancelled.", severity="error")
+  }
+}
