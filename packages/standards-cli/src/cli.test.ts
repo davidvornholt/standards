@@ -954,6 +954,7 @@ const PUBLIC_ECR_POSTGRES_IMAGE =
 const QUALITY_POSTGRES_IMAGE = githubExpression(
   `vars.CI_CODEBUILD_PROJECT != '' && '${PUBLIC_ECR_POSTGRES_IMAGE}' || '${DOCKER_HUB_POSTGRES_IMAGE}'`,
 );
+const REUSE_JOB_TIMEOUT_MINUTES = 10;
 const CONFIGURABLE_RUNNER_CONTRACTS = {
   '.github/workflows/pr-preview-build.yml:build': {
     runner: PR_PREVIEW_BUILD_RUNNER,
@@ -1013,7 +1014,7 @@ const CONFIGURABLE_RUNNER_CONTRACTS = {
   },
   '.github/workflows/standards.yml:reuse': {
     runner: CODEBUILD_RUNNER,
-    timeoutMinutes: LOOKUP_JOB_TIMEOUT_MINUTES,
+    timeoutMinutes: REUSE_JOB_TIMEOUT_MINUTES,
   },
 } as const;
 const inspectCanonicalWorkflowRunnerBoundaries = (): {
