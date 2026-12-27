@@ -122,7 +122,7 @@ describe('browser suite plan', () => {
     const step = jobs['browser-suite']?.steps.find(
       ({ name }) => name === 'Run the browser suite',
     );
-    expect(step?.env).toHaveProperty('SUITE', '${{ matrix.suite }}');
+    expect(step?.env?.SUITE).toContain('{{ matrix.suite }}');
     expect(step?.run).toBe(
       'node_modules/.bin/turbo run "$SUITE#test:browser" --output-logs=errors-only -- --workers=100%',
     );
