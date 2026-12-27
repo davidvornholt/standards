@@ -589,12 +589,15 @@ jobs:
         with:
           node-version: "26"
 
-      # Every run with the key reuses the task results that any other run stored,
-      # and adds its own. So a pull request reuses what the pull requests merged
-      # before it tested, and main runs nothing again to publish it. Results
-      # expire with the bucket's lifecycle rule.
+      # Pull requests share their task results, so each one reuses what the ones
+      # merged before it tested. Main neither reads nor writes them: a restored
+      # result can overwrite any file, and main's run publishes the package
+      # caches that every later run executes. Dependabot's pull requests stay
+      # out too, because their unmerged package versions could change the
+      # stored results; GitHub withholds the key only from the runs that
+      # Dependabot itself triggers.
       - name: Start the test result store
-        if: steps.payload.outputs.payload == 'bun'
+        if: steps.payload.outputs.payload == 'bun' && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         uses: ./.github/actions/test-results-store
         with:
           age-key: ${{ secrets.SOPS_AGE_KEY_TEST_RESULTS }}

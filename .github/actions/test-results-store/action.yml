@@ -13,9 +13,8 @@ runs:
   using: composite
   steps:
     # Without a store, every task runs. GitHub gives a pull request from a fork
-    # or from Dependabot no secrets, and their code should not write results
-    # that other runs trust. A branch from before the repository had a store
-    # has no secret file.
+    # no secrets. A branch from before the repository had a store has no secret
+    # file.
     - name: Check for a configured store
       id: configured
       shell: bash

@@ -567,10 +567,13 @@ fi
 };
 
 // The only local action in the job that runs repository code. Its key reaches
-// nothing but the test results.
+// nothing but the test results, and main never restores one, because results
+// come from unmerged code and main publishes the caches that every run trusts.
 const TEST_RESULTS_STORE_STEP = {
   name: 'Start the test result store',
-  if: BUN_PAYLOAD_CONDITION,
+  if: onBunPayload(
+    "github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'",
+  ),
   uses: './.github/actions/test-results-store',
   with: {
     'age-key': githubExpression('secrets.SOPS_AGE_KEY_TEST_RESULTS'),
