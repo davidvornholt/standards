@@ -20,6 +20,7 @@ describe('shell tests that cannot see a failed command', () => {
     '[[ "$(sum "$a")" != "$(sum "$b")" ]]',
     '[[ $(sum < "$a") == $(sum < "$b") ]]',
     'test "$(jq -r .a "$file")" = ""',
+    '[[ -d "$dir" && -z "$(ls "$dir")" ]]',
     '[ "$(readlink -f "$(command -v a)")" = \\\n  "$(readlink -f b)" ]',
   ])('rejects %s', (script) => {
     expect(blindTests(`set -e\n${script}\n`)).toHaveLength(1);
@@ -32,6 +33,7 @@ describe('shell tests that cannot see a failed command', () => {
     '[[ -z "$(systemctl list-jobs || true)" ]]',
     '# `test -z "$(ss)"` passes when `ss` is missing.',
     'digest="$(sum "$a")"',
+    'git diff --name-only -z "$(git merge-base HEAD main)"',
   ])('allows %s', (script) => {
     expect(blindTests(`${script}\n`)).toEqual([]);
   });

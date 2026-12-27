@@ -23,7 +23,7 @@ const COMMENT = /^\s*#/u;
 const OUTPUT = String.raw`"?\$\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"?`;
 const SPACE = String.raw`(?:\s|\\\n)+`;
 const BLIND_TEST = new RegExp(
-  String.raw`\s-z${SPACE}${OUTPUT}|(?:\[|\btest)${SPACE}(?:!${SPACE})?${OUTPUT}${SPACE}(?:==?|!=)${SPACE}(?:${OUTPUT}(?=\s)|"")`,
+  String.raw`(?:\[|\btest)${SPACE}(?:[^\n;]*?(?:&&|\|\||-a|-o)${SPACE})?(?:!${SPACE})?(?:-z${SPACE}${OUTPUT}|${OUTPUT}${SPACE}(?:==?|!=)${SPACE}(?:${OUTPUT}(?=\s)|""))`,
   'gu',
 );
 
@@ -57,7 +57,7 @@ export const collectShellStatusProblems = async (
       return isShellFile(path, text)
         ? blindTests(text).map(
             (line) =>
-              `${path}:${line}: this test also passes when the command inside it fails, because its output is then empty; store the output in a variable first, so that the failure stops the script`,
+              `${path}:${line}: this test also passes when the command inside it fails, because its output is then empty; store the output in a variable on its own line first, where the failure stops a script that runs with set -e`,
           )
         : [];
     }),
