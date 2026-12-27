@@ -14,6 +14,7 @@
     "ignoreUnknown": false
   },
   "plugins": [
+    "./biome-plugins/no-request-url-origin.grit",
     "./biome-plugins/no-sibling-feature-imports.grit",
     "./biome-plugins/no-tailwind-palette-classes.grit",
     "./biome-plugins/no-unasserted-accessibility-scan.grit",

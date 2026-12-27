@@ -1,0 +1,37 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects reading the site's own address from a request. The proxy ends HTTPS
+// and passes requests on over plain HTTP, so `request.url` holds the internal
+// address there: an origin check against it refuses every real browser, and a
+// redirect built on it sends the browser to an address it can't reach. Tests
+// and local runs have no proxy, so they don't notice. The path and the query
+// are safe to read.
+// Synced from davidvornholt/standards.
+or {
+  `new URL($request.url).$part` where {
+    $part <: or {
+      `origin`,
+      `host`,
+      `hostname`,
+      `protocol`,
+      `port`,
+      `href`
+    }
+  },
+  `const { $parts } = new URL($request.url)` where {
+    $parts <: contains r"^(?:origin|host|hostname|protocol|port|href)$"
+  },
+  `new URL($path, $request.url)` as $built where {
+    ! $built <: within or {
+      `$built.pathname`,
+      `$built.search`,
+      `$built.searchParams`
+    }
+  }
+} as $address where {
+  $request <: r"^(?:.*\.)?req(?:uest)?$",
+  $filename <: r".*/apps/web/.*",
+  ! $filename <: r".*\.test\.[jt]sx?",
+  register_diagnostic(span=$address, message="Behind the proxy, the request's own address is the internal one. Use the configured public address instead.", severity="error")
+}
