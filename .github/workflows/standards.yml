@@ -259,6 +259,8 @@ jobs:
   #   CI_CODEBUILD_QUALITY_SIZE — override the CodeBuild quality job's instance
   #                size when a measured gate cannot run reliably on `medium`;
   #                compatible values are CodeBuild's runner size labels
+  #   CI_BROWSER_SUITES — packages whose browser suite gets a runner of its
+  #                own; see the browser-suites job
   # The canonical contract test is a merge-time ratchet against accidental
   # routing changes, not runtime authorization for requests to CodeBuild.
   # The Standards-only architecture matrix keeps its native runner mapping.
@@ -288,7 +290,7 @@ jobs:
     timeout-minutes: 30
     # A job's services can't depend on repository files, so the service also
     # starts for a repository on the core payload, which doesn't use it.
-    services:
+    services: &services
       postgres:
         # Both registries serve the same Docker Library image. Docker Hub
         # rate-limits CodeBuild like any self-hosted runner but exempts
@@ -323,7 +325,8 @@ jobs:
           --health-start-period 30s
           --health-start-interval 1s
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v7
 
       # The reuse job matches this record against a later main push. Emit it as
@@ -381,7 +384,8 @@ jobs:
       # lock records, so the CLI always matches the content it checks, and
       # every step that needs the workspace skips. Any other value fails here,
       # so a payload this workflow doesn't know can't skip every check.
-      - name: Read the standards payload
+      - &payload
+        name: Read the standards payload
         id: payload
         run: |
           set -euo pipefail
@@ -402,7 +406,8 @@ jobs:
       # runner creates for each job, and Turbo hashes DATABASE_URL into test
       # tasks. The URL keeps an address rather than a host name because
       # consumer test guards accept only loopback or a private IPv4 address.
-      - name: Resolve the database endpoint
+      - &database-endpoint
+        name: Resolve the database endpoint
         if: steps.payload.outputs.payload == 'bun'
         env:
           CI_POSTGRES_USER: ${{ vars.CI_POSTGRES_USER || 'app' }}
@@ -476,7 +481,8 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP/just-bin" just
           echo "$RUNNER_TEMP/just-bin" >> "$GITHUB_PATH"
 
-      - name: Detect browser suite
+      - &detect-browser-suite
+        name: Detect browser suite
         id: browser-suite
         if: steps.payload.outputs.payload == 'bun'
         run: |
@@ -497,7 +503,8 @@ jobs:
       # apt. The compression method is part of the cache version, so a failed
       # install fails the job instead of publishing gzip snapshots that zstd
       # runs cannot restore.
-      - name: Install zstd for the Actions cache
+      - &zstd
+        name: Install zstd for the Actions cache
         if: vars.CI_CODEBUILD_PROJECT != ''
         run: |
           set -euo pipefail
@@ -583,7 +590,8 @@ jobs:
       # Bun is the package manager and default runtime. Some quality tools and
       # cross-runtime tests intentionally invoke Node, so honor the version the
       # canonical package manifest declares instead of the runner's ambient one.
-      - name: Setup Node
+      - &setup-node
+        name: Setup Node
         if: steps.payload.outputs.payload == 'bun'
         uses: actions/setup-node@v7
         with:
@@ -596,7 +604,8 @@ jobs:
       # out too, because their unmerged package versions could change the
       # stored results; GitHub withholds the key only from the runs that
       # Dependabot itself triggers.
-      - name: Start the test result store
+      - &test-results-store
+        name: Start the test result store
         if: steps.payload.outputs.payload == 'bun' && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         uses: ./.github/actions/test-results-store
         with:
@@ -610,7 +619,8 @@ jobs:
       # data caches such as fetch results stay per build. Main never restores
       # it, so every published snapshot comes from a cold build of its own
       # commit and cannot accumulate entries or state from earlier builds.
-      - name: Restore the Next.js build cache
+      - &next-cache
+        name: Restore the Next.js build cache
         if: steps.payload.outputs.payload == 'bun' && github.ref != 'refs/heads/main'
         uses: actions/cache/restore@v6
         with:
@@ -645,7 +655,8 @@ jobs:
       # An unchanged lock still exact-hits. The cold install runs against an empty store and the
       # successful run publishes only that result. Pull requests keep prefix
       # fallbacks because they consume trusted snapshots but never publish.
-      - name: Restore the Bun package cache
+      - &bun-cache
+        name: Restore the Bun package cache
         id: bun-cache
         if: steps.payload.outputs.payload == 'bun'
         uses: actions/cache/restore@v6
@@ -654,11 +665,13 @@ jobs:
           key: bun-packages-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
           restore-keys: ${{ github.ref != 'refs/heads/main' && format('bun-packages-v2-{0}-{1}-', runner.os, runner.arch) || '' }}
 
-      - name: Discard non-exact main Bun restore
+      - &discard-bun-cache
+        name: Discard non-exact main Bun restore
         if: steps.payload.outputs.payload == 'bun' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
         run: rm -rf -- "$HOME/.bun/install/cache"
 
-      - name: Install dependencies
+      - &install
+        name: Install dependencies
         if: steps.payload.outputs.payload == 'bun'
         run: bun install --frozen-lockfile
 
@@ -674,7 +687,8 @@ jobs:
       # npm-latest CLI instead. That CLI downloads the browser build matching
       # itself, not the one the pinned @playwright/test launches, and every spec
       # then fails on a missing executable the moment upstream ships a release.
-      - name: Locate Playwright
+      - &locate-playwright
+        name: Locate Playwright
         if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         id: playwright
         run: |
@@ -691,7 +705,8 @@ jobs:
             echo "distro=$(. /etc/os-release && echo "$ID-$VERSION_ID")"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Restore the Playwright browser cache
+      - &playwright-cache
+        name: Restore the Playwright browser cache
         if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         id: playwright-cache
         uses: actions/cache/restore@v6
@@ -700,7 +715,8 @@ jobs:
           key: playwright-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
           restore-keys: ${{ github.ref != 'refs/heads/main' && format('playwright-v2-{0}-{1}-', runner.os, runner.arch) || '' }}
 
-      - name: Discard non-exact main Playwright restore
+      - &discard-playwright-cache
+        name: Discard non-exact main Playwright restore
         if: steps.payload.outputs.payload == 'bun' && github.ref == 'refs/heads/main' && steps.browser-suite.outputs.present == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
         run: rm -rf -- "$HOME/.cache/ms-playwright"
 
@@ -710,7 +726,8 @@ jobs:
       # release and Playwright version, and the installation tries those first
       # without touching the mirror. A snapshot of another Playwright version
       # is the fallback, because most of its packages still apply.
-      - name: Restore the Playwright system package cache
+      - &playwright-apt-cache
+        name: Restore the Playwright system package cache
         if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         id: playwright-apt-cache
         uses: actions/cache/restore@v6
@@ -728,7 +745,8 @@ jobs:
       # mirror times out, and the next attempt uses Ubuntu's main archive
       # instead of the runner's regional mirror, because a slow mirror tends
       # to stay slow.
-      - name: Install Playwright Chromium
+      - &install-chromium
+        name: Install Playwright Chromium
         if: steps.payload.outputs.payload == 'bun' && steps.browser-suite.outputs.present == 'true'
         timeout-minutes: 15
         env:
@@ -795,6 +813,7 @@ jobs:
       - name: Check
         id: check
         env:
+          BROWSER_SUITES: ${{ vars.CI_BROWSER_SUITES }}
           PAYLOAD: ${{ steps.payload.outputs.payload }}
           # The isolated `check` aggregator job owns this live check
           # in CI. This workflow-only seam keeps local `bun run check`
@@ -810,8 +829,21 @@ jobs:
           if [ "$PAYLOAD" = core ]; then
             cd "$STANDARDS_SOURCE"
             bun --no-env-file packages/standards-cli/src/cli.ts check --dir "$GITHUB_WORKSPACE"
-          else
+          elif [ -z "$BROWSER_SUITES" ]; then
             bun run check
+          else
+            # The browser-suite jobs run the listed suites, so this one names
+            # every other suite in place of `test:browser`.
+            check=$(jq -er .scripts.check package.json)
+            if [[ "$check" != *" build test:browser "* ]]; then
+              echo '::error::The check script in package.json must run "turbo run … build test:browser" when CI_BROWSER_SUITES is set'
+              exit 1
+            fi
+            plan=$(node_modules/.bin/turbo run test:browser --dry=json)
+            others=$(jq -r --argjson listed "$BROWSER_SUITES" '
+              [.tasks[] | select(.task == "test:browser" and .command != "<NONEXISTENT>" and (.package | IN($listed[]) | not)) | .taskId]
+              | map(. + " ") | add // ""' <<<"$plan")
+            PATH="$PWD/node_modules/.bin:$PATH" bash -euo pipefail -c "${check/ test:browser / $others}"
           fi
 
       # A failed gate keeps what its browser suite left behind for five days:
@@ -860,7 +892,8 @@ jobs:
       # the only per-task record of where the gate spends its time and what
       # missed the cache. It also goes to the log, where `gh run view --log`
       # can read it.
-      - name: Summarize Turbo tasks
+      - &summary
+        name: Summarize Turbo tasks
         if: "steps.payload.outputs.payload == 'bun' && !cancelled()"
         run: |
           set -euo pipefail
@@ -956,6 +989,122 @@ jobs:
         with:
           path: apps/*/.next/cache/turbopack
           key: next-trusted-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+
+  # A repository with several browser suites can give some of them a runner of
+  # their own, because on one runner the suites slow each other down. The
+  # Actions variable CI_BROWSER_SUITES lists their packages as a JSON array,
+  # such as ["@example/web", "@example/admin"]. The quality job runs every
+  # suite that the variable doesn't list. This job picks the listed suites that
+  # have no result in the test result store yet, so that only those get a
+  # runner. Turbo computes a task's hash from the checkout, so no dependency is
+  # installed here.
+  browser-suites:
+    needs:
+      - reuse
+      - draft-state
+    if: >-
+      vars.CI_BROWSER_SUITES != '' &&
+      !cancelled() &&
+      (!github.event.pull_request.draft || needs.draft-state.outputs.gate == 'true') &&
+      needs.reuse.outputs.proven != 'true'
+    runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      missing: ${{ steps.plan.outputs.missing }}
+    steps:
+      - *checkout
+      - *payload
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - *test-results-store
+
+      - name: Pick the suites without a result
+        id: plan
+        env:
+          BROWSER_SUITES: ${{ vars.CI_BROWSER_SUITES }}
+        run: |
+          set -euo pipefail
+          turbo=$(sed -nE 's/^ *"turbo": \["turbo@([^"]+)".*/\1/p' bun.lock)
+          jq -r '.[] + "#test:browser"' <<<"$BROWSER_SUITES" > "$RUNNER_TEMP/tasks"
+          mapfile -t tasks < "$RUNNER_TEMP/tasks"
+          if [ "${#tasks[@]}" -eq 0 ]; then
+            echo 'missing=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The arguments are part of the hash, so they match the suite's job.
+          bunx "turbo@$turbo" run "${tasks[@]}" --dry=json -- --workers=100% > "$RUNNER_TEMP/plan.json"
+          missing=$(jq -ce --argjson listed "$BROWSER_SUITES" '
+            [.tasks[] | select(.task == "test:browser" and .command != "<NONEXISTENT>")] as $suites
+            | ($listed - [$suites[].package]) as $unknown
+            | if $unknown != [] then error("CI_BROWSER_SUITES lists packages without a browser suite: \($unknown | join(", "))") else . end
+            | [$suites[] | select((.package | IN($listed[])) and .cache.status != "HIT") | .package]
+          ' "$RUNNER_TEMP/plan.json")
+          echo "Suites to run: $missing"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+
+  browser-suite:
+    name: browser suite (${{ matrix.suite }})
+    needs: browser-suites
+    if: >-
+      !cancelled() &&
+      needs.browser-suites.result == 'success' &&
+      needs.browser-suites.outputs.missing != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.browser-suites.outputs.missing) }}
+    runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-{3}', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt, vars.CI_CODEBUILD_QUALITY_SIZE || 'medium') || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    services: *services
+    steps:
+      - *checkout
+      - *payload
+      - *database-endpoint
+      - *detect-browser-suite
+      - *zstd
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - *setup-node
+      - *test-results-store
+      - *next-cache
+      - *bun-cache
+      - *discard-bun-cache
+      - *install
+      - *locate-playwright
+      - *playwright-cache
+      - *discard-playwright-cache
+      - *playwright-apt-cache
+      - *install-chromium
+
+      # The suite has the runner to itself, so it uses every core.
+      - name: Run the browser suite
+        id: suite
+        env:
+          SUITE: ${{ matrix.suite }}
+          TURBO_RUN_SUMMARY: "true"
+        run: node_modules/.bin/turbo run "$SUITE#test:browser" --output-logs=errors-only -- --workers=100%
+
+      # The note at the quality job's upload applies here too.
+      - name: Upload the suite's test results
+        if: failure() && steps.suite.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: browser-test-results-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: |
+            apps/*/test-results/
+            packages/*/test-results/
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - *summary
 
   nix-discovery:
     needs:
@@ -1075,6 +1224,8 @@ jobs:
       - reuse
       - draft-state
       - quality
+      - browser-suites
+      - browser-suite
       - nix-discovery
       - nix
     runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
@@ -1168,6 +1319,10 @@ jobs:
 
       - name: Require all standards gates
         env:
+          BROWSER_PLAN_RESULT: ${{ needs.browser-suites.result }}
+          BROWSER_RESULT: ${{ needs.browser-suite.result }}
+          BROWSER_SUITES: ${{ vars.CI_BROWSER_SUITES }}
+          BROWSER_SUITES_MISSING: ${{ needs.browser-suites.outputs.missing }}
           EVENT_NAME: ${{ github.event_name }}
           IS_SOURCE_REPOSITORY: ${{ github.repository == 'davidvornholt/standards' }}
           NIX_DISCOVERY_RESULT: ${{ needs.nix-discovery.result }}
@@ -1192,8 +1347,23 @@ jobs:
             [ "$REUSE_RESULT" = success ] && [ "$REUSE_PROVEN" = true ]; then
             echo "::notice::Reused the successful pull request run that validated this exact tree"
             expected_nix_result=skipped
+            BROWSER_SUITES=
           elif [ "$QUALITY_RESULT" != success ]; then
             echo "::error::Standards gates did not all succeed (quality=$QUALITY_RESULT, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT, reuse=$REUSE_RESULT, proven=$REUSE_PROVEN)"
+            exit 1
+          fi
+          # The quality job leaves out the listed suites, so this needs proof
+          # that each one passed or already had a result in the store.
+          expected_plan_result=success
+          expected_browser_result=success
+          if [ -z "$BROWSER_SUITES" ]; then
+            expected_plan_result=skipped
+            expected_browser_result=skipped
+          elif [ "$BROWSER_SUITES_MISSING" = '[]' ]; then
+            expected_browser_result=skipped
+          fi
+          if [ "$BROWSER_PLAN_RESULT" != "$expected_plan_result" ] || [ "$BROWSER_RESULT" != "$expected_browser_result" ]; then
+            echo "::error::The browser suites did not all succeed (browser-suites=$BROWSER_PLAN_RESULT, browser-suite=$BROWSER_RESULT)"
             exit 1
           fi
           if [ "$NIX_DISCOVERY_RESULT" != "$expected_nix_result" ] || [ "$NIX_RESULT" != "$expected_nix_result" ]; then

@@ -25,6 +25,10 @@
   {
     "name": "Require all standards gates",
     "env": {
+      "BROWSER_PLAN_RESULT": "${{ needs.browser-suites.result }}",
+      "BROWSER_RESULT": "${{ needs.browser-suite.result }}",
+      "BROWSER_SUITES": "${{ vars.CI_BROWSER_SUITES }}",
+      "BROWSER_SUITES_MISSING": "${{ needs.browser-suites.outputs.missing }}",
       "EVENT_NAME": "${{ github.event_name }}",
       "IS_SOURCE_REPOSITORY": "${{ github.repository == 'davidvornholt/standards' }}",
       "NIX_DISCOVERY_RESULT": "${{ needs.nix-discovery.result }}",
@@ -33,6 +37,6 @@
       "REUSE_PROVEN": "${{ needs.reuse.outputs.proven }}",
       "REUSE_RESULT": "${{ needs.reuse.result }}"
     },
-    "run": "case \"$IS_SOURCE_REPOSITORY\" in\n  true)\n    expected_nix_result=success\n    ;;\n  false)\n    expected_nix_result=skipped\n    ;;\n  *)\n    echo \"::error::Unexpected source-repository mode (is-source-repository=$IS_SOURCE_REPOSITORY)\"\n    exit 1\n    ;;\nesac\nif [ \"$QUALITY_RESULT\" = skipped ] && [ \"$EVENT_NAME\" = push ] &&\n  [ \"$REUSE_RESULT\" = success ] && [ \"$REUSE_PROVEN\" = true ]; then\n  echo \"::notice::Reused the successful pull request run that validated this exact tree\"\n  expected_nix_result=skipped\nelif [ \"$QUALITY_RESULT\" != success ]; then\n  echo \"::error::Standards gates did not all succeed (quality=$QUALITY_RESULT, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT, reuse=$REUSE_RESULT, proven=$REUSE_PROVEN)\"\n  exit 1\nfi\nif [ \"$NIX_DISCOVERY_RESULT\" != \"$expected_nix_result\" ] || [ \"$NIX_RESULT\" != \"$expected_nix_result\" ]; then\n  echo \"::error::Nix gates did not match the repository mode (is-source-repository=$IS_SOURCE_REPOSITORY, expected=$expected_nix_result, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT)\"\n  exit 1\nfi\n"
+    "run": "case \"$IS_SOURCE_REPOSITORY\" in\n  true)\n    expected_nix_result=success\n    ;;\n  false)\n    expected_nix_result=skipped\n    ;;\n  *)\n    echo \"::error::Unexpected source-repository mode (is-source-repository=$IS_SOURCE_REPOSITORY)\"\n    exit 1\n    ;;\nesac\nif [ \"$QUALITY_RESULT\" = skipped ] && [ \"$EVENT_NAME\" = push ] &&\n  [ \"$REUSE_RESULT\" = success ] && [ \"$REUSE_PROVEN\" = true ]; then\n  echo \"::notice::Reused the successful pull request run that validated this exact tree\"\n  expected_nix_result=skipped\n  BROWSER_SUITES=\nelif [ \"$QUALITY_RESULT\" != success ]; then\n  echo \"::error::Standards gates did not all succeed (quality=$QUALITY_RESULT, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT, reuse=$REUSE_RESULT, proven=$REUSE_PROVEN)\"\n  exit 1\nfi\n# The quality job leaves out the listed suites, so this needs proof\n# that each one passed or already had a result in the store.\nexpected_plan_result=success\nexpected_browser_result=success\nif [ -z \"$BROWSER_SUITES\" ]; then\n  expected_plan_result=skipped\n  expected_browser_result=skipped\nelif [ \"$BROWSER_SUITES_MISSING\" = '[]' ]; then\n  expected_browser_result=skipped\nfi\nif [ \"$BROWSER_PLAN_RESULT\" != \"$expected_plan_result\" ] || [ \"$BROWSER_RESULT\" != \"$expected_browser_result\" ]; then\n  echo \"::error::The browser suites did not all succeed (browser-suites=$BROWSER_PLAN_RESULT, browser-suite=$BROWSER_RESULT)\"\n  exit 1\nfi\nif [ \"$NIX_DISCOVERY_RESULT\" != \"$expected_nix_result\" ] || [ \"$NIX_RESULT\" != \"$expected_nix_result\" ]; then\n  echo \"::error::Nix gates did not match the repository mode (is-source-repository=$IS_SOURCE_REPOSITORY, expected=$expected_nix_result, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT)\"\n  exit 1\nfi\n"
   }
 ]
