@@ -105,7 +105,7 @@ The Standards workflow can keep Turbo's task results in a private Cloudflare R2 
 3. Mint an access key that reaches only this bucket, then delete the temporary directory and commit the secret file with its `secrets/test-results-ci.example.yaml`.
 
    ```sh
-   printf 'ci: {}\n' > secrets/test-results-ci.yaml
+   printf 'ci: {}\n' | tee secrets/test-results-ci.example.yaml > secrets/test-results-ci.yaml
    sops encrypt -i secrets/test-results-ci.yaml
    bun standards creds add cloudflare --account <id> --dest test-results-ci:ci.test_results --bucket <bucket> --s3 --permissions "Workers R2 Storage Bucket Item Write"
    ```
