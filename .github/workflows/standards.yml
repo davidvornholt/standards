@@ -1031,6 +1031,10 @@ jobs:
           turbo=$(sed -nE 's/^ *"turbo": \["turbo@([^"]+)".*/\1/p' bun.lock)
           jq -r '.[] + "#test:browser"' <<<"$BROWSER_SUITES" > "$RUNNER_TEMP/tasks"
           mapfile -t tasks < "$RUNNER_TEMP/tasks"
+          if [ "${#tasks[@]}" -eq 0 ]; then
+            echo 'missing=[]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # The arguments are part of the hash, so they match the suite's job.
           bunx "turbo@$turbo" run "${tasks[@]}" --dry=json -- --workers=100% > "$RUNNER_TEMP/plan.json"
           missing=$(jq -ce --argjson listed "$BROWSER_SUITES" '

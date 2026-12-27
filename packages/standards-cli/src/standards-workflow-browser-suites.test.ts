@@ -100,23 +100,32 @@ describe('browser suite plan', () => {
     expect(output).toBe('');
   });
 
-  it('asks for the result of the exact command that the suite job runs', () => {
+  it('picks nothing from an empty list', () => {
+    const { calls, output } = runStep(PlanStep, []);
+    expect(output).toBe('missing=[]\n');
+    expect(calls).toBe('');
+  });
+
+  it("matches the arguments of each suite's own job, which are part of the hash", () => {
     const { jobs } = parse(readFileSync(WORKFLOW, 'utf8')) as {
       readonly jobs: Record<
         string,
-        { readonly steps: ReadonlyArray<{ readonly run?: string }> }
+        {
+          readonly steps: ReadonlyArray<{
+            readonly env?: Record<string, string>;
+            readonly name?: string;
+            readonly run?: string;
+          }>;
+        }
       >;
     };
-    const runs = [
-      ...(jobs['browser-suites']?.steps ?? []),
-      ...(jobs['browser-suite']?.steps ?? []),
-    ]
-      .flatMap(({ run }) => run?.split('\n') ?? [])
-      .filter((line) => line.includes(' run "'));
-    expect(runs).toHaveLength(2);
-    for (const run of runs) {
-      expect(run).toContain(' -- --workers=100%');
-    }
+    const step = jobs['browser-suite']?.steps.find(
+      ({ name }) => name === 'Run the browser suite',
+    );
+    expect(step?.env).toHaveProperty('SUITE', '${{ matrix.suite }}');
+    expect(step?.run).toBe(
+      'node_modules/.bin/turbo run "$SUITE#test:browser" --output-logs=errors-only -- --workers=100%',
+    );
   });
 });
 
