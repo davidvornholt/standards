@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { file, type Server, serve, spawn } from 'bun';
+import { file, type Server, serve, spawn, version } from 'bun';
 import {
   createHandler,
   type ResultStore,
@@ -206,7 +206,9 @@ describe('test result store start', () => {
     const headers = { authorization: `Bearer ${environment.TURBO_TOKEN}` };
     expect((await fetch(target, { headers })).status).toBe(HTTP_NOT_FOUND);
     await fetch(target, { method: 'PUT', headers, body: RESULT });
-    expect([...objects.keys()]).toEqual([`/results/v1/Linux-X64/${HASH}`]);
+    expect([...objects.keys()]).toEqual([
+      `/results/v1/Linux-X64/bun-${version}/${HASH}`,
+    ]);
     expect(await (await fetch(target, { headers })).text()).toBe(RESULT);
   });
 
