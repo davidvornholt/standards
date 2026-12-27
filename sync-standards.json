@@ -34,6 +34,7 @@
         ".mise/config.toml",
         "biome.base.jsonc",
         "biome-plugins/no-error-in-place-of-data.grit",
+        "biome-plugins/no-pool-without-error-handler.grit",
         "biome-plugins/no-request-url-origin.grit",
         "biome-plugins/no-sibling-feature-imports.grit",
         "biome-plugins/no-tailwind-palette-classes.grit",
