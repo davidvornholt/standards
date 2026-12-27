@@ -1,0 +1,30 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Rejects a query whose error nobody reads. When it fails, the page goes on
+// saying that it is loading, or leaves out what is missing without a word, and
+// offers no way to try again. Read `isError` or `error`, or hand the whole
+// query to a function that does.
+// Synced from davidvornholt/standards.
+`const $query = useQuery($options)` as $declaration where {
+  ! $options <: contains `throwOnError`,
+  ! $query <: contains or {
+    `isError`,
+    `error`,
+    `status`
+  },
+  $declaration <: within JsFunctionBody() as $component where {
+    $component <: not contains or {
+      `return $query`,
+      `const { $_ } = $query`,
+      `$query.isError`,
+      `$query.error`,
+      `$query.status`,
+      `$_($arguments)` where { $arguments <: some $query },
+      JsxExpressionAttributeValue(expression=$query),
+      JsShorthandPropertyObjectMember(name=$query),
+      JsPropertyObjectMember(value=$query)
+    }
+  },
+  register_diagnostic(span=$query, message="Nobody reads this query's error, so the page doesn't say when it fails. Show QueryError with a retry when `isError` is true and there is no data.", severity="error")
+}
