@@ -16,7 +16,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initializeDevEnvGit } from './dev-env-test-support';
 import { applyDevEnvChanges } from './dev-env-transaction';
-import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const PERMISSION_BITS_MODULUS = 0o1000;
 const PRIOR_MODE = 0o640;
@@ -43,69 +42,63 @@ const writes = [
 ] as const;
 
 describe('dev env recovery failures', () => {
-  it(
-    'reports a rollback remove failure and preserves the old backup',
-    async () => {
-      const consumer = buildConsumer();
-      const web = join(consumer, 'apps/web/.env.local');
-      try {
-        const result = await applyDevEnvChanges(consumer, writes, {
-          beforeCommit: (index) => {
-            if (index === 1) {
-              rmSync(web);
-              mkdirSync(web);
-              writeFileSync(join(web, 'blocker'), 'BLOCK\n');
-              throw new Error('induced commit failure');
-            }
-          },
-        });
+  it('reports a rollback remove failure and preserves the old backup', async () => {
+    const consumer = buildConsumer();
+    const web = join(consumer, 'apps/web/.env.local');
+    try {
+      const result = await applyDevEnvChanges(consumer, writes, {
+        beforeCommit: (index) => {
+          if (index === 1) {
+            rmSync(web);
+            mkdirSync(web);
+            writeFileSync(join(web, 'blocker'), 'BLOCK\n');
+            throw new Error('induced commit failure');
+          }
+        },
+      });
 
-        expect(result.ok).toBe(false);
-        if (result.ok) {
-          return;
-        }
-        expect(result.problems[0]).toBe('induced commit failure');
-        expect(result.problems[1]?.startsWith('rollback failed:')).toBe(true);
-        expect(
-          result.problems.some((problem) =>
-            problem.startsWith('cleanup failed:'),
-          ),
-        ).toBe(false);
-        const backups = backupsIn(join(consumer, 'apps/web'));
-        expect(backups).toHaveLength(1);
-        const backup = backups[0] ?? 'missing-backup';
-        expect(readFileSync(backup, 'utf8')).toBe('OLD=1\n');
-        expect(statSync(backup).mode % PERMISSION_BITS_MODULUS).toBe(
-          PRIOR_MODE,
-        );
-        const artifactStatus = execFileSync(
-          'git',
-          ['-C', consumer, 'status', '--porcelain', '--untracked-files=all'],
-          { encoding: 'utf8' },
-        )
-          .split('\n')
-          .filter((line) => line.includes('.standards-'));
-        execFileSync('git', ['-C', consumer, 'add', '-A']);
-        const stagedArtifacts = execFileSync(
-          'git',
-          ['-C', consumer, 'diff', '--cached', '--name-only'],
-          { encoding: 'utf8' },
-        )
-          .split('\n')
-          .filter((line) => line.includes('.standards-'));
-        expect(artifactStatus).toEqual([]);
-        expect(stagedArtifacts).toEqual([]);
-        expect(
-          readdirSync(join(consumer, 'packages/db')).filter((name) =>
-            name.endsWith('.tmp'),
-          ),
-        ).toEqual([]);
-      } finally {
-        rmSync(consumer, { recursive: true, force: true });
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
       }
-    },
-    SUBPROCESS_TIMEOUT_MS,
-  );
+      expect(result.problems[0]).toBe('induced commit failure');
+      expect(result.problems[1]?.startsWith('rollback failed:')).toBe(true);
+      expect(
+        result.problems.some((problem) =>
+          problem.startsWith('cleanup failed:'),
+        ),
+      ).toBe(false);
+      const backups = backupsIn(join(consumer, 'apps/web'));
+      expect(backups).toHaveLength(1);
+      const backup = backups[0] ?? 'missing-backup';
+      expect(readFileSync(backup, 'utf8')).toBe('OLD=1\n');
+      expect(statSync(backup).mode % PERMISSION_BITS_MODULUS).toBe(PRIOR_MODE);
+      const artifactStatus = execFileSync(
+        'git',
+        ['-C', consumer, 'status', '--porcelain', '--untracked-files=all'],
+        { encoding: 'utf8' },
+      )
+        .split('\n')
+        .filter((line) => line.includes('.standards-'));
+      execFileSync('git', ['-C', consumer, 'add', '-A']);
+      const stagedArtifacts = execFileSync(
+        'git',
+        ['-C', consumer, 'diff', '--cached', '--name-only'],
+        { encoding: 'utf8' },
+      )
+        .split('\n')
+        .filter((line) => line.includes('.standards-'));
+      expect(artifactStatus).toEqual([]);
+      expect(stagedArtifacts).toEqual([]);
+      expect(
+        readdirSync(join(consumer, 'packages/db')).filter((name) =>
+          name.endsWith('.tmp'),
+        ),
+      ).toEqual([]);
+    } finally {
+      rmSync(consumer, { recursive: true, force: true });
+    }
+  });
 
   it('separates rollback and cleanup failures after a parent swap', async () => {
     const consumer = buildConsumer();

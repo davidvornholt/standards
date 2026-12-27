@@ -15,7 +15,6 @@ import {
   write,
   writeSyncManifest,
 } from './cli-test-support';
-import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 afterEach(cleanupTmpDirs);
 
@@ -91,29 +90,25 @@ describe('sync', () => {
     }
   });
 
-  it(
-    'raises every other pin when Docker Hub fails',
-    async () => {
-      const up = upstream();
-      const dir = consumer();
-      write(dir, 'Dockerfile', 'FROM oven/bun:1.4.3\n');
-      execFileSync('git', ['add', '--all'], { cwd: dir });
+  it('raises every other pin when Docker Hub fails', async () => {
+    const up = upstream();
+    const dir = consumer();
+    write(dir, 'Dockerfile', 'FROM oven/bun:1.4.3\n');
+    execFileSync('git', ['add', '--all'], { cwd: dir });
 
-      await raiseSyncedBunPins({
-        consumer: dir,
-        sourceDir: up,
-        managed: [],
-        dryRun: false,
-        resolveDigest: () => Promise.reject(new Error('registry down')),
-      });
+    await raiseSyncedBunPins({
+      consumer: dir,
+      sourceDir: up,
+      managed: [],
+      dryRun: false,
+      resolveDigest: () => Promise.reject(new Error('registry down')),
+    });
 
-      expect(read(dir, 'Dockerfile')).toBe('FROM oven/bun:1.4.3\n');
-      expect(read(dir, 'package.json')).toBe(
-        '{ "packageManager": "bun@1.4.5" }\n',
-      );
-    },
-    SUBPROCESS_TIMEOUT_MS,
-  );
+    expect(read(dir, 'Dockerfile')).toBe('FROM oven/bun:1.4.3\n');
+    expect(read(dir, 'package.json')).toBe(
+      '{ "packageManager": "bun@1.4.5" }\n',
+    );
+  });
 
   it('fails the sync when a pin cannot be written', async () => {
     // Root ignores file modes, so only an unprivileged run can see the failure.

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { raiseBunPins } from './bun-pins';
 import { compareVersions } from './bun-version';
 import { cleanupTmpDirs, mkTmp, write } from './cli-test-support';
-import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const OLD_DIGEST = `sha256:${'1'.repeat(64)}`;
 const digestFor = (tag: string): string =>
@@ -153,23 +152,19 @@ describe('raiseBunPins limits', () => {
     }
   });
 
-  it(
-    'writes through no tracked symlink',
-    async () => {
-      const outside = mkTmp('bun-pins-outside-');
-      write(outside, 'Dockerfile', 'ARG BUN_VERSION=1.4.3\n');
-      const dir = repo([['managed.yml', 'bun-version: 1.4.3\n']]);
-      symlinkSync('managed.yml', join(dir, 'alias.yml'));
-      mkdirSync(join(dir, 'api'));
-      symlinkSync(join(outside, 'Dockerfile'), join(dir, 'api/Dockerfile'));
-      execFileSync('git', ['add', '--all'], { cwd: dir });
+  it('writes through no tracked symlink', async () => {
+    const outside = mkTmp('bun-pins-outside-');
+    write(outside, 'Dockerfile', 'ARG BUN_VERSION=1.4.3\n');
+    const dir = repo([['managed.yml', 'bun-version: 1.4.3\n']]);
+    symlinkSync('managed.yml', join(dir, 'alias.yml'));
+    mkdirSync(join(dir, 'api'));
+    symlinkSync(join(outside, 'Dockerfile'), join(dir, 'api/Dockerfile'));
+    execFileSync('git', ['add', '--all'], { cwd: dir });
 
-      expect(await raise(dir, ['managed.yml'])).toMatchObject({ raised: [] });
-      expect(read(dir, 'managed.yml')).toBe('bun-version: 1.4.3\n');
-      expect(read(outside, 'Dockerfile')).toBe('ARG BUN_VERSION=1.4.3\n');
-    },
-    SUBPROCESS_TIMEOUT_MS,
-  );
+    expect(await raise(dir, ['managed.yml'])).toMatchObject({ raised: [] });
+    expect(read(dir, 'managed.yml')).toBe('bun-version: 1.4.3\n');
+    expect(read(outside, 'Dockerfile')).toBe('ARG BUN_VERSION=1.4.3\n');
+  });
 
   it('keeps a digest-pinned image outside Docker Hub and reports it', async () => {
     const dir = repo([

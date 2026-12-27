@@ -196,7 +196,7 @@ describe('source profile', () => {
       'source',
     );
     expect(problems).toContain(
-      'packages/standards-cli: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
+      'packages/standards-cli: script "test" must run bun test --timeout=30000, or a longer timeout, optionally with --isolate and --parallel[=<n>]',
     );
   });
 });

@@ -11,7 +11,7 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test --timeout=30000"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",

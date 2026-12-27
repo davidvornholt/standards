@@ -20,7 +20,7 @@ export const writeInto = (root: string, rel: string, content: string): void => {
 
 export const CANONICAL_SCRIPTS = {
   'check-types': 'tsc --noEmit',
-  test: 'bun test',
+  test: 'bun test --timeout=30000',
 };
 // Biome runs once from the repository root, so these live only in the root
 // manifest and never in a workspace.

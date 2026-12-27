@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DEV_ENV_GITIGNORE, initializeDevEnvGit } from './dev-env-test-support';
 import { applyDevEnvChanges } from './dev-env-transaction';
-import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const TEMP_IGNORE_PROBLEM =
   /apps\/web\/\.env\.local\.standards-[0-9a-f-]+\.tmp is not gitignored/u;
@@ -69,47 +68,43 @@ describe('dev env transaction artifact ignoredness', () => {
     }
   });
 
-  it(
-    'keeps staged artifacts for absent and replaced files out of git',
-    async () => {
-      const consumer = fixture(DEV_ENV_GITIGNORE);
-      try {
-        writeFileSync(join(consumer, 'packages/db/.env.local'), 'SECRET=old\n');
-        let visibleStatus: ReadonlyArray<string> = [];
-        let visibleIndex: ReadonlyArray<string> = [];
+  it('keeps staged artifacts for absent and replaced files out of git', async () => {
+    const consumer = fixture(DEV_ENV_GITIGNORE);
+    try {
+      writeFileSync(join(consumer, 'packages/db/.env.local'), 'SECRET=old\n');
+      let visibleStatus: ReadonlyArray<string> = [];
+      let visibleIndex: ReadonlyArray<string> = [];
 
-        const result = await applyDevEnvChanges(
-          consumer,
-          [
-            { rel: 'apps/web/.env.local', content: 'SECRET=web\n' },
-            { rel: 'packages/db/.env.local', content: 'SECRET=db\n' },
-          ],
-          {
-            beforeCommit: (index) => {
-              if (index === 0) {
-                visibleStatus = gitArtifactLines(consumer, [
-                  'status',
-                  '--porcelain',
-                  '--untracked-files=all',
-                ]);
-                execFileSync('git', ['-C', consumer, 'add', '-A']);
-                visibleIndex = gitArtifactLines(consumer, [
-                  'diff',
-                  '--cached',
-                  '--name-only',
-                ]);
-              }
-            },
+      const result = await applyDevEnvChanges(
+        consumer,
+        [
+          { rel: 'apps/web/.env.local', content: 'SECRET=web\n' },
+          { rel: 'packages/db/.env.local', content: 'SECRET=db\n' },
+        ],
+        {
+          beforeCommit: (index) => {
+            if (index === 0) {
+              visibleStatus = gitArtifactLines(consumer, [
+                'status',
+                '--porcelain',
+                '--untracked-files=all',
+              ]);
+              execFileSync('git', ['-C', consumer, 'add', '-A']);
+              visibleIndex = gitArtifactLines(consumer, [
+                'diff',
+                '--cached',
+                '--name-only',
+              ]);
+            }
           },
-        );
+        },
+      );
 
-        expect(result).toEqual({ ok: true, warnings: [] });
-        expect(visibleStatus).toEqual([]);
-        expect(visibleIndex).toEqual([]);
-      } finally {
-        rmSync(consumer, { recursive: true, force: true });
-      }
-    },
-    SUBPROCESS_TIMEOUT_MS,
-  );
+      expect(result).toEqual({ ok: true, warnings: [] });
+      expect(visibleStatus).toEqual([]);
+      expect(visibleIndex).toEqual([]);
+    } finally {
+      rmSync(consumer, { recursive: true, force: true });
+    }
+  });
 });

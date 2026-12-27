@@ -220,31 +220,3 @@ describe('accessibility scans without an assertion', () => {
     expect(checkFile('src/a.ts', statement)).not.toContain(Message);
   });
 });
-
-describe('tests that start a process', () => {
-  const Message = 'Give this test an explicit timeout';
-
-  it.each([
-    "test('a', () => { spawnSync('git', ['status']); });",
-    "it('a', async () => { await Bun.spawn(['git', 'status']).exited; });",
-    "it.each([1])('a', () => { execFileSync('git', ['status']); });",
-  ])('rejects %s', (statement) => {
-    expect(checkFile('src/a.test.ts', statement)).toContain(Message);
-  });
-
-  it.each([
-    "test('a', () => { spawnSync('git', ['status']); }, 30_000);",
-    "test('a', () => { status(); });",
-  ])('allows %s', (statement) => {
-    expect(checkFile('src/a.test.ts', statement)).not.toContain(Message);
-  });
-
-  it('leaves browser suites alone, which set their timeout elsewhere', () => {
-    expect(
-      checkFile(
-        'src/a.spec.ts',
-        "test('a', () => { spawnSync('git', ['status']); });",
-      ),
-    ).not.toContain(Message);
-  });
-});

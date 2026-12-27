@@ -14,7 +14,7 @@ afterEach(() => {
 
 const CANONICAL_SCRIPTS = {
   'check-types': 'tsc --noEmit',
-  test: 'bun test',
+  test: 'bun test --timeout=30000',
 };
 
 const TSCONFIG = '{ "extends": "@davidvornholt/typescript-config/base" }\n';
@@ -53,13 +53,13 @@ describe('inspectWorkspace manifest rules', () => {
       ...baseManifest(),
       scripts: {
         'check-types': 'tsc --noEmit --help',
-        test: 'bun test --help',
+        test: 'bun test --timeout=30000 --help',
       },
     });
     const { problems } = await inspect(ws);
     expect(problems).toEqual([
       'apps/web: script "check-types" must run tsc --noEmit',
-      'apps/web: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
+      'apps/web: script "test" must run bun test --timeout=30000, or a longer timeout, optionally with --isolate and --parallel[=<n>]',
     ]);
   });
 
@@ -216,13 +216,14 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
   });
 });
 
-describe('isolated and parallel workspace tests', () => {
+describe('options of the workspace test script', () => {
   for (const test of [
-    'bun test --isolate',
-    'bun test --parallel',
-    'bun test --parallel=4',
-    'bun test --parallel --isolate',
-    'bun test --isolate --parallel=2',
+    'bun test --timeout=30000 --isolate',
+    'bun test --timeout=30000 --parallel',
+    'bun test --timeout=30000 --parallel=4',
+    'bun test --timeout=30000 --parallel --isolate',
+    'bun test --timeout=30000 --isolate --parallel=2',
+    'bun test --isolate --timeout=120000',
   ]) {
     it(`accepts a Bun runner option that keeps every test and coverage: ${test}`, async () => {
       const ws = makeWorkspace({
@@ -234,28 +235,31 @@ describe('isolated and parallel workspace tests', () => {
   }
 
   for (const test of [
-    'bun test --isolate --help',
-    'bun test --isolate --only',
-    'bun test --isolate src/single.test.ts',
-    'bun test --isolate || true',
-    'bun test --isolate; true',
-    'echo bun test --isolate',
-    'bun test --parallel 4',
-    'bun test --parallel=0',
-    'bun test --parallel=-1',
-    'bun test --parallel=',
-    'bun test --parallel --parallel=2',
-    'bun test --isolate --isolate',
-    'bun test --parallel --bail',
-    'bun test --parallel=4 src',
+    'bun test',
+    'bun test --timeout=5000',
+    'bun test --timeout 30000',
+    'bun test --timeout=30000 --isolate --help',
+    'bun test --timeout=30000 --isolate --only',
+    'bun test --timeout=30000 --isolate src/single.test.ts',
+    'bun test --timeout=30000 --isolate || true',
+    'bun test --timeout=30000 --isolate; true',
+    'echo bun test --timeout=30000 --isolate',
+    'bun test --timeout=30000 --parallel 4',
+    'bun test --timeout=30000 --parallel=0',
+    'bun test --timeout=30000 --parallel=-1',
+    'bun test --timeout=30000 --parallel=',
+    'bun test --timeout=30000 --parallel --parallel=2',
+    'bun test --timeout=30000 --isolate --isolate',
+    'bun test --timeout=30000 --parallel --bail',
+    'bun test --timeout=30000 --parallel=4 src',
   ]) {
-    it(`rejects a test gate that skips coverage or execution: ${test}`, async () => {
+    it(`rejects a test gate that skips tests or keeps Bun's short timeout: ${test}`, async () => {
       const ws = makeWorkspace({
         ...baseManifest(),
         scripts: { ...CANONICAL_SCRIPTS, test },
       });
       expect((await inspect(ws)).problems).toContain(
-        'apps/web: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
+        'apps/web: script "test" must run bun test --timeout=30000, or a longer timeout, optionally with --isolate and --parallel[=<n>]',
       );
     });
   }

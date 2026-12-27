@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import process from 'node:process';
 import { collectSourceTextProblems, inspectSourceText } from './source-text';
-import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const invalidUtf8Byte = 255;
 const roots: Array<string> = [];
@@ -88,21 +87,17 @@ describe('tracked source text', () => {
     expect(collectSourceTextProblems(root)).toEqual([]);
   });
 
-  it(
-    'rejects a missing tracked source and a symlink without reading its target',
-    () => {
-      const root = repository();
-      track(root, 'missing.ts', 'export {};\n');
-      rmSync(join(root, 'missing.ts'));
-      symlinkSync('/outside/private', join(root, 'linked.ts'));
-      execFileSync('git', ['add', '--', 'linked.ts'], { cwd: root });
-      expect(collectSourceTextProblems(root)).toEqual([
-        '"linked.ts": tracked source must be a contained regular file',
-        '"missing.ts": tracked source must be a contained regular file',
-      ]);
-    },
-    SUBPROCESS_TIMEOUT_MS,
-  );
+  it('rejects a missing tracked source and a symlink without reading its target', () => {
+    const root = repository();
+    track(root, 'missing.ts', 'export {};\n');
+    rmSync(join(root, 'missing.ts'));
+    symlinkSync('/outside/private', join(root, 'linked.ts'));
+    execFileSync('git', ['add', '--', 'linked.ts'], { cwd: root });
+    expect(collectSourceTextProblems(root)).toEqual([
+      '"linked.ts": tracked source must be a contained regular file',
+      '"missing.ts": tracked source must be a contained regular file',
+    ]);
+  });
 
   it('fails closed outside a readable Git tree', () => {
     const root = repository();
@@ -112,19 +107,15 @@ describe('tracked source text', () => {
     ]);
   });
 
-  it(
-    'exposes a failing CLI exit status for a seeded NUL',
-    () => {
-      const root = repository();
-      track(root, 'bad.ts', '// bad\0');
-      const result = spawnSync(
-        process.execPath,
-        [join(import.meta.dir, 'cli.ts'), 'source-text', '--dir', root],
-        { encoding: 'utf8' },
-      );
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('U+0000');
-    },
-    SUBPROCESS_TIMEOUT_MS,
-  );
+  it('exposes a failing CLI exit status for a seeded NUL', () => {
+    const root = repository();
+    track(root, 'bad.ts', '// bad\0');
+    const result = spawnSync(
+      process.execPath,
+      [join(import.meta.dir, 'cli.ts'), 'source-text', '--dir', root],
+      { encoding: 'utf8' },
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('U+0000');
+  });
 });
