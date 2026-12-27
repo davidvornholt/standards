@@ -123,8 +123,9 @@ if (import.meta.main) {
   // read this one's arguments and environment.
   const settings = (await stdin.json()) as Settings;
   const store = createS3Store(settings);
-  // Fails the start when the key or the bucket is wrong.
-  await store.has('0');
+  // Fails the start when the key or the bucket is wrong. Only the answer to a
+  // GET tells a missing bucket from a missing result.
+  await store.get('0');
   const token = crypto.randomUUID();
   const server = serve({
     hostname: '127.0.0.1',
