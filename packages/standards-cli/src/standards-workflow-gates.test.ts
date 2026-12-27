@@ -9,6 +9,13 @@ const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
 const AGGREGATE_STEP = 'Require all standards gates';
 const PROOF_STEP = 'Prove a validated pull request result';
 const REQUEST_STEP = 'Request stale cache publication';
+const PUBLICATION_STEPS = [
+  "Download the pull request's Turbo results",
+  'Install zstd for the Actions cache',
+  "Restore main's Turbo snapshot",
+  'Merge the Turbo results',
+  "Save main's Turbo snapshot",
+];
 const GATES_HEAD = `(!github.event.pull_request.draft || needs.draft-state.outputs.gate == 'true')`;
 const GATE_RUN_CONDITION = `!cancelled() && ${GATES_HEAD} && needs.reuse.outputs.proven != 'true'`;
 const STATUS_FUNCTION = /(?:^|\W)(?:!cancelled|always)\(\)/u;
@@ -140,7 +147,8 @@ describe('main-push reuse wiring', () => {
     const { reuse } = workflow().jobs;
     expect(reuse?.if).toBe("!cancelled() && github.event_name == 'push'");
     expect(reuse?.needs).toBe('draft-state');
-    // Write access only creates the cache publication dispatch.
+    // Write access only creates the cache publication dispatch and reads the
+    // pull request run's artifact.
     expect(reuse?.permissions).toEqual({
       actions: 'write',
       checks: 'read',
@@ -153,6 +161,7 @@ describe('main-push reuse wiring', () => {
     expect(reuse?.steps.map((step) => step.name)).toEqual([
       'Checkout the lockfile, Turbo configuration, and sync policy',
       PROOF_STEP,
+      ...PUBLICATION_STEPS,
       REQUEST_STEP,
     ]);
     expect(reuse?.steps[0]?.with).toEqual({
@@ -164,9 +173,14 @@ describe('main-push reuse wiring', () => {
     // state must never decide it.
     expect(reuse?.steps[1]?.['continue-on-error']).toBe(true);
     expect(JSON.stringify(reuse?.steps[1])).not.toContain('CACHE');
-    // A failed publication request leaves caches stale, never the gate red.
-    expect(reuse?.steps[2]?.if).toBe("steps.proof.outputs.proven == 'true'");
-    expect(reuse?.steps[2]?.['continue-on-error']).toBe(true);
+    // A failed publication or request leaves caches stale, never the gate red.
+    const afterProof = reuse?.steps.slice(2) ?? [];
+    expect(
+      afterProof.filter((step) => step['continue-on-error'] !== true),
+    ).toEqual([]);
+    for (const step of [afterProof.at(0), afterProof.at(-1)]) {
+      expect(step?.if).toBe("steps.proof.outputs.proven == 'true'");
+    }
   });
 
   it('gates every source-repository and consumer gate on the proof', () => {

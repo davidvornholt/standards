@@ -62,8 +62,8 @@ jobs:
     runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions:
-      # Write only creates the cache publication dispatch; no step in this job
-      # runs repository code.
+      # Write only creates the cache publication dispatch, and reading a run's
+      # artifact needs the same scope; no step in this job runs repository code.
       actions: write
       checks: read
       contents: read
@@ -139,9 +139,95 @@ jobs:
           [ "$validated" = true ] || miss "no successful pull request run of $head recorded tree $tree"
 
           echo "proven=true" >> "$GITHUB_OUTPUT"
+          echo "run=$run_id" >> "$GITHUB_OUTPUT"
 
-      # A reused push publishes no caches. Bound the staleness that causes
-      # without delaying the gate: when main lacks trusted Bun or Playwright
+      # The proven pull request run already has the Turbo results for the tree
+      # that is now on main. Publish them as main's snapshot, so that the next
+      # pull request reruns only what its own change affects. This trusts the
+      # run as far as the proof does. Every step here may fail: main then keeps
+      # its previous snapshot, and the request below bounds how old it gets.
+      - name: Download the pull request's Turbo results
+        if: steps.proof.outputs.proven == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.proof.outputs.run }}
+          pattern: turbo-results-*
+          merge-multiple: true
+          path: turbo-results
+
+      # `quality` explains why the Actions cache needs it.
+      - name: Install zstd for the Actions cache
+        id: zstd
+        if: vars.CI_CODEBUILD_PROJECT != '' && hashFiles('turbo-results/used') != ''
+        continue-on-error: true
+        run: &install-zstd |
+          set -euo pipefail
+          version=1.5.5+dfsg2-2build1
+          case "$(uname -m)" in
+            x86_64) arch=amd64; archive=https://archive.ubuntu.com/ubuntu; sha=bb14385ff3d6df723a686778dc5f87849f720a0add261b5de9bcd4915a490b2a ;;
+            aarch64) arch=arm64; archive=https://ports.ubuntu.com/ubuntu-ports; sha=e054f8bf2c8b3f1d82a1e87352c1cb6f62887aac22a88b55f7dd715567f74bfd ;;
+            *)
+              echo "::error::No pinned zstd package for runner architecture $(uname -m)"
+              exit 1
+              ;;
+          esac
+          package="$RUNNER_TEMP/zstd.deb"
+          curl -sSfLo "$package" --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 "$archive/pool/main/libz/libzstd/zstd_${version}_${arch}.deb"
+          echo "$sha  $package" | sha256sum --check --quiet
+          dpkg-deb -x "$package" "$RUNNER_TEMP/zstd"
+          "$RUNNER_TEMP/zstd/usr/bin/zstd" --version
+          echo "$RUNNER_TEMP/zstd/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Restore main's Turbo snapshot
+        id: turbo-snapshot
+        if: hashFiles('turbo-results/used') != '' && steps.zstd.outcome != 'failure'
+        continue-on-error: true
+        uses: actions/cache/restore@v6
+        with:
+          path: .turbo/cache
+          key: turbo-trusted-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          restore-keys: |
+            turbo-trusted-v2-${{ runner.os }}-${{ runner.arch }}-
+
+      # The snapshot supplies the results that the pull request restored from
+      # it. An incomplete one isn't worth publishing, because it would look
+      # current to the request below.
+      - name: Merge the Turbo results
+        id: turbo-results
+        if: steps.turbo-snapshot.outcome == 'success' && steps.turbo-snapshot.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          mkdir -p .turbo/cache
+          find turbo-results -type f ! -name used -exec mv -t .turbo/cache -- {} +
+          declare -A used
+          while IFS= read -r hash; do
+            files=(.turbo/cache/"$hash"[.-]*)
+            if [ "${#files[@]}" -eq 0 ]; then
+              echo "::notice::Keeping main's Turbo snapshot: no result for task hash $hash"
+              exit 0
+            fi
+            used[$hash]=1
+          done < turbo-results/used
+          for file in .turbo/cache/*; do
+            hash=${file##*/}
+            [ -n "${used[${hash%%[.-]*}]:-}" ] || rm -f -- "$file"
+          done
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save main's Turbo snapshot
+        if: steps.turbo-results.outputs.complete == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: .turbo/cache
+          key: turbo-trusted-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+
+      # A reused push publishes no cache but the Turbo snapshot above. Bound the
+      # staleness that causes without delaying the gate: when main lacks trusted Bun or Playwright
       # snapshots for the current lock, or its newest Turbo snapshot is older
       # than an hour or misses a change since its commit to a file that every
       # task hash includes, dispatch a full gate run on main, which publishes
@@ -545,23 +631,7 @@ jobs:
       # runs cannot restore.
       - name: Install zstd for the Actions cache
         if: vars.CI_CODEBUILD_PROJECT != ''
-        run: |
-          set -euo pipefail
-          version=1.5.5+dfsg2-2build1
-          case "$(uname -m)" in
-            x86_64) arch=amd64; archive=https://archive.ubuntu.com/ubuntu; sha=bb14385ff3d6df723a686778dc5f87849f720a0add261b5de9bcd4915a490b2a ;;
-            aarch64) arch=arm64; archive=https://ports.ubuntu.com/ubuntu-ports; sha=e054f8bf2c8b3f1d82a1e87352c1cb6f62887aac22a88b55f7dd715567f74bfd ;;
-            *)
-              echo "::error::No pinned zstd package for runner architecture $(uname -m)"
-              exit 1
-              ;;
-          esac
-          package="$RUNNER_TEMP/zstd.deb"
-          curl -sSfLo "$package" --retry 3 --retry-all-errors --connect-timeout 10 --max-time 60 "$archive/pool/main/libz/libzstd/zstd_${version}_${arch}.deb"
-          echo "$sha  $package" | sha256sum --check --quiet
-          dpkg-deb -x "$package" "$RUNNER_TEMP/zstd"
-          "$RUNNER_TEMP/zstd/usr/bin/zstd" --version
-          echo "$RUNNER_TEMP/zstd/usr/bin" >> "$GITHUB_PATH"
+        run: *install-zstd
 
       - name: Read Bun version
         id: bun
@@ -639,8 +709,8 @@ jobs:
       # restore semantics change, so immutable legacy snapshots cannot survive
       # the cutover through an exact key hit or an old restore prefix.
       # PRs may restore the latest default-branch Turbo snapshot but never
-      # publish cache state. A successful default-branch push or dispatched
-      # run saves at most one pruned snapshot per commit, so reruns cannot
+      # publish cache state; `reuse` takes over their results once they merge.
+      # A successful default-branch push or dispatched run saves at most one pruned snapshot per commit, so reruns cannot
       # duplicate an upload and PR revisions cannot consume repository cache
       # quota.
       - name: Restore the Turbo cache
@@ -931,6 +1001,37 @@ jobs:
               "| --- | --- | ---: |",
               ($tasks | sort_by(-.seconds)[] | "| `\(.id)` | \(.cache) | \((.seconds * 10 | round) / 10) |")
           ' "${summaries[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # `used` names every result this tree needs, and the files beside it are
+      # those main doesn't have yet. `reuse` publishes them after the merge.
+      # Artifacts of a public repository are public, as noted above.
+      - name: Collect the new Turbo results
+        id: turbo-results
+        if: steps.payload.outputs.payload == 'bun' && success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          summaries=(.turbo/runs/*.json)
+          [ "${#summaries[@]}" -gt 0 ] || exit 0
+          mkdir turbo-results
+          while IFS=$'\t' read -r hash status; do
+            files=(.turbo/cache/"$hash"[.-]*)
+            [ "${#files[@]}" -gt 0 ] || continue
+            echo "$hash" >> turbo-results/used
+            [ "$status" = HIT ] || cp -- "${files[@]}" turbo-results/
+          done < <(jq -r '.tasks[] | [.hash, .cache.status] | @tsv' "${summaries[@]}" | sort -u)
+
+      # A failed upload only costs the next pull request some reruns.
+      - name: Upload the new Turbo results
+        if: steps.turbo-results.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: turbo-results-${{ github.run_attempt }}
+          path: turbo-results/
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 1
 
       - name: Save the Bun package cache
         if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'

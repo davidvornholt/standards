@@ -110,7 +110,7 @@ const prove = (api: Record<string, Json>, runAttempt = '1') => {
       ['SHA', SHA],
     ]),
   });
-  return { proven: output === 'proven=true\n', status };
+  return { proven: output === `proven=true\nrun=${RUN_ID}\n`, status };
 };
 
 const without = (
