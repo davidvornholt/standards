@@ -20,6 +20,8 @@ describe('shell tests that cannot see a failed command', () => {
     '[[ "$(sum "$a")" != "$(sum "$b")" ]]',
     '[[ $(sum < "$a") == $(sum < "$b") ]]',
     'test "$(jq -r .a "$file")" = ""',
+    'if [[ -n $(git status --porcelain) ]]; then publish; fi',
+    '[ -n "$(git status --porcelain)" ] && publish',
     '[[ -d "$dir" && -z "$(ls "$dir")" ]]',
     '[ "$(readlink -f "$(command -v a)")" = \\\n  "$(readlink -f b)" ]',
   ])('rejects %s', (script) => {
@@ -30,6 +32,9 @@ describe('shell tests that cannot see a failed command', () => {
     'test -n "$(git status --porcelain)"',
     'test "$(git remote get-url origin)" = git@github.com:a/b.git',
     'test -z "$changes"',
+    '[ -n "$(pidof app)" ] || fail',
+    'if [ -n "$(pidof app)" ] || [ "$forced" = 1 ]; then stop; fi',
+    '[[ -n "$changes" ]] && publish',
     '[[ -z "$(systemctl list-jobs || true)" ]]',
     '# `test -z "$(ss)"` passes when `ss` is missing.',
     'digest="$(sum "$a")"',
