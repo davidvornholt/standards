@@ -43,6 +43,14 @@ describe('required columns in migrations', () => {
     'ALTER TABLE "a" ADD COLUMN "b" text DEFAULT \'x\', ADD COLUMN "c" text NOT NULL;',
     'CREATE TABLE "x" ("id" text);\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'alter table only a add column if not exists b text not null;',
+    'ALTER TABLE "a" ADD "b" text NOT NULL;',
+    'ALTER TABLE "a" ADD COLUMN "b" text NOT NULL DEFAULT NULL;',
+    'ALTER TABLE "a" ADD COLUMN "b" text COLLATE "default" NOT NULL;',
+    'ALTER TABLE "a" ADD COLUMN "b" text NOT NULL CHECK ("b" <> \'default\');',
+    'ALTER TABLE "a" ADD COLUMN "b" text NOT NULL REFERENCES "c"("id") ON DELETE SET DEFAULT;',
+    'ALTER TABLE "a" ADD COLUMN "b" text DEFAULT \'--\'; ALTER TABLE "a" ADD COLUMN "c" text NOT NULL;',
+    'CREATE TABLE "a" ("id" text);INSERT INTO "a" ("id") VALUES (\'x\');ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
+    'DO $$ BEGIN PERFORM \'it\'; END $$;ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
   ])('rejects %s', async (sql) => {
     expect(await rejectedIn(sql)).toBe(1);
   });
@@ -56,6 +64,10 @@ describe('required columns in migrations', () => {
     'CREATE TABLE "a" ("id" text);\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'TRUNCATE TABLE "a";\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     '-- ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
+    'ALTER TABLE "a" ADD COLUMN "b" timestamp CHECK ("b" IS NOT NULL OR lower("c") = \'pending\');',
+    'ALTER TABLE "a" ADD COLUMN "b" numeric(10, 2) DEFAULT 0 NOT NULL;',
+    'ALTER TABLE "a" ADD CONSTRAINT "a_pk" PRIMARY KEY ("b", "c");',
+    'ALTER TABLE "a" ADD PRIMARY KEY ("b");',
   ])('allows %s', async (sql) => {
     expect(await rejectedIn(sql)).toBe(0);
   });

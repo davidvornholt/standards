@@ -6,36 +6,45 @@ import type { Workspace } from './structure-workspace';
 // The folders drizzle-kit writes to in these repositories. It names a
 // migration `<name>.sql` or, since 1.0, `<name>/migration.sql`.
 const MIGRATION_DIRECTORIES = ['drizzle', 'migrations'];
-const COMMENT = /--[^\n]*|\/\*[\s\S]*?\*\//gu;
-// Each pattern reads the table name as written, such as `"public"."jobs"`.
+// Comments and quoted text, matched in one pass because either may contain the
+// other's delimiters.
+const COMMENT_OR_TEXT =
+  /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|(?<tag>\$\w*\$)[\s\S]*?\k<tag>/gu;
+const INNERMOST_PARENTHESES = /\([^()]*\)/gu;
 const ALTER_TABLE =
   /^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?<table>\S+)\s(?<actions>[\s\S]*)$/iu;
 const EMPTY_TABLE =
-  /^\s*(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?)(?<table>[^\s(]+)/iu;
-const NEXT_ACTION = /,\s*(?=(?:ADD|ALTER|DROP)\s)/iu;
+  /^\s*(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?)(?<table>\S+)/iu;
+const INSERT = /^\s*INSERT\s+INTO\s+(?<table>\S+)/iu;
 const ADD_COLUMN =
-  /^\s*ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?(?<column>\S+)\s(?<definition>[\s\S]*)$/iu;
+  /^\s*ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!(?:CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK|EXCLUDE)\s)(?<column>\S+)\s(?<definition>[\s\S]*)$/iu;
 const REQUIRED = /\b(?:NOT\s+NULL|PRIMARY\s+KEY)\b/iu;
-const FILLED = /\b(?:DEFAULT|GENERATED|(?:small|big)?serial)\b/iu;
+const FILLED =
+  /(?<!"|\bSET\s+)\bDEFAULT\b(?!\s+NULL\b)|\bGENERATED\b|\b(?:small|big)?serial\b/iu;
+
+const withoutParentheses = (sql: string): string => {
+  const shorter = sql.replace(INNERMOST_PARENTHESES, ' ');
+  return shorter === sql ? sql : withoutParentheses(shorter);
+};
 
 // The required columns a migration adds without a value for existing rows, as
 // `<table>.<column>`. A table that the same migration creates or truncates has
-// no rows.
+// no rows until it inserts some.
 export const unfilledRequiredColumns = (sql: string): ReadonlyArray<string> => {
   const emptyTables = new Set<string>();
-  return sql
-    .replace(COMMENT, '')
+  return withoutParentheses(sql.replace(COMMENT_OR_TEXT, ' '))
     .split(';')
     .flatMap((statement) => {
       const emptied = statement.match(EMPTY_TABLE)?.groups?.table;
       if (emptied !== undefined) {
         emptyTables.add(emptied);
       }
+      emptyTables.delete(statement.match(INSERT)?.groups?.table ?? '');
       const { table = '', actions = '' } =
         statement.match(ALTER_TABLE)?.groups ?? {};
       return emptyTables.has(table)
         ? []
-        : actions.split(NEXT_ACTION).flatMap((action) => {
+        : actions.split(',').flatMap((action) => {
             const { column, definition = '' } =
               action.match(ADD_COLUMN)?.groups ?? {};
             return column !== undefined &&
