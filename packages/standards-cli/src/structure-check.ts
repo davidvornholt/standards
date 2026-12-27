@@ -6,6 +6,7 @@ import { collectContainerWorkspaceProblems } from './container-workspaces';
 import { collectActionProblems } from './github-actions';
 import { isRecord } from './github-settings-parse';
 import { readJsonFile } from './json-file';
+import { collectShellStatusProblems } from './shell-status';
 import { collectBunVersionProblems } from './structure-bun-version';
 import { collectMigrationProblems } from './structure-migrations';
 import {
@@ -202,6 +203,7 @@ export const collectCiProblems = async (
     await Promise.all([
       collectCiSecretsProblems(consumer),
       collectActionProblems(consumer),
+      collectShellStatusProblems(consumer),
     ])
   ).flat();
 

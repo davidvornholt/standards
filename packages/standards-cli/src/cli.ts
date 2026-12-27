@@ -1231,7 +1231,9 @@ const runCiCheck = async (consumer: string): Promise<boolean> => {
     console.error(problems.map((problem) => `  - ${problem}`).join('\n'));
     return false;
   }
-  console.log('standards ci: CI secrets and GitHub Actions checks passed');
+  console.log(
+    'standards ci: CI secrets, GitHub Actions and shell checks passed',
+  );
   return true;
 };
 

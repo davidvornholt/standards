@@ -386,7 +386,8 @@ jobs:
         env:
           SYNC_BASE_REF: ${{ github.ref_name }}
         run: |
-          if [ -z "$(git status --porcelain)" ] && git diff --quiet "origin/$SYNC_BASE_REF"; then
+          changes=$(git status --porcelain)
+          if [ -z "$changes" ] && git diff --quiet "origin/$SYNC_BASE_REF"; then
             echo "Already in sync with upstream standards; nothing to open."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -455,8 +456,9 @@ jobs:
           stable='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
           pin() { git show "$1:package.json" 2>/dev/null | jq -r '.devDependencies["@davidvornholt/standards"] // empty' 2>/dev/null || true; }
           pin_before=$(pin "origin/$SYNC_BASE_REF")
+          pin_after=$(pin HEAD)
           dropped=
-          if [ -n "$pin_before" ] && [ -z "$(pin HEAD)" ]; then
+          if [ -n "$pin_before" ] && [ -z "$pin_after" ]; then
             dropped=true
           fi
           bun_pin() { git show "$1:package.json" 2>/dev/null | jq -r '.packageManager // empty | strings | ltrimstr("bun@")' 2>/dev/null || true; }
