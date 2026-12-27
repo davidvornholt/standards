@@ -541,6 +541,7 @@ exit 1
       name: 'Check',
       id: 'check',
       env: {
+        BROWSER_SUITES: githubExpression('vars.CI_BROWSER_SUITES'),
         PAYLOAD: githubExpression('steps.payload.outputs.payload'),
         STANDARDS_SKIP_GITHUB_CHECK: 'true',
         TURBO_RUN_SUMMARY: 'true',
@@ -549,8 +550,21 @@ exit 1
 if [ "$PAYLOAD" = core ]; then
   cd "$STANDARDS_SOURCE"
   bun --no-env-file packages/standards-cli/src/cli.ts check --dir "$GITHUB_WORKSPACE"
-else
+elif [ -z "$BROWSER_SUITES" ]; then
   bun run check
+else
+  # The browser-suite jobs run the listed suites, so this one names
+  # every other suite in place of \`test:browser\`.
+  check=$(jq -er .scripts.check package.json)
+  if [[ "$check" != *" build test:browser "* ]]; then
+    echo '::error::The check script in package.json must run "turbo run … build test:browser" when CI_BROWSER_SUITES is set'
+    exit 1
+  fi
+  plan=$(node_modules/.bin/turbo run test:browser --dry=json)
+  others=$(jq -r --argjson listed "$BROWSER_SUITES" '
+    [.tasks[] | select(.task == "test:browser" and .command != "<NONEXISTENT>" and (.package | IN($listed[]) | not)) | .taskId]
+    | map(. + " ") | add // ""' <<<"$plan")
+  PATH="$PWD/node_modules/.bin:$PATH" bash -euo pipefail -c "\${check/ test:browser / $others}"
 fi
 `,
     },
@@ -884,7 +898,7 @@ const canonicalWorkflowPaths = (
 // This merge-time ratchet keeps configurable routing on the exact compatible
 // canonical jobs. It catches accidental workflow drift after review; it does
 // not authorize a request before CodeBuild starts a runner for the queued job.
-const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 34;
+const CONFIGURABLE_RUNNER_VARIABLE_OCCURRENCES = 39;
 const CODEBUILD_JOB_TIMEOUT_MINUTES = 30;
 const LOOKUP_JOB_TIMEOUT_MINUTES = 5;
 const AUTO_MERGE_JOB_TIMEOUT_MINUTES = 10;
@@ -948,6 +962,14 @@ const CONFIGURABLE_RUNNER_CONTRACTS = {
   '.github/workflows/standards-sync.yml:sync': {
     runner: CODEBUILD_RUNNER,
     timeoutMinutes: CODEBUILD_JOB_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/standards.yml:browser-suite': {
+    runner: QUALITY_RUNNER,
+    timeoutMinutes: QUALITY_TIMEOUT_MINUTES,
+  },
+  '.github/workflows/standards.yml:browser-suites': {
+    runner: CODEBUILD_RUNNER,
+    timeoutMinutes: LOOKUP_JOB_TIMEOUT_MINUTES,
   },
   '.github/workflows/standards.yml:draft-state': {
     runner: CODEBUILD_RUNNER,
@@ -2875,6 +2897,10 @@ describe('canonical standards workflow Nix aggregation', () => {
       ACTUAL_UPSTREAM,
       ['-euo', 'pipefail', '-c', aggregateScript],
       {
+        BROWSER_PLAN_RESULT: 'skipped',
+        BROWSER_RESULT: 'skipped',
+        BROWSER_SUITES: '',
+        BROWSER_SUITES_MISSING: '',
         EVENT_NAME: 'pull_request',
         REUSE_PROVEN: '',
         REUSE_RESULT: 'skipped',
@@ -2896,6 +2922,8 @@ describe('canonical standards workflow Nix aggregation', () => {
       'reuse',
       'draft-state',
       'quality',
+      'browser-suites',
+      'browser-suite',
       'nix-discovery',
       'nix',
     ]);

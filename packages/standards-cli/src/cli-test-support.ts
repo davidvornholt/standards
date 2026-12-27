@@ -121,8 +121,12 @@ export const runProcess = (
 
 export const yamlStep = (path: string, stepName: string): string => {
   const lines = readFileSync(path, 'utf8').split('\n');
+  // A step that another job repeats starts with `- &anchor` on its own line.
   const stepIndex = lines.findIndex(
-    (line) => line.trim() === `- name: ${stepName}`,
+    (line, index) =>
+      line.trim() === `- name: ${stepName}` ||
+      (line.trim().startsWith('- &') &&
+        lines[index + 1]?.trim() === `name: ${stepName}`),
   );
   if (stepIndex === -1) {
     throw new Error(`YAML step not found: ${stepName}`);

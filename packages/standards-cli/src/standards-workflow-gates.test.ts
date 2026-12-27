@@ -28,6 +28,14 @@ const UNTRACKED_CACHE_PREFIXES = [
   'playwright-apt-v2-',
 ] as const;
 
+// The aggregator's inputs in a repository without CI_BROWSER_SUITES.
+const NO_BROWSER_JOBS = [
+  ['BROWSER_PLAN_RESULT', 'skipped'],
+  ['BROWSER_RESULT', 'skipped'],
+  ['BROWSER_SUITES', ''],
+  ['BROWSER_SUITES_MISSING', ''],
+] as const;
+
 type Step = {
   readonly env?: Record<string, string>;
   readonly if?: string;
@@ -171,6 +179,7 @@ describe('main-push reuse wiring', () => {
   it('gates every source-repository and consumer gate on the proof', () => {
     const { jobs } = workflow();
     expect(jobs.quality?.needs).toContain('reuse');
+    expect(jobs['browser-suites']?.needs).toContain('reuse');
     expect(jobs['nix-discovery']?.needs).toContain('reuse');
     expect(jobs['required-check']?.needs).toContain('reuse');
   });
@@ -190,7 +199,15 @@ describe('main-push reuse wiring', () => {
 
     expect(
       downstream.toSorted((left, right) => left.localeCompare(right)),
-    ).toEqual(['nix', 'nix-discovery', 'quality', 'required-check', 'reuse']);
+    ).toEqual([
+      'browser-suite',
+      'browser-suites',
+      'nix',
+      'nix-discovery',
+      'quality',
+      'required-check',
+      'reuse',
+    ]);
     for (const id of downstream) {
       expect(jobs[id]?.if ?? '').toMatch(STATUS_FUNCTION);
     }
@@ -258,6 +275,36 @@ describe('check aggregator reuse', () => {
       { ...process.env, ...env },
     ).status;
 
+  it('requires each listed browser suite to pass or to have a stored result', () => {
+    const listed = '["@example/web"]';
+    for (const [plan, missing, suites, accepted] of [
+      ['success', listed, 'success', true],
+      ['success', '[]', 'skipped', true],
+      ['success', listed, 'failure', false],
+      ['success', listed, 'cancelled', false],
+      ['success', listed, 'skipped', false],
+      ['failure', '', 'skipped', false],
+      ['skipped', '', 'skipped', false],
+    ] as const) {
+      const status = aggregate(
+        Object.fromEntries([
+          ['BROWSER_PLAN_RESULT', plan],
+          ['BROWSER_RESULT', suites],
+          ['BROWSER_SUITES', listed],
+          ['BROWSER_SUITES_MISSING', missing],
+          ['EVENT_NAME', 'pull_request'],
+          ['IS_SOURCE_REPOSITORY', 'false'],
+          ['NIX_DISCOVERY_RESULT', 'skipped'],
+          ['NIX_RESULT', 'skipped'],
+          ['QUALITY_RESULT', 'success'],
+          ['REUSE_PROVEN', ''],
+          ['REUSE_RESULT', 'skipped'],
+        ]),
+      );
+      expect(status).toBe(accepted ? 0 : 1);
+    }
+  });
+
   // Every combination of the aggregator's reuse-relevant inputs.
   const reuseCases = Object.entries({
     eventName: ['push', 'pull_request'],
@@ -285,6 +332,7 @@ describe('check aggregator reuse', () => {
       const nixResult = reused ? 'skipped' : ranNixResult;
       const status = aggregate(
         Object.fromEntries([
+          ...NO_BROWSER_JOBS,
           ['EVENT_NAME', testCase.eventName],
           ['IS_SOURCE_REPOSITORY', testCase.isSourceRepository],
           ['NIX_DISCOVERY_RESULT', nixResult],
@@ -306,6 +354,7 @@ describe('check aggregator reuse', () => {
       expect(
         aggregate(
           Object.fromEntries([
+            ...NO_BROWSER_JOBS,
             ['EVENT_NAME', 'push'],
             ['IS_SOURCE_REPOSITORY', 'true'],
             ['NIX_DISCOVERY_RESULT', nixResult],
