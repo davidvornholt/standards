@@ -88,9 +88,9 @@ Biome's `noUndeclaredEnvVars` rule requires every environment variable that code
 3. With admin-authenticated `gh`, run `bun standards github --apply`, then `bun standards github --check`.
 4. Run `bun run check`.
 
-## Share test results between CI runs
+## Share test results between pull requests
 
-The Standards workflow can keep Turbo's task results in a private Cloudflare R2 bucket, which every run reads and writes. A run then skips each task that any earlier run, including one of another pull request, already finished with the same inputs. Without a bucket, every run runs every task. Runs for Dependabot and for forks get no bucket either, because GitHub gives them no secrets.
+The Standards workflow can keep Turbo's task results in a private Cloudflare R2 bucket, which the runs of all pull requests read and write. A run then skips each task that a run of any pull request already finished with the same inputs. Without a bucket, every run runs every task. Runs on main and runs for Dependabot and forks don't use the bucket, because its results come from code that nobody has merged.
 
 1. Create one bucket per repository with OpenTofu in the repository's infrastructure home, with a lifecycle rule that deletes objects after 14 days.
 2. Create an age key that decrypts only the bucket's access key, in a new temporary directory outside the checkout. Add its public key and your own to a `.sops.yaml` rule for `secrets/test-results-ci.yaml`.
@@ -114,6 +114,8 @@ The Standards workflow can keep Turbo's task results in a private Cloudflare R2 
 4. Once the bucket exists, turn it on: `gh variable set CI_TEST_RESULTS_URL --body https://<account>.r2.cloudflarestorage.com/<bucket>`. A bucket in the EU jurisdiction uses `<account>.eu.r2.cloudflarestorage.com`.
 
 The step "Start the test result store" of the quality job says whether the run uses the bucket, and the job's summary lists which tasks it restored.
+
+If a dependency or a leaked key may have changed the results, rotate the access key and empty the bucket.
 
 ## Windows
 

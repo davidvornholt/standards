@@ -1,6 +1,7 @@
 // Serves Turbo's remote cache API on localhost from a private S3 bucket, so
-// that every CI run reuses the results that any other run stored. Turbo talks
-// only to its own HTTP API, and only this process holds the bucket's key.
+// that a pull request's CI run reuses the results that other pull requests
+// stored. Turbo talks only to its own HTTP API, and only this process holds the
+// bucket's key.
 //
 // The API: https://turborepo.dev/docs/openapi/artifacts/download-artifact
 
