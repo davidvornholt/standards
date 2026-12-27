@@ -211,10 +211,12 @@ describe('test result store start', () => {
   });
 
   it('warns and leaves Turbo without a store when the bucket refuses the key or is missing', async () => {
-    for (const refuse of [refuseKey, reportNoBucket]) {
-      const { environment, exitCode, output } = await startServer(
-        startBucket(refuse).url,
-      );
+    const runs = await Promise.all(
+      [refuseKey, reportNoBucket].map((refuse) =>
+        startServer(startBucket(refuse).url),
+      ),
+    );
+    for (const { environment, exitCode, output } of runs) {
       expect(exitCode).toBe(0);
       expect(environment).toEqual({});
       expect(output).toContain('::warning::');
