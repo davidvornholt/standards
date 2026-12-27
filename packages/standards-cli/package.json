@@ -147,6 +147,7 @@
     "src/source-text.ts",
     "src/split-file.ts",
     "src/structure-check.ts",
+    "src/structure-migrations.ts",
     "src/structure-bun-version.ts",
     "src/structure-profile.ts",
     "src/structure-secret-document.ts",
