@@ -90,6 +90,7 @@ describe('merging the Turbo results into the snapshot of main', () => {
   it('adds the new results and drops those the tree no longer needs', () => {
     expect(
       runStep(MERGE_STEP, {
+        '.turbo/cache/bb-meta.json': '',
         '.turbo/cache/bb.tar.zst': '',
         '.turbo/cache/dd-meta.json': '',
         'turbo-results/aa-meta.json': '',
@@ -97,20 +98,23 @@ describe('merging the Turbo results into the snapshot of main', () => {
         'turbo-results/used': 'aa\nbb\n',
       }),
     ).toMatchObject({
-      cache: ['aa-meta.json', 'aa.tar.zst', 'bb.tar.zst'],
+      cache: ['aa-meta.json', 'aa.tar.zst', 'bb-meta.json', 'bb.tar.zst'],
       output: 'complete=true\n',
       status: 0,
     });
   });
 
-  it('publishes nothing when a result is missing', () => {
-    expect(
-      runStep(MERGE_STEP, {
-        'turbo-results/aa.tar.zst': '',
-        'turbo-results/used': 'aa\nbb\n',
-      }),
-    ).toMatchObject({ output: '', status: 0 });
-  });
+  it.each(['aa.tar.zst', 'aa-meta.json'])(
+    'publishes nothing when a result has only %s',
+    (file) => {
+      expect(
+        runStep(MERGE_STEP, {
+          [`turbo-results/${file}`]: '',
+          'turbo-results/used': 'aa\n',
+        }),
+      ).toMatchObject({ output: '', status: 0 });
+    },
+  );
 });
 
 describe('wiring of the Turbo results', () => {

@@ -51,7 +51,9 @@ type Job = {
   readonly needs?: string | ReadonlyArray<string>;
   readonly outputs?: Record<string, string>;
   readonly permissions?: Record<string, string>;
-  readonly steps: ReadonlyArray<Step & { 'continue-on-error'?: boolean }>;
+  readonly steps: ReadonlyArray<
+    Step & { 'continue-on-error'?: boolean; 'timeout-minutes'?: number }
+  >;
 };
 type Workflow = {
   readonly concurrency: Record<string, string>;
@@ -147,8 +149,7 @@ describe('main-push reuse wiring', () => {
     const { reuse } = workflow().jobs;
     expect(reuse?.if).toBe("!cancelled() && github.event_name == 'push'");
     expect(reuse?.needs).toBe('draft-state');
-    // Write access only creates the cache publication dispatch and reads the
-    // pull request run's artifact.
+    // Write access only creates the cache publication dispatch.
     expect(reuse?.permissions).toEqual({
       actions: 'write',
       checks: 'read',
@@ -178,6 +179,12 @@ describe('main-push reuse wiring', () => {
     expect(
       afterProof.filter((step) => step['continue-on-error'] !== true),
     ).toEqual([]);
+    // A step that hangs until the job's own timeout would still fail it.
+    expect(
+      afterProof
+        .slice(0, PUBLICATION_STEPS.length)
+        .map((step) => step['timeout-minutes']),
+    ).toEqual(PUBLICATION_STEPS.map(() => 1));
     for (const step of [afterProof.at(0), afterProof.at(-1)]) {
       expect(step?.if).toBe("steps.proof.outputs.proven == 'true'");
     }

@@ -60,10 +60,11 @@ jobs:
       !cancelled() &&
       github.event_name == 'push'
     runs-on: ${{ vars.CI_CODEBUILD_PROJECT != '' && format('codebuild-{0}-{1}-{2}-small', vars.CI_CODEBUILD_PROJECT, github.run_id, github.run_attempt) || 'ubuntu-latest' }}
-    timeout-minutes: 5
+    # The optional cache steps may take a minute each.
+    timeout-minutes: 10
     permissions:
-      # Write only creates the cache publication dispatch, and reading a run's
-      # artifact needs the same scope; no step in this job runs repository code.
+      # Write only creates the cache publication dispatch; no step in this job
+      # runs repository code.
       actions: write
       checks: read
       contents: read
@@ -147,8 +148,10 @@ jobs:
       # run as far as the proof does. Every step here may fail: main then keeps
       # its previous snapshot, and the request below bounds how old it gets.
       - name: Download the pull request's Turbo results
+        id: turbo-download
         if: steps.proof.outputs.proven == 'true'
         continue-on-error: true
+        timeout-minutes: 1
         uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
@@ -157,11 +160,11 @@ jobs:
           merge-multiple: true
           path: turbo-results
 
-      # `quality` explains why the Actions cache needs it.
       - name: Install zstd for the Actions cache
         id: zstd
-        if: vars.CI_CODEBUILD_PROJECT != '' && hashFiles('turbo-results/used') != ''
+        if: vars.CI_CODEBUILD_PROJECT != '' && steps.turbo-download.outcome == 'success' && hashFiles('turbo-results/used') != ''
         continue-on-error: true
+        timeout-minutes: 1
         run: &install-zstd |
           set -euo pipefail
           version=1.5.5+dfsg2-2build1
@@ -182,8 +185,9 @@ jobs:
 
       - name: Restore main's Turbo snapshot
         id: turbo-snapshot
-        if: hashFiles('turbo-results/used') != '' && steps.zstd.outcome != 'failure'
+        if: steps.turbo-download.outcome == 'success' && hashFiles('turbo-results/used') != '' && steps.zstd.outcome != 'failure'
         continue-on-error: true
+        timeout-minutes: 1
         uses: actions/cache/restore@v6
         with:
           path: .turbo/cache
@@ -198,6 +202,7 @@ jobs:
         id: turbo-results
         if: steps.turbo-snapshot.outcome == 'success' && steps.turbo-snapshot.outputs.cache-hit != 'true'
         continue-on-error: true
+        timeout-minutes: 1
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -205,8 +210,7 @@ jobs:
           find turbo-results -type f ! -name used -exec mv -t .turbo/cache -- {} +
           declare -A used
           while IFS= read -r hash; do
-            files=(.turbo/cache/"$hash"[.-]*)
-            if [ "${#files[@]}" -eq 0 ]; then
+            if [ ! -f ".turbo/cache/$hash.tar.zst" ] || [ ! -f ".turbo/cache/$hash-meta.json" ]; then
               echo "::notice::Keeping main's Turbo snapshot: no result for task hash $hash"
               exit 0
             fi
@@ -216,11 +220,16 @@ jobs:
             hash=${file##*/}
             [ -n "${used[${hash%%[.-]*}]:-}" ] || rm -f -- "$file"
           done
+          if [ "$(du -sk .turbo/cache | cut -f1)" -gt $((2 * 1024 * 1024)) ]; then
+            echo "::notice::Keeping main's Turbo snapshot: the new one exceeds 2 GiB"
+            exit 0
+          fi
           echo "complete=true" >> "$GITHUB_OUTPUT"
 
       - name: Save main's Turbo snapshot
         if: steps.turbo-results.outputs.complete == 'true'
         continue-on-error: true
+        timeout-minutes: 1
         uses: actions/cache/save@v6
         with:
           path: .turbo/cache
@@ -1004,7 +1013,6 @@ jobs:
 
       # `used` names every result this tree needs, and the files beside it are
       # those main doesn't have yet. `reuse` publishes them after the merge.
-      # Artifacts of a public repository are public, as noted above.
       - name: Collect the new Turbo results
         id: turbo-results
         if: steps.payload.outputs.payload == 'bun' && success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -1015,10 +1023,10 @@ jobs:
           [ "${#summaries[@]}" -gt 0 ] || exit 0
           mkdir turbo-results
           while IFS=$'\t' read -r hash status; do
-            files=(.turbo/cache/"$hash"[.-]*)
-            [ "${#files[@]}" -gt 0 ] || continue
+            # Turbo stores nothing for a task that it may not cache.
+            [ -f ".turbo/cache/$hash.tar.zst" ] || continue
             echo "$hash" >> turbo-results/used
-            [ "$status" = HIT ] || cp -- "${files[@]}" turbo-results/
+            [ "$status" = HIT ] || cp -- ".turbo/cache/$hash"[.-]* turbo-results/
           done < <(jq -r '.tasks[] | [.hash, .cache.status] | @tsv' "${summaries[@]}" | sort -u)
 
       # A failed upload only costs the next pull request some reruns.
