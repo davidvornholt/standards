@@ -28,7 +28,8 @@ const DEPENDENCY_FIELDS = [
   'peerDependencies',
 ] as const;
 
-const covers = (source: string, path: string): boolean =>
+// Whether a COPY of `source` copies the file at `path`.
+export const covers = (source: string, path: string): boolean =>
   source === '' ||
   source === path ||
   path.startsWith(`${source}/`) ||
