@@ -16,6 +16,7 @@ import {
   rootScriptExpectations,
   type StructureProfile,
 } from './structure-profile';
+import { collectRuntimeImageProblems } from './structure-runtime-image';
 import { filteredTurboAliasProblem, hasSafeCommands } from './structure-script';
 import { collectCiSecretsProblems } from './structure-secrets';
 import { collectTurboProblems } from './structure-turbo';
@@ -251,6 +252,7 @@ export const collectStructureProblems = async (
     consumer,
     workspaces,
   );
+  const imageProblems = await collectRuntimeImageProblems(consumer, workspaces);
   const hasBrowserSuite = inspections.some((i) => i.hasBrowserSuite);
   return [
     ...workspaceProblems,
@@ -262,6 +264,7 @@ export const collectStructureProblems = async (
     ...containerProblems,
     ...migrationProblems,
     ...compiledProblems,
+    ...imageProblems,
     ...ciProblems,
   ];
 };

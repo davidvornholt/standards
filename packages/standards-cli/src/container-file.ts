@@ -26,6 +26,9 @@ export type Stage = {
   // stage it starts `FROM`, and its own before the install. Without an
   // install, all of them.
   readonly available: ReadonlyArray<Copy>;
+  // Every copy in place at the end of the stage, which a child stage starts
+  // with.
+  readonly all: ReadonlyArray<Copy>;
 };
 
 const CONTINUATION = /\\\s*$/u;
@@ -112,16 +115,23 @@ const listedPaths = (rest: string): ReadonlyArray<string> => {
   }
 };
 
-// The build-context sources of a COPY or ADD, or none for `--from`, which
-// copies from another stage or image.
-const copySources = (args: string): ReadonlyArray<string> => {
+// The sources of a COPY or ADD, and whether `--from` takes them from another
+// stage or image instead of the build context.
+export const copiedPaths = (
+  args: string,
+): { readonly fromStage: boolean; readonly paths: ReadonlyArray<string> } => {
   let rest = args.trim();
   let fromStage = false;
   for (let flag = FLAG.exec(rest); flag !== null; flag = FLAG.exec(rest)) {
     fromStage ||= flag[0].startsWith('--from');
     rest = rest.slice(flag[0].length);
   }
-  return fromStage ? [] : listedPaths(rest).slice(0, -1).map(normalize);
+  return { fromStage, paths: listedPaths(rest).slice(0, -1) };
+};
+
+const copySources = (args: string): ReadonlyArray<string> => {
+  const { fromStage, paths } = copiedPaths(args);
+  return fromStage ? [] : paths.map(normalize);
 };
 
 type OpenStage = {
@@ -130,7 +140,6 @@ type OpenStage = {
   installs: boolean;
   copies: Array<Copy>;
   available: Array<Copy>;
-  // Every copy in place at the end of the stage, which a child stage starts with.
   all: Array<Copy>;
 };
 
