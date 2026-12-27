@@ -5,7 +5,7 @@
 //
 // The API: https://turborepo.dev/docs/openapi/artifacts/download-artifact
 
-import { S3Client, serve, stderr, stdin, stdout, write } from 'bun';
+import { S3Client, serve, stderr, stdin, stdout, version, write } from 'bun';
 
 export type ResultStore = {
   readonly has: (hash: string) => Promise<boolean>;
@@ -95,7 +95,10 @@ const createS3Store = (settings: Settings): ResultStore => {
     accessKeyId: settings.accessKeyId,
     secretAccessKey: settings.secretAccessKey,
   });
-  const file = (hash: string) => client.file(`v1/${settings.platform}/${hash}`);
+  // Turbo's hashes don't include the Bun version either, so a pull request that
+  // raises Bun would otherwise pass without running a test on the new one.
+  const file = (hash: string) =>
+    client.file(`v1/${settings.platform}/bun-${version}/${hash}`);
   return {
     has: (hash) => file(hash).exists(),
     get: async (hash) => {
