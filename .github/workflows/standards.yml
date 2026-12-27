@@ -1023,7 +1023,7 @@ jobs:
 
       # A failed upload only costs the next pull request some reruns.
       - name: Upload the new Turbo results
-        if: steps.turbo-results.outcome == 'success'
+        if: steps.payload.outputs.payload == 'bun' && steps.turbo-results.outcome == 'success'
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
