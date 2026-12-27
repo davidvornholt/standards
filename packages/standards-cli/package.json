@@ -142,6 +142,7 @@
     "src/screenshots-pair.ts",
     "src/screenshots-publish.ts",
     "src/screenshots-upload.ts",
+    "src/shell-status.ts",
     "src/sops-exec.ts",
     "src/standards-script.ts",
     "src/source-text.ts",
