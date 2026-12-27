@@ -50,6 +50,9 @@ describe('required columns in migrations', () => {
     'ALTER TABLE "a" ADD COLUMN "b" text NOT NULL REFERENCES "c"("id") ON DELETE SET DEFAULT;',
     'ALTER TABLE "a" ADD COLUMN "b" text DEFAULT \'--\'; ALTER TABLE "a" ADD COLUMN "c" text NOT NULL;',
     'CREATE TABLE "a" ("id" text);INSERT INTO "a" ("id") VALUES (\'x\');ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
+    'CREATE TABLE a (id int);INSERT INTO "public"."a" VALUES (1);ALTER TABLE a ADD b text NOT NULL;',
+    'CREATE TABLE a (id int);WITH c AS (SELECT 1) INSERT INTO a SELECT * FROM c;ALTER TABLE a ADD b text NOT NULL;',
+    'DELETE FROM a WHERE id = 1;ALTER TABLE a ADD b text NOT NULL;',
     'DO $$ BEGIN PERFORM \'it\'; END $$;ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
   ])('rejects %s', async (sql) => {
     expect(await rejectedIn(sql)).toBe(1);
@@ -63,6 +66,10 @@ describe('required columns in migrations', () => {
     'ALTER TABLE "a" ADD COLUMN "b" text;\nUPDATE "a" SET "b" = \'x\';\nALTER TABLE "a" ALTER COLUMN "b" SET NOT NULL;',
     'CREATE TABLE "a" ("id" text);\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'TRUNCATE TABLE "a";\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
+    'CREATE TABLE "public"."a" (id int);ALTER TABLE a ADD b text NOT NULL;',
+    'DELETE FROM "a";ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
+    'TRUNCATE c, ONLY a CASCADE;ALTER TABLE a ADD b text NOT NULL;',
+    'ALTER TABLE a ADD b serial8 NOT NULL;',
     '-- ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'ALTER TABLE "a" ADD COLUMN "b" timestamp CHECK ("b" IS NOT NULL OR lower("c") = \'pending\');',
     'ALTER TABLE "a" ADD COLUMN "b" numeric(10, 2) DEFAULT 0 NOT NULL;',

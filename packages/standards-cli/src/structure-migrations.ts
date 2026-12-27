@@ -13,36 +13,45 @@ const COMMENT_OR_TEXT =
 const INNERMOST_PARENTHESES = /\([^()]*\)/gu;
 const ALTER_TABLE =
   /^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?<table>\S+)\s(?<actions>[\s\S]*)$/iu;
-const EMPTY_TABLE =
-  /^\s*(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|TRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?)(?<table>\S+)/iu;
-const INSERT = /^\s*INSERT\s+INTO\s+(?<table>\S+)/iu;
+const EMPTIED_TABLES =
+  /^\s*(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|TRUNCATE\s+(?:TABLE\s+)?|DELETE\s+FROM\s+(?![\s\S]*\bWHERE\b))(?<tables>[\s\S]+)$/iu;
+const FILLED_TABLE = /\bINSERT\s+INTO\s+(?<table>\S+)/iu;
 const ADD_COLUMN =
   /^\s*ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!(?:CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK|EXCLUDE)\s)(?<column>\S+)\s(?<definition>[\s\S]*)$/iu;
 const REQUIRED = /\b(?:NOT\s+NULL|PRIMARY\s+KEY)\b/iu;
 const FILLED =
-  /(?<!"|\bSET\s+)\bDEFAULT\b(?!\s+NULL\b)|\bGENERATED\b|\b(?:small|big)?serial\b/iu;
+  /(?<!"|\bSET\s+)\bDEFAULT\b(?!\s+NULL\b)|\bGENERATED\b|\b(?:small|big)?serial[248]?\b/iu;
+
+const PUBLIC_SCHEMA = /^public\./u;
+const ONLY = /^\s*ONLY\s/iu;
+const WHITESPACE = /\s/u;
 
 const withoutParentheses = (sql: string): string => {
   const shorter = sql.replace(INNERMOST_PARENTHESES, ' ');
   return shorter === sql ? sql : withoutParentheses(shorter);
 };
 
+// Generated and handwritten statements may write the same table differently.
+const tableKey = (table: string): string =>
+  table.replaceAll('"', '').toLowerCase().replace(PUBLIC_SCHEMA, '');
+
 // The required columns a migration adds without a value for existing rows, as
-// `<table>.<column>`. A table that the same migration creates or truncates has
-// no rows until it inserts some.
+// `<table>.<column>`.
 export const unfilledRequiredColumns = (sql: string): ReadonlyArray<string> => {
   const emptyTables = new Set<string>();
   return withoutParentheses(sql.replace(COMMENT_OR_TEXT, ' '))
     .split(';')
     .flatMap((statement) => {
-      const emptied = statement.match(EMPTY_TABLE)?.groups?.table;
-      if (emptied !== undefined) {
-        emptyTables.add(emptied);
+      const emptied = statement.match(EMPTIED_TABLES)?.groups?.tables ?? '';
+      for (const table of emptied.split(',')) {
+        const [name = ''] = table.replace(ONLY, '').trim().split(WHITESPACE);
+        emptyTables.add(tableKey(name));
       }
-      emptyTables.delete(statement.match(INSERT)?.groups?.table ?? '');
+      const filled = statement.match(FILLED_TABLE)?.groups?.table ?? '';
+      emptyTables.delete(tableKey(filled));
       const { table = '', actions = '' } =
         statement.match(ALTER_TABLE)?.groups ?? {};
-      return emptyTables.has(table)
+      return emptyTables.has(tableKey(table))
         ? []
         : actions.split(',').flatMap((action) => {
             const { column, definition = '' } =
@@ -79,9 +88,6 @@ const migrationFiles = async (
   return listed.flat().sort();
 };
 
-// The database refuses such a column once the table has rows. The migration
-// then passes in development and CI, whose tables are empty, and fails in
-// production.
 export const collectMigrationProblems = async (
   workspaces: ReadonlyArray<Workspace>,
 ): Promise<ReadonlyArray<string>> => {
