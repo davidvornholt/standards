@@ -67,6 +67,7 @@ describe('required columns in migrations', () => {
     'CREATE TABLE "a" ("id" text);\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'TRUNCATE TABLE "a";\nALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'CREATE TABLE "public"."a" (id int);ALTER TABLE a ADD b text NOT NULL;',
+    'CREATE TEMP TABLE a (id int);ALTER TABLE a ADD b text NOT NULL;',
     'DELETE FROM "a";ALTER TABLE "a" ADD COLUMN "b" text NOT NULL;',
     'TRUNCATE c, ONLY a CASCADE;ALTER TABLE a ADD b text NOT NULL;',
     'ALTER TABLE a ADD b serial8 NOT NULL;',

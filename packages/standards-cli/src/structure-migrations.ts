@@ -14,7 +14,7 @@ const INNERMOST_PARENTHESES = /\([^()]*\)/gu;
 const ALTER_TABLE =
   /^\s*ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?<table>\S+)\s(?<actions>[\s\S]*)$/iu;
 const EMPTIED_TABLES =
-  /^\s*(?:CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|TRUNCATE\s+(?:TABLE\s+)?|DELETE\s+FROM\s+(?![\s\S]*\bWHERE\b))(?<tables>[\s\S]+)$/iu;
+  /^\s*(?:CREATE\s+(?:(?:TEMP|TEMPORARY|UNLOGGED)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?|TRUNCATE\s+(?:TABLE\s+)?|DELETE\s+FROM\s+(?![\s\S]*\bWHERE\b))(?<tables>[\s\S]+)$/iu;
 const FILLED_TABLE = /\bINSERT\s+INTO\s+(?<table>\S+)/iu;
 const ADD_COLUMN =
   /^\s*ADD\s+(?:COLUMN\s+)?(?:IF\s+NOT\s+EXISTS\s+)?(?!(?:CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK|EXCLUDE)\s)(?<column>\S+)\s(?<definition>[\s\S]*)$/iu;
