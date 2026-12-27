@@ -7,6 +7,7 @@ import { collectActionProblems } from './github-actions';
 import { isRecord } from './github-settings-parse';
 import { readJsonFile } from './json-file';
 import { collectBunVersionProblems } from './structure-bun-version';
+import { collectMigrationProblems } from './structure-migrations';
 import {
   BROWSER_SUITE_SCRIPT,
   missingPublishedCliProblems,
@@ -242,6 +243,7 @@ export const collectStructureProblems = async (
     consumer,
     workspaces,
   );
+  const migrationProblems = await collectMigrationProblems(workspaces);
   const hasBrowserSuite = inspections.some((i) => i.hasBrowserSuite);
   return [
     ...workspaceProblems,
@@ -251,6 +253,7 @@ export const collectStructureProblems = async (
     ...turboProblems,
     ...inspections.flatMap((i) => [...i.problems]),
     ...containerProblems,
+    ...migrationProblems,
     ...ciProblems,
   ];
 };
