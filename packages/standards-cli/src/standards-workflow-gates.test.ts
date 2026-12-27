@@ -16,10 +16,10 @@ const CACHE_PREFIX_ENVIRONMENT = [
   'BUN_CACHE_PREFIX',
   'PLAYWRIGHT_CACHE_PREFIX',
 ] as const;
-// Main publishes a Next.js compiler snapshot only when it compiled an app, so
-// a dispatched run that finds every build in the store publishes none. A
-// missing Next.js snapshot therefore cannot request publication: the request
-// would repeat on every reused push without ever producing one. The
+// Main publishes a Next.js compiler snapshot only when it compiled an app that
+// fits the snapshot budget. A missing Next.js snapshot therefore cannot request
+// publication: in a repository that never produces one, the request would
+// repeat on every reused push. The
 // Playwright system package snapshot only saves a download: a stale one makes
 // apt fetch the changed packages, as it would without the snapshot, so it never
 // justifies a publication run either.

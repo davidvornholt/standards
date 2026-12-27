@@ -227,18 +227,14 @@ describe('test result store credentials', () => {
 });
 
 describe('test result store configuration', () => {
-  const configured = (
-    ageKey: string,
-    url: string,
-    secretFile = true,
-  ): string => {
+  const configured = (ageKey: string, url: string, secretFile = true) => {
     const fixture = mkTmp('test-results-store-');
     const githubOutput = join(fixture, 'github-output');
     write(fixture, 'github-output', '');
     if (secretFile) {
       write(fixture, 'secrets/test-results-ci.yaml', '');
     }
-    runProcess(
+    const { status } = runProcess(
       'bash',
       fixture,
       ['-c', yamlRunScript(ACTION, 'Check for a configured store')],
@@ -249,13 +245,17 @@ describe('test result store configuration', () => {
         ['GITHUB_OUTPUT', githubOutput],
       ]),
     );
-    return readFileSync(githubOutput, 'utf8');
+    return { status, output: readFileSync(githubOutput, 'utf8') };
   };
 
   it('starts only with a key, a bucket and the secret file', () => {
-    expect(configured('key', 'https://bucket')).toBe('store=true\n');
-    expect(configured('', 'https://bucket')).toBe('');
-    expect(configured('key', '')).toBe('');
-    expect(configured('key', 'https://bucket', false)).toBe('');
+    const skipped = { status: 0, output: '' };
+    expect(configured('key', 'https://bucket')).toEqual({
+      status: 0,
+      output: 'store=true\n',
+    });
+    expect(configured('', 'https://bucket')).toEqual(skipped);
+    expect(configured('key', '')).toEqual(skipped);
+    expect(configured('key', 'https://bucket', false)).toEqual(skipped);
   });
 });
