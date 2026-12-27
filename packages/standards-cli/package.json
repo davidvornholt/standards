@@ -150,6 +150,7 @@
     "src/structure-check.ts",
     "src/structure-migrations.ts",
     "src/structure-bun-version.ts",
+    "src/structure-compiled.ts",
     "src/structure-profile.ts",
     "src/structure-secret-document.ts",
     "src/structure-script.ts",

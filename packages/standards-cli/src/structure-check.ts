@@ -8,6 +8,7 @@ import { isRecord } from './github-settings-parse';
 import { readJsonFile } from './json-file';
 import { collectShellStatusProblems } from './shell-status';
 import { collectBunVersionProblems } from './structure-bun-version';
+import { collectCompiledProgramProblems } from './structure-compiled';
 import { collectMigrationProblems } from './structure-migrations';
 import {
   BROWSER_SUITE_SCRIPT,
@@ -246,6 +247,10 @@ export const collectStructureProblems = async (
     workspaces,
   );
   const migrationProblems = await collectMigrationProblems(workspaces);
+  const compiledProblems = await collectCompiledProgramProblems(
+    consumer,
+    workspaces,
+  );
   const hasBrowserSuite = inspections.some((i) => i.hasBrowserSuite);
   return [
     ...workspaceProblems,
@@ -256,6 +261,7 @@ export const collectStructureProblems = async (
     ...inspections.flatMap((i) => [...i.problems]),
     ...containerProblems,
     ...migrationProblems,
+    ...compiledProblems,
     ...ciProblems,
   ];
 };
