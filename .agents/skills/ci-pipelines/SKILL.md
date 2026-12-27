@@ -21,7 +21,7 @@ For a few seconds after a run reports `completed`, its job list can still show a
 
 ## Caches
 
-Save caches only from successful default-branch runs. Other runs only restore them.
+Save Actions caches only from successful default-branch runs. Others only restore them.
 
 Leave package and browser stores at their tools' default paths, because Turbo's strict environment hides the variables that relocate them.
 

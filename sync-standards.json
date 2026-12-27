@@ -16,6 +16,7 @@
         ".agents/skills/standards-sync",
         ".claude/skills",
         ".github/actions/sops-secret",
+        ".github/actions/test-results-store",
         ".github/settings.json",
         ".github/workflows/standards.yml",
         ".github/workflows/standards-auto-merge.yml",

@@ -88,6 +88,32 @@ Biome's `noUndeclaredEnvVars` rule requires every environment variable that code
 3. With admin-authenticated `gh`, run `bun standards github --apply`, then `bun standards github --check`.
 4. Run `bun run check`.
 
+## Share test results between CI runs
+
+The Standards workflow can keep Turbo's task results in a private Cloudflare R2 bucket, which every run reads and writes. A run then skips each task that any earlier run, including one of another pull request, already finished with the same inputs. Without a bucket, every run runs every task. Runs for Dependabot and for forks get no bucket either, because GitHub gives them no secrets.
+
+1. Create one bucket per repository with OpenTofu in the repository's infrastructure home, with a lifecycle rule that deletes objects after 14 days.
+2. Create an age key that decrypts only the bucket's access key, in a new temporary directory outside the checkout. Add its public key and your own to a `.sops.yaml` rule for `secrets/test-results-ci.yaml`.
+
+   ```sh
+   age-keygen -pq=false -o "$dir/key"
+   age-keygen -y "$dir/key"
+   grep AGE-SECRET-KEY "$dir/key" | gh secret set SOPS_AGE_KEY_TEST_RESULTS
+   ```
+
+3. Mint an access key that reaches only this bucket, then delete the temporary directory and commit the secret file with its `secrets/test-results-ci.example.yaml`.
+
+   ```sh
+   printf 'ci: {}\n' > secrets/test-results-ci.yaml
+   sops encrypt -i secrets/test-results-ci.yaml
+   bun standards creds add cloudflare --account <id> --dest test-results-ci:ci.test_results --bucket <bucket> --s3 --permissions "Workers R2 Storage Bucket Item Write"
+   ```
+
+   Add `--jurisdiction eu` for a bucket in the EU jurisdiction.
+4. Once the bucket exists, turn it on: `gh variable set CI_TEST_RESULTS_URL --body https://<account>.r2.cloudflarestorage.com/<bucket>`. A bucket in the EU jurisdiction uses `<account>.eu.r2.cloudflarestorage.com`.
+
+The step "Start the test result store" of the quality job says whether the run uses the bucket, and the job's summary lists which tasks it restored.
+
 ## Windows
 
 `.claude/skills` is a symlink to `../.agents/skills`. Set `core.symlinks=true` before cloning and enable Developer Mode or use an elevated shell, or work in WSL. A checkout that turns the link into a text file fails the drift check.

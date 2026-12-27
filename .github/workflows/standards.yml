@@ -17,8 +17,8 @@ on:
     branches:
       - main
   # A dispatched run on main is a full gate that nothing waits for. The reuse
-  # job requests one when a reused push leaves the trusted cache snapshots
-  # missing or stale, so cache publication never delays the gate a release
+  # job requests one when a reused push leaves main without a package cache for
+  # its lockfile, so cache publication never delays the gate a release
   # waits for. Release pollers select `push` runs, so dispatched runs never
   # stand in for a push gate.
   workflow_dispatch:
@@ -47,8 +47,8 @@ jobs:
   # reuse trusts same-repository authors as far as the pull-request run itself
   # already does; fork runs never qualify. It runs no repository code. Any miss
   # leaves `proven` unset and any error fails only this step, so the full gate
-  # runs. Cache freshness never decides reuse; a reused push instead requests
-  # a separate cache publication run when the snapshots are missing or stale.
+  # runs. A missing package cache never prevents reuse; a reused push instead
+  # requests a separate run that saves it.
   #
   # It waits for `draft-state` so that a draft run skips no job before
   # `draft-state` has read the pull request. `land` waits for the ready run
@@ -71,14 +71,13 @@ jobs:
     outputs:
       proven: ${{ steps.proof.outputs.proven }}
     steps:
-      - name: Checkout the lockfile, Turbo configuration, and sync policy
+      - name: Checkout the lockfile and sync policy
         uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: |
             bun.lock
             sync-standards.local.json
-            turbo.json
           sparse-checkout-cone-mode: false
 
       - name: Prove a validated pull request result
@@ -140,19 +139,14 @@ jobs:
 
           echo "proven=true" >> "$GITHUB_OUTPUT"
 
-      # A reused push publishes no caches. Bound the staleness that causes
-      # without delaying the gate: when main lacks trusted Bun or Playwright
-      # snapshots for the current lock, or its newest Turbo snapshot is older
-      # than an hour or misses a change since its commit to a file that every
-      # task hash includes, dispatch a full gate run on main, which publishes
-      # exactly as a full push run does. Those files are turbo.json and its
-      # `globalDependencies`; a lockfile change already misses the Bun
-      # snapshot. It doesn't publish after every merge, because each request
-      # costs a full gate run. Repositories with no Playwright snapshot have no
-      # browser suite to publish for. A failed request only leaves the caches
-      # stale, so it warns instead of failing the gate. A repository on the
-      # core payload has no workspace caches, so it requests nothing.
-      - name: Request stale cache publication
+      # A reused push saves no package caches. When main lacks the Bun or
+      # Playwright cache for its current lockfile, dispatch a full gate run on
+      # main, which saves them exactly as a full push run does. Repositories
+      # with no Playwright cache have no browser suite to save one for. A
+      # failed request only leaves the caches missing, so it warns instead of
+      # failing the gate. A repository on the core payload has no workspace
+      # caches, so it requests nothing.
+      - name: Request missing package caches
         if: steps.proof.outputs.proven == 'true'
         continue-on-error: true
         env:
@@ -162,9 +156,6 @@ jobs:
           PLAYWRIGHT_CACHE_PREFIX: playwright-v2-
           REF: ${{ github.ref }}
           REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          TURBO_CACHE_PREFIX: turbo-trusted-v2-
-          TURBO_SNAPSHOT_MAX_AGE_SECONDS: "3600"
         run: |
           set -euo pipefail
           publish() {
@@ -185,55 +176,18 @@ jobs:
           fi
           main_caches() {
             gh api --paginate "repos/$REPOSITORY/actions/caches?ref=$REF&key=$1&per_page=100" \
-              | jq -r '.actions_caches[] | [.key, .created_at] | @tsv'
+              | jq -r '.actions_caches[].key'
           }
           bun_caches=$(main_caches "$BUN_CACHE_PREFIX")
           playwright_caches=$(main_caches "$PLAYWRIGHT_CACHE_PREFIX")
-          turbo_caches=$(main_caches "$TURBO_CACHE_PREFIX")
           current_lock() {
-            awk -F'\t' -v suffix="-$LOCK_HASH" \
-              'substr($1, length($1) - length(suffix) + 1) == suffix { found = 1 } END { exit !found }'
+            grep -q -- "-$LOCK_HASH$"
           }
           current_lock <<<"$bun_caches" || publish "main has no Bun snapshot for the current lock"
           if [ -n "$playwright_caches" ] && ! current_lock <<<"$playwright_caches"; then
             publish "main has no Playwright snapshot for the current lock"
           fi
-          newest_turbo=$(sort -t $'\t' -k2,2 <<<"$turbo_caches" | tail -n 1)
-          [ -n "$newest_turbo" ] || publish "main has no Turbo snapshot"
-          turbo_age=$(( $(date -u +%s) - $(date -u -d "$(cut -f2 <<<"$newest_turbo")" +%s) ))
-          [ "$turbo_age" -le "$TURBO_SNAPSHOT_MAX_AGE_SECONDS" ] \
-            || publish "the newest main Turbo snapshot is $turbo_age seconds old"
-
-          # Turbo accepts full-line comments in turbo.json, which jq does not.
-          global_inputs=(turbo.json)
-          if [ -f turbo.json ]; then
-            patterns=$(grep -v '^[[:space:]]*//' turbo.json | jq -r '.globalDependencies // [] | .[]') \
-              || publish "turbo.json has no readable globalDependencies"
-            while IFS= read -r pattern; do
-              pattern=${pattern#\$TURBO_ROOT\$/}
-              if [ -n "$pattern" ]; then
-                # Turbo's `**/` also matches no directory at all.
-                global_inputs+=("$pattern" "${pattern#\*\*/}" "${pattern//\*\*\//}")
-              fi
-            done <<<"$patterns"
-          fi
-          snapshot_sha=$(cut -f1 <<<"$newest_turbo")
-          snapshot_sha=${snapshot_sha##*-}
-          comparison=$(gh api "repos/$REPOSITORY/compare/$snapshot_sha...$SHA")
-          jq -e '.status == "ahead" or .status == "identical"' <<<"$comparison" >/dev/null \
-            || publish "the newest main Turbo snapshot's commit $snapshot_sha is not an ancestor of $SHA"
-          # GitHub lists at most 300 changed files.
-          jq -e '.files | length < 300' <<<"$comparison" >/dev/null \
-            || publish "too many files changed since the newest main Turbo snapshot to check them"
-          while IFS= read -r file; do
-            for pattern in "${global_inputs[@]}"; do
-              # Unquoted, so that `*` matches any characters, including `/`.
-              # shellcheck disable=SC2053
-              [[ "$file" != $pattern ]] \
-                || publish "$file, which every Turbo task hash includes, changed since the newest main Turbo snapshot"
-            done
-          done < <(jq -r '.files[] | .filename, (.previous_filename // empty)' <<<"$comparison")
-          echo "Trusted cache snapshots are current"
+          echo "main has the package caches for its lockfile"
 
   # GitHub's merge box and required checks look only at the newest
   # pull-request run of this workflow on a head. When a push to a draft is
@@ -635,23 +589,16 @@ jobs:
         with:
           node-version: "26"
 
-      # Increment cache namespace generations whenever publication trust or
-      # restore semantics change, so immutable legacy snapshots cannot survive
-      # the cutover through an exact key hit or an old restore prefix.
-      # PRs may restore the latest default-branch Turbo snapshot but never
-      # publish cache state. A successful default-branch push or dispatched
-      # run saves at most one pruned snapshot per commit, so reruns cannot
-      # duplicate an upload and PR revisions cannot consume repository cache
-      # quota.
-      - name: Restore the Turbo cache
-        id: turbo-cache
+      # Every run with the key reuses the task results that any other run stored,
+      # and adds its own. So a pull request reuses what the pull requests merged
+      # before it tested, and main runs nothing again to publish it. Results
+      # expire with the bucket's lifecycle rule.
+      - name: Start the test result store
         if: steps.payload.outputs.payload == 'bun'
-        uses: actions/cache/restore@v6
+        uses: ./.github/actions/test-results-store
         with:
-          path: .turbo/cache
-          key: turbo-trusted-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: |
-            turbo-trusted-v2-${{ runner.os }}-${{ runner.arch }}-
+          age-key: ${{ secrets.SOPS_AGE_KEY_TEST_RESULTS }}
+          url: ${{ vars.CI_TEST_RESULTS_URL }}
 
       # `next build` keeps Turbopack's incremental compiler cache in each app's
       # .next/cache/turbopack, which Turbo task outputs exclude. PRs restore the
@@ -852,8 +799,8 @@ jobs:
           STANDARDS_SKIP_GITHUB_CHECK: "true"
           # Every `turbo run` writes .turbo/runs/<id>.json with each task's
           # hash, cache status, and duration, also when a task fails. The
-          # task table below and the Turbo prune read these files. Turbo
-          # excludes this variable from task hashes.
+          # task table below reads these files. Turbo excludes this variable
+          # from task hashes.
           TURBO_RUN_SUMMARY: "true"
         run: |
           set -euo pipefail
@@ -1006,43 +953,6 @@ jobs:
         with:
           path: apps/*/.next/cache/turbopack
           key: next-trusted-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-
-      # Before the successful default-branch save, keep only the artifacts
-      # whose task hashes this run's Turbo summaries list, then cap what is
-      # left at the newest 2 GiB. Pull requests test their merge with the
-      # latest main, so artifacts of older main trees can never hit. A cache
-      # hit does not touch an artifact's mtime, so an mtime-only cap evicts the
-      # longest-hitting artifacts first. Without run summaries only the cap
-      # applies. Failed, cancelled, PR, and exact-key rerun jobs do not prune
-      # because none of them publishes a snapshot.
-      - name: Prune the Turbo cache before save
-        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
-        run: |
-          set -euo pipefail
-          cache_dir=.turbo/cache
-          [ -d "$cache_dir" ] || exit 0
-          shopt -s nullglob
-          summaries=(.turbo/runs/*.json)
-          if [ "${#summaries[@]}" -gt 0 ]; then
-            used=$(jq -r '.tasks[].hash' "${summaries[@]}")
-            find "$cache_dir" -type f -printf '%f\t%p\n' |
-              awk -F'\t' -v used="$used" '
-                BEGIN { split(used, hashes, "\n"); for (i in hashes) keep[hashes[i]] }
-                { hash = $1; sub(/[.-].*/, "", hash); if (!(hash in keep)) print $2 }' |
-              xargs -r rm -f --
-          fi
-          find "$cache_dir" -type f -printf '%T@\t%k\t%p\n' |
-            sort -rn |
-            awk -F'\t' -v budget=$((2 * 1024 * 1024)) \
-              '{ total += $2; if (total > budget) print $3 }' |
-            xargs -r rm -f --
-
-      - name: Save the Turbo cache
-        if: steps.payload.outputs.payload == 'bun' && success() && github.ref == 'refs/heads/main' && steps.turbo-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: .turbo/cache
-          key: turbo-trusted-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
 
   nix-discovery:
     needs:
