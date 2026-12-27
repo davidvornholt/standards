@@ -1,9 +1,9 @@
 engine biome(1.0)
 language js(typescript, jsx)
 
-// Rejects an AI SDK call without an abort signal, and a fetch inside
-// Effect.tryPromise that ignores the signal `try` receives. Interrupting the
-// effect then doesn't stop the request, and a model call goes on costing money.
+// Rejects an AI SDK call without an abortSignal, and a fetch inside
+// Effect.tryPromise without a signal. Interrupting the effect doesn't stop such
+// a request, and a model call goes on costing money.
 // Synced from davidvornholt/standards.
 or {
   `$run({ $members })` as $call where {
@@ -18,10 +18,14 @@ or {
   },
   `fetch($arguments)` as $call where {
     $arguments <: or {
-      [$_],
-      [$_, `{ $members }`]
+      [$request],
+      [$request, `{ $members }`]
     },
-    $call <: within `Effect.tryPromise($_)`,
+    ! $request <: `new Request($_)`,
+    $call <: within or {
+      `Effect.tryPromise($_)`,
+      `Effect.tryPromise<$_>($_)`
+    },
     ! $members <: some or {
       JsPropertyObjectMember(name=`signal`),
       JsShorthandPropertyObjectMember(name=`signal`),

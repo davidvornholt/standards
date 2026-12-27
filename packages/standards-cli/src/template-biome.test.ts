@@ -231,6 +231,7 @@ describe('requests that cancelling cannot stop', () => {
     'export const a = Effect.tryPromise(async (signal) => { await fetch(b, { signal }); return fetch(c); });',
     'export const a = generateText({ model: provider({ abortSignal }) });',
     'export const a = Effect.tryPromise((signal) => fetch(url, { body: encode(signal) }));',
+    'export const a = Effect.tryPromise<Response, Error>({ try: () => fetch(url), catch: asError });',
   ])('rejects %s', (statement) => {
     expect(checkFile('src/a.ts', statement)).toContain(Message);
   });
@@ -242,6 +243,7 @@ describe('requests that cancelling cannot stop', () => {
     'export const a = generateText({ ...options, model });',
     'export const a = Effect.tryPromise((signal) => { const options = { signal }; return fetch(url, options); });',
     'export const a = Effect.tryPromise(() => fetch(url, { ...options, method }));',
+    'export const a = Effect.tryPromise((signal) => fetch(new Request(url, { signal })));',
     'export const a = Effect.tryPromise((signal) => fetch(url, { signal }));',
     'export const a = Effect.tryPromise(() => load(url));',
   ])('allows %s', (statement) => {
