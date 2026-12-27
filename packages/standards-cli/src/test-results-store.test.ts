@@ -103,7 +103,13 @@ describe('test result server', () => {
 const NO_SUCH_KEY =
   '<?xml version="1.0"?><Error><Code>NoSuchKey</Code><Message>none</Message></Error>';
 
-const startBucket = (accept: boolean) => {
+const refuseKey = () => new Response(null, { status: HTTP_FORBIDDEN });
+const reportNoBucket = () =>
+  new Response(NO_SUCH_KEY.replace('NoSuchKey', 'NoSuchBucket'), {
+    status: HTTP_NOT_FOUND,
+  });
+
+const startBucket = (refuse?: () => Response) => {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>();
   const received: Array<Headers> = [];
   const server: Server<undefined> = serve({
@@ -111,8 +117,8 @@ const startBucket = (accept: boolean) => {
     port: 0,
     fetch: async (incoming) => {
       received.push(incoming.headers);
-      if (!accept) {
-        return new Response(null, { status: HTTP_FORBIDDEN });
+      if (refuse !== undefined) {
+        return refuse();
       }
       const { pathname } = new URL(incoming.url);
       if (incoming.method === 'PUT') {
@@ -188,7 +194,7 @@ const startServer = async (url: string) => {
 
 describe('test result store start', () => {
   it('gives later steps a server that keeps results in the bucket', async () => {
-    const { objects, url } = startBucket(true);
+    const { objects, url } = startBucket();
     const { environment, exitCode } = await startServer(url);
     expect(exitCode).toBe(0);
     expect(Object.keys(environment)).toEqual([
@@ -204,19 +210,21 @@ describe('test result store start', () => {
     expect(await (await fetch(target, { headers })).text()).toBe(RESULT);
   });
 
-  it('warns and leaves Turbo without a store when the bucket refuses the key', async () => {
-    const { environment, exitCode, output } = await startServer(
-      startBucket(false).url,
-    );
-    expect(exitCode).toBe(0);
-    expect(environment).toEqual({});
-    expect(output).toContain('::warning::');
+  it('warns and leaves Turbo without a store when the bucket refuses the key or is missing', async () => {
+    for (const refuse of [refuseKey, reportNoBucket]) {
+      const { environment, exitCode, output } = await startServer(
+        startBucket(refuse).url,
+      );
+      expect(exitCode).toBe(0);
+      expect(environment).toEqual({});
+      expect(output).toContain('::warning::');
+    }
   });
 });
 
 describe('test result store credentials', () => {
   it("signs for R2's region and keeps the runner's AWS session to itself", async () => {
-    const { received, url } = startBucket(true);
+    const { received, url } = startBucket();
     await startServer(url);
     expect(received).not.toBeEmpty();
     for (const headers of received) {
