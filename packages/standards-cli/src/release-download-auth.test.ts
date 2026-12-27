@@ -8,6 +8,7 @@ import {
   testTlsCertificate,
   testTlsKey,
 } from './release-download-tls-test-support';
+import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 afterEach(cleanupTmpDirs);
 
@@ -122,4 +123,5 @@ it.each(scripts)(
       await destination.stop(true);
     }
   },
+  SUBPROCESS_TIMEOUT_MS,
 );

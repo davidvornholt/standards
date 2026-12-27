@@ -14,6 +14,7 @@ import {
   now,
   OLD_UPDATE,
 } from './land-test-support';
+import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 let fixture: Land;
 
@@ -30,26 +31,32 @@ const openPr = (fields: Record<string, unknown> = {}): void => {
 };
 
 describe('standards land on a clean pull request behind its base branch', () => {
-  it('updates a clean pull request that lacks its base branch, then waits for the new head', () => {
-    fixture.github.behindBy = [2, 0];
-    mergesBase(fixture);
-    openPr({
-      polls: [
-        {},
-        {
-          headRefOid: NEW_HEAD,
-          statusCheckRollup: [check({ status: 'IN_PROGRESS', conclusion: '' })],
-          updatedAt: now(),
-        },
-        { statusCheckRollup: [check()], updatedAt: OLD_UPDATE },
-      ],
-    });
-    const result = land(fixture, ['123']);
-    expect(result.status, result.stderr).toBe(0);
-    expect(calls(fixture, 'pr', 'update-branch')).toHaveLength(1);
-    expect(mergeCalls(fixture)).toEqual([mergeCall(fixture, NEW_HEAD)]);
-    expect(result.stdout).toContain('Waiting for check on aaaaaaa.');
-  });
+  it(
+    'updates a clean pull request that lacks its base branch, then waits for the new head',
+    () => {
+      fixture.github.behindBy = [2, 0];
+      mergesBase(fixture);
+      openPr({
+        polls: [
+          {},
+          {
+            headRefOid: NEW_HEAD,
+            statusCheckRollup: [
+              check({ status: 'IN_PROGRESS', conclusion: '' }),
+            ],
+            updatedAt: now(),
+          },
+          { statusCheckRollup: [check()], updatedAt: OLD_UPDATE },
+        ],
+      });
+      const result = land(fixture, ['123']);
+      expect(result.status, result.stderr).toBe(0);
+      expect(calls(fixture, 'pr', 'update-branch')).toHaveLength(1);
+      expect(mergeCalls(fixture)).toEqual([mergeCall(fixture, NEW_HEAD)]);
+      expect(result.stdout).toContain('Waiting for check on aaaaaaa.');
+    },
+    SUBPROCESS_TIMEOUT_MS,
+  );
 
   it('merges a clean pull request that has its base branch', () => {
     openPr();

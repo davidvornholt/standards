@@ -9,6 +9,7 @@ import {
   rejectedBeforePodman,
   run,
 } from './dev-db-just-test-support';
+import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const fixture = (
   packageName = '@standards/root',
@@ -19,16 +20,20 @@ const fixture = (
 afterEach(cleanupTmpDirs);
 
 describe('canonical dev database inputs', () => {
-  it('accepts both protocols and IPv4 hosts with exact create and readiness commands', () => {
-    const urls =
-      'postgres://file-user:file-pass@LOCALHOST:5440/file-db|postgres://file-user:file-pass@127.0.0.1:5440/file-db|postgresql://file-user:file-pass@localhost:5440/file-db|postgresql://file-user:file-pass@127.0.0.1:5440/file-db'.split(
-        '|',
-      );
-    for (const databaseUrl of urls) {
-      const value = fixture('@acme/root', databaseUrl);
-      expect(run(value, 'dev-db-start').status).toBe(0);
-    }
-  });
+  it(
+    'accepts both protocols and IPv4 hosts with exact create and readiness commands',
+    () => {
+      const urls =
+        'postgres://file-user:file-pass@LOCALHOST:5440/file-db|postgres://file-user:file-pass@127.0.0.1:5440/file-db|postgresql://file-user:file-pass@localhost:5440/file-db|postgresql://file-user:file-pass@127.0.0.1:5440/file-db'.split(
+          '|',
+        );
+      for (const databaseUrl of urls) {
+        const value = fixture('@acme/root', databaseUrl);
+        expect(run(value, 'dev-db-start').status).toBe(0);
+      }
+    },
+    SUBPROCESS_TIMEOUT_MS,
+  );
 
   it('rejects unsupported URLs, query overrides, fragments, and missing generated values', () => {
     const invalid =

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { runDevEnv } from './dev-env';
 import { parseBrokeredS3Reference } from './dev-env-brokered';
+import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const roots: Array<string> = [];
 const originalPath = process.env.PATH;
@@ -194,6 +195,7 @@ it.each([
     expect(f.sourceCalls()).toEqual([]);
     expect(readFileSync(f.output, 'utf8')).toBe('PRIOR=unchanged\n');
   },
+  SUBPROCESS_TIMEOUT_MS,
 );
 
 it('rejects an authorized malformed pair without changing the generated environment', async () => {

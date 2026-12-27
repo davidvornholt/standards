@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filteredTurboAliasProblem } from './structure-script';
+import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 const problem = (detail: string): string =>
   `package.json: root script "dev" ${detail}`;
@@ -94,36 +95,40 @@ describe('filteredTurboAliasProblem', () => {
 });
 
 describe('filtered Turbo glob guidance', () => {
-  it('keeps the suggested glob filter in one argv value through a Bun package script', () => {
-    const consumer = mkdtempSync(join(tmpdir(), 'structure-script-'));
-    try {
-      const turbo = join(consumer, 'node_modules/.bin/turbo');
-      mkdirSync(join(consumer, 'apps/api'), { recursive: true });
-      mkdirSync(join(consumer, 'apps/web'), { recursive: true });
-      mkdirSync(join(consumer, 'node_modules/.bin'), { recursive: true });
-      writeFileSync(
-        join(consumer, 'package.json'),
-        JSON.stringify({
-          scripts: { probe: 'turbo run dev --filter=./apps/*' },
-        }),
-      );
-      writeFileSync(
-        turbo,
-        '#!/usr/bin/env bun\nconsole.log(JSON.stringify(process.argv.slice(2)));\n',
-      );
-      chmodSync(turbo, EXECUTABLE_MODE);
+  it(
+    'keeps the suggested glob filter in one argv value through a Bun package script',
+    () => {
+      const consumer = mkdtempSync(join(tmpdir(), 'structure-script-'));
+      try {
+        const turbo = join(consumer, 'node_modules/.bin/turbo');
+        mkdirSync(join(consumer, 'apps/api'), { recursive: true });
+        mkdirSync(join(consumer, 'apps/web'), { recursive: true });
+        mkdirSync(join(consumer, 'node_modules/.bin'), { recursive: true });
+        writeFileSync(
+          join(consumer, 'package.json'),
+          JSON.stringify({
+            scripts: { probe: 'turbo run dev --filter=./apps/*' },
+          }),
+        );
+        writeFileSync(
+          turbo,
+          '#!/usr/bin/env bun\nconsole.log(JSON.stringify(process.argv.slice(2)));\n',
+        );
+        chmodSync(turbo, EXECUTABLE_MODE);
 
-      const result = spawnSync('bun', ['run', 'probe'], {
-        cwd: consumer,
-        encoding: 'utf8',
-      });
-      expect(result.status).toBe(0);
-      expect(result.stdout.trim()).toBe('["run","dev","--filter=./apps/*"]');
-      expect(
-        filteredTurboAliasProblem('dev', 'turbo run dev --filter=./apps/*'),
-      ).toBeNull();
-    } finally {
-      rmSync(consumer, { recursive: true, force: true });
-    }
-  });
+        const result = spawnSync('bun', ['run', 'probe'], {
+          cwd: consumer,
+          encoding: 'utf8',
+        });
+        expect(result.status).toBe(0);
+        expect(result.stdout.trim()).toBe('["run","dev","--filter=./apps/*"]');
+        expect(
+          filteredTurboAliasProblem('dev', 'turbo run dev --filter=./apps/*'),
+        ).toBeNull();
+      } finally {
+        rmSync(consumer, { recursive: true, force: true });
+      }
+    },
+    SUBPROCESS_TIMEOUT_MS,
+  );
 });

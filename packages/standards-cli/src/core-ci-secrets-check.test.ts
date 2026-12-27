@@ -21,6 +21,7 @@ import {
   writeSyncManifest,
 } from './cli-test-support';
 import { writeCiSecretsPair } from './structure-test-support';
+import { SUBPROCESS_TIMEOUT_MS } from './subprocess-timeout-test-support';
 
 afterEach(cleanupTmpDirs);
 
@@ -76,34 +77,40 @@ it('fails check on a missing secrets/ci.yaml while automatic sync is on', () => 
   expect(result.stderr).toContain('secrets/ci.yaml: must exist');
 });
 
-it('refuses to seed through a symlinked secrets directory', () => {
-  const up = mkTmp('core-secrets-up-');
-  writeSyncManifest(up, up, [], ['sync-standards.json']);
-  const manifest = JSON.parse(
-    readFileSync(join(up, 'sync-standards.json'), 'utf8'),
-  ) as { payloads: { core: { seeds: Array<string> } } };
-  manifest.payloads.core.seeds = [
-    '.github/settings.local.json',
-    'secrets/ci.example.yaml',
-  ];
-  write(up, 'sync-standards.json', JSON.stringify(manifest));
-  write(up, 'template/.github/settings.local.json', '{}\n');
-  write(up, 'template/secrets/ci.example.yaml', 'ci: {}\n');
-  const consumer = mkTmp('core-secrets-cons-');
-  execFileSync('git', ['init', '--quiet', consumer]);
-  write(consumer, 'sync-standards.local.json', '{ "payload": "core" }\n');
-  const shared = mkTmp('core-secrets-shared-');
-  symlinkSync(shared, join(consumer, 'secrets'));
+it(
+  'refuses to seed through a symlinked secrets directory',
+  () => {
+    const up = mkTmp('core-secrets-up-');
+    writeSyncManifest(up, up, [], ['sync-standards.json']);
+    const manifest = JSON.parse(
+      readFileSync(join(up, 'sync-standards.json'), 'utf8'),
+    ) as { payloads: { core: { seeds: Array<string> } } };
+    manifest.payloads.core.seeds = [
+      '.github/settings.local.json',
+      'secrets/ci.example.yaml',
+    ];
+    write(up, 'sync-standards.json', JSON.stringify(manifest));
+    write(up, 'template/.github/settings.local.json', '{}\n');
+    write(up, 'template/secrets/ci.example.yaml', 'ci: {}\n');
+    const consumer = mkTmp('core-secrets-cons-');
+    execFileSync('git', ['init', '--quiet', consumer]);
+    write(consumer, 'sync-standards.local.json', '{ "payload": "core" }\n');
+    const shared = mkTmp('core-secrets-shared-');
+    symlinkSync(shared, join(consumer, 'secrets'));
 
-  const result = run(consumer, ['init', '--from', up, '--dir', consumer]);
+    const result = run(consumer, ['init', '--from', up, '--dir', consumer]);
 
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain(
-    'secrets/ci.example.yaml is below the symlink secrets',
-  );
-  expect(readdirSync(shared)).toEqual([]);
-  expect(existsSync(join(consumer, '.github/settings.local.json'))).toBe(false);
-});
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'secrets/ci.example.yaml is below the symlink secrets',
+    );
+    expect(readdirSync(shared)).toEqual([]);
+    expect(existsSync(join(consumer, '.github/settings.local.json'))).toBe(
+      false,
+    );
+  },
+  SUBPROCESS_TIMEOUT_MS,
+);
 
 it.each([
   ['uses: ./../outside', 'references a local action outside the repository'],
