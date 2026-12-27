@@ -1137,10 +1137,7 @@ const buildUpstream = (paths: ReadonlyArray<string> = STD_PATHS): string => {
     JSON.stringify({
       name: '@repo/web',
       version: '0.0.0',
-      scripts: {
-        'check-types': 'tsc --noEmit',
-        test: 'bun test --timeout=30000',
-      },
+      scripts: { 'check-types': 'tsc --noEmit', test: 'bun test' },
     }),
   );
   write(

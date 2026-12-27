@@ -13,15 +13,13 @@ export type Workspace = {
   readonly manifest: Record<string, unknown>;
 };
 const TEST_SCRIPT =
-  'bun test --timeout=30000, or a longer timeout, optionally with --isolate and --parallel[=<n>]';
+  'bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>';
 // `--isolate` and `--parallel` change only how Bun runs the test files: every
 // file still runs, and Bun merges coverage and applies its threshold across
 // the workers. `--parallel <n>` with a space is a file filter, so it fails.
-const TEST_OPTION =
-  /^--(?:isolate|parallel(?:=[1-9]\d*)?|timeout=(?:[3-9]\d{4}|[1-9]\d{5,}))$/u;
-// A test that starts a process can take longer than Bun's default 5 seconds on
-// a loaded machine, so it would fail now and then.
-const TIMEOUT_OPTION = '--timeout';
+// `--timeout` raises Bun's limit of 5 seconds per test, which a test that
+// starts a process can exceed on a loaded machine.
+const TEST_OPTION = /^--(?:isolate|parallel(?:=[1-9]\d*)?|timeout=[1-9]\d*)$/u;
 const isTestCommand = (tokens: ReadonlyArray<string>): boolean => {
   const [runner, subcommand, ...options] = tokens;
   const names = options.map((option) => option.split('=')[0]);
@@ -29,7 +27,6 @@ const isTestCommand = (tokens: ReadonlyArray<string>): boolean => {
     runner === 'bun' &&
     subcommand === 'test' &&
     options.every((option) => TEST_OPTION.test(option)) &&
-    names.includes(TIMEOUT_OPTION) &&
     new Set(names).size === names.length
   );
 };

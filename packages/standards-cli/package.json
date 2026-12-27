@@ -163,7 +163,7 @@
   ],
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "bun test --parallel --timeout=30000"
+    "test": "bun test --parallel"
   },
   "devDependencies": {
     "@davidvornholt/typescript-config": "workspace:*",
