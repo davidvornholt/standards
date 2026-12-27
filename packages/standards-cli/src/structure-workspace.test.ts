@@ -59,7 +59,7 @@ describe('inspectWorkspace manifest rules', () => {
     const { problems } = await inspect(ws);
     expect(problems).toEqual([
       'apps/web: script "check-types" must run tsc --noEmit',
-      'apps/web: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
+      'apps/web: script "test" must run bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>',
     ]);
   });
 
@@ -216,13 +216,14 @@ describe('inspectWorkspace tsconfig and browser suite wiring', () => {
   });
 });
 
-describe('isolated and parallel workspace tests', () => {
+describe('options of the workspace test script', () => {
   for (const test of [
     'bun test --isolate',
     'bun test --parallel',
     'bun test --parallel=4',
     'bun test --parallel --isolate',
     'bun test --isolate --parallel=2',
+    'bun test --timeout=30000',
   ]) {
     it(`accepts a Bun runner option that keeps every test and coverage: ${test}`, async () => {
       const ws = makeWorkspace({
@@ -248,6 +249,8 @@ describe('isolated and parallel workspace tests', () => {
     'bun test --isolate --isolate',
     'bun test --parallel --bail',
     'bun test --parallel=4 src',
+    'bun test --timeout=0',
+    'bun test --timeout 30000',
   ]) {
     it(`rejects a test gate that skips coverage or execution: ${test}`, async () => {
       const ws = makeWorkspace({
@@ -255,7 +258,7 @@ describe('isolated and parallel workspace tests', () => {
         scripts: { ...CANONICAL_SCRIPTS, test },
       });
       expect((await inspect(ws)).problems).toContain(
-        'apps/web: script "test" must run bun test, optionally with --isolate and --parallel[=<n>]',
+        'apps/web: script "test" must run bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>',
       );
     });
   }

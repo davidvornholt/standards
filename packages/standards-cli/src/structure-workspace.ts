@@ -12,11 +12,14 @@ export type Workspace = {
   readonly dir: string;
   readonly manifest: Record<string, unknown>;
 };
-const TEST_SCRIPT = 'bun test, optionally with --isolate and --parallel[=<n>]';
+const TEST_SCRIPT =
+  'bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>';
 // `--isolate` and `--parallel` change only how Bun runs the test files: every
 // file still runs, and Bun merges coverage and applies its threshold across
 // the workers. `--parallel <n>` with a space is a file filter, so it fails.
-const TEST_OPTION = /^--(?:isolate|parallel(?:=[1-9]\d*)?)$/u;
+// `--timeout` raises Bun's limit of 5 seconds per test, which a test that
+// starts a process can exceed on a loaded machine.
+const TEST_OPTION = /^--(?:isolate|parallel(?:=[1-9]\d*)?|timeout=[1-9]\d*)$/u;
 const isTestCommand = (tokens: ReadonlyArray<string>): boolean => {
   const [runner, subcommand, ...options] = tokens;
   const names = options.map((option) => option.split('=')[0]);
