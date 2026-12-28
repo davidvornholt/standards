@@ -19,6 +19,15 @@ const describeError = (error: Error): string =>
       .map((frame) => frame.trim()),
   ].join('\n        ');
 
+// A browser skips the running view transition when the next one starts, and
+// rejects the skipped one's `ready` promise. The page itself still changes,
+// and only the animation is cut short. TanStack Router leaves that rejection
+// unhandled, so a suite would fail whenever one navigation closely follows
+// another.
+const isSkippedTransition = (error: Error): boolean =>
+  error.name === 'AbortError' &&
+  error.message.startsWith('Transition was skipped');
+
 // Fails when the page has thrown an uncaught error or left a promise rejection
 // unhandled since it opened, including on pages it left by navigating. A page
 // that throws while it hydrates can still render its server HTML, so its
@@ -27,7 +36,9 @@ const describeError = (error: Error): string =>
 export const failOnPageErrors = async (
   page: ErrorRecordingPage,
 ): Promise<void> => {
-  const errors = await page.pageErrors({ filter: 'all' });
+  const errors = (await page.pageErrors({ filter: 'all' })).filter(
+    (error) => !isSkippedTransition(error),
+  );
   if (errors.length === 0) {
     return;
   }
