@@ -8,6 +8,7 @@
     "./fresh-database": "./src/fresh-database.ts",
     "./isolated-playwright": "./src/isolated-playwright.ts",
     "./network-isolation": "./src/network-isolation.ts",
+    "./page-errors": "./src/page-errors.ts",
     "./playwright-config": "./src/playwright-config.ts"
   },
   "bin": {

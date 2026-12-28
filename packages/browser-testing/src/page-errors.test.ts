@@ -54,6 +54,24 @@ describe('failOnPageErrors', () => {
     await expect(failure).rejects.toThrow('page.clearPageErrors()');
   });
 
+  it('passes over a skipped view transition, but no other aborted work', async () => {
+    const skipped = new Error(
+      'Transition was skipped. New ViewTransition started',
+    );
+    skipped.name = 'AbortError';
+    const aborted = new Error('The user aborted a request.');
+    aborted.name = 'AbortError';
+
+    await expect(
+      failOnPageErrors(pageThatThrew(skipped)),
+    ).resolves.toBeUndefined();
+    await expect(
+      failOnPageErrors(pageThatThrew(skipped, aborted)),
+    ).rejects.toThrow(
+      'threw an uncaught error:\n  - AbortError: The user aborted a request.\n',
+    );
+  });
+
   it('names an error that arrives without a stack', async () => {
     const recoverable = new Error('Minified React error #419');
     recoverable.stack = '';
