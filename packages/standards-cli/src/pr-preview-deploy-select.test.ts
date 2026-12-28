@@ -33,6 +33,8 @@ type Scenario = {
   readonly conclusion?: string;
   readonly build?: string;
   readonly teardown?: string;
+  // Whether the run ended before GitHub created its jobs.
+  readonly jobless?: boolean;
   // The attempt whose end started the deploy, and the run's latest attempt.
   readonly attempt?: number;
   readonly runAttempt?: number;
@@ -79,10 +81,13 @@ const fixturesFor = (scenario: Scenario): GhFixtures => {
   gh.set(
     `${repo}/actions/runs/${RUN_ID}/attempts/${attempt}/jobs?per_page=100`,
     {
-      jobs: [
-        { name: 'build', conclusion: scenario.build ?? conclusion },
-        { name: 'teardown', conclusion: scenario.teardown ?? 'skipped' },
-      ],
+      jobs:
+        scenario.jobless === true
+          ? []
+          : [
+              { name: 'build', conclusion: scenario.build ?? conclusion },
+              { name: 'teardown', conclusion: scenario.teardown ?? 'skipped' },
+            ],
     },
   );
   const pullRequest = { ...openPullRequest, ...scenario.pullRequest };
@@ -252,6 +257,10 @@ describe('pr-preview deploy selection after a failed build', () => {
       { pullRequest: { draft: true } },
     ],
     ['a cancelled build', { conclusion: 'cancelled' }],
+    [
+      'a run cancelled before it had a job',
+      { conclusion: 'cancelled', jobless: true },
+    ],
     ['a run that has a newer attempt', { runAttempt: 2 }],
     [
       'a pull request from a fork',
@@ -265,6 +274,13 @@ describe('pr-preview deploy selection after a failed build', () => {
     const { result, outputs } = select(scenario);
 
     expect(result.status).toBe(0);
+    expect(outputs).toEqual({ mode: 'none' });
+  });
+
+  it('fails for a successful run without jobs', () => {
+    const { result, outputs } = select({ jobless: true });
+
+    expect(result.status).not.toBe(0);
     expect(outputs).toEqual({ mode: 'none' });
   });
 

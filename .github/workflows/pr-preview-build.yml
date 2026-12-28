@@ -31,12 +31,17 @@ on:
 permissions: {}
 
 # A newer event of a pull request cancels its running build, which is then
-# out of date. Events that can't change the preview, another label or an edit
-# that keeps the base branch, get a group of their own and cancel nothing.
+# out of date. An event that starts neither job gets a group of its own and
+# cancels nothing, because GitHub can start its run after a newer event's: a
+# push to a draft would otherwise cancel the build that marking the pull
+# request ready just started.
 concurrency:
   group: >-
     ${{ (((github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'pr-preview') ||
-    (github.event.action == 'edited' && github.event.changes.base.ref.from == '')) &&
+    (github.event.action == 'edited' && github.event.changes.base.ref.from == '') ||
+    (github.event.pull_request.draft && github.event.action != 'converted_to_draft') ||
+    (github.event.action != 'unlabeled' && !contains(github.event.pull_request.labels.*.name, 'pr-preview')) ||
+    (github.event.pull_request.base.ref != github.event.repository.default_branch && github.event.changes.base.ref.from != github.event.repository.default_branch)) &&
     format('pr-preview-build-ignored-{0}', github.run_id) ||
     format('pr-preview-build-{0}', github.event.pull_request.number) }}
   cancel-in-progress: true
