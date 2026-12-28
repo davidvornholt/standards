@@ -90,6 +90,12 @@ jobs:
           head_branch=$(jq -er .head_branch <<<"$run")
 
           jobs=$(gh api "repos/$REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100")
+          # A newer event can cancel a run before it has any job, and that
+          # event's run decides the preview.
+          if [ "$conclusion" = cancelled ] && [ "$(jq -er '.jobs | length' <<<"$jobs")" = 0 ]; then
+            echo "::notice::Run $RUN_ID was cancelled before it started a job, so it leaves the preview to a newer run"
+            exit 0
+          fi
           job_conclusion() {
             jq -er --arg name "$1" '
               [.jobs[] | select(.name == $name)]
