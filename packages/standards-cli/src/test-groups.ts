@@ -8,12 +8,10 @@ export type TestGroup = 'package' | 'repository';
 
 // The test files that `bun test` finds by itself.
 const TEST_FILE = /[._](?:test|spec)\.[cm]?[jt]sx?$/u;
-// A module that knows where it lies and climbs two directories anywhere, which
-// leaves the package from src and scripts. It needn't be one path expression,
-// so a module that only mentions such a path counts too. That costs a rerun,
-// while missing one would let a stale result pass.
-const KNOWS_ITS_PLACE =
-  /\bimport\.meta\.(?:dir|dirname|file|filename|path|url)\b|\bprocess\.cwd\(/u;
+// A module that climbs two directories anywhere, which leaves the package from
+// src, scripts and the package root, where tests run. A module that only
+// mentions such a path counts too: that costs a rerun, while missing one would
+// let a stale result pass.
 const CLIMBS_TWICE = /\.\.(?:\/|['"`]\s*,\s*['"`])\.\./u;
 // The specifier of each relative import, re-export and dynamic import.
 const RELATIVE_IMPORT = /\b(?:from|import)\s*\(?\s*['"](?<path>\.[^'"]+)['"]/gu;
@@ -42,7 +40,7 @@ const readsRepository = (
   }
   const source = readFileSync(file, 'utf8');
   return (
-    (KNOWS_ITS_PLACE.test(source) && CLIMBS_TWICE.test(source)) ||
+    CLIMBS_TWICE.test(source) ||
     [...source.matchAll(RELATIVE_IMPORT)]
       .map((match) => match.groups?.path ?? '')
       .some((path) => {

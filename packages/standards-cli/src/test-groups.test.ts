@@ -10,7 +10,8 @@ it('puts a test in the repository group when a module it loads leaves the packag
     'scripts/plain.test.ts': "import '../src/helper';",
     'src/nested/plain.spec.ts': "import '../helper';\nimport 'node:fs';",
     'src/helper.ts': "const cli = join(import.meta.dir, '../package.json');",
-    'src/text.test.ts': "expect(refuses('../../etc/passwd')).toBe(true);",
+    'src/bare.test.ts': "readFileSync('../../AGENTS.md', 'utf8');",
+    'src/data.test.ts': "import list from '../../../list.json';",
     'src/reads.test.ts': "join(\n  import.meta.dir,\n  '../../..',\n);",
     'src/split.test.ts': "join(import.meta.dir, '..', '..', 'x');",
     'src/later.test.ts':
@@ -30,13 +31,11 @@ it('puts a test in the repository group when a module it loads leaves the packag
   write(root, 'packages/outside.ts', 'export const b = 1;');
 
   expect(testFiles(`${root}/packages/cli`)).toEqual({
-    package: [
-      'scripts/plain.test.ts',
-      'src/nested/plain.spec.ts',
-      'src/text.test.ts',
-    ],
+    package: ['scripts/plain.test.ts', 'src/nested/plain.spec.ts'],
     repository: [
+      'src/bare.test.ts',
       'src/cwd.test.ts',
+      'src/data.test.ts',
       'src/indirect.test.ts',
       'src/later.test.ts',
       'src/lazy.test.ts',
