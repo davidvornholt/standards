@@ -23,7 +23,8 @@ import {
   readCalls,
   type StubCall,
 } from './app-release-action-stubs';
-import { ACTUAL_UPSTREAM, type RunResult, write } from './cli-test-support';
+import { type RunResult, write } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 export const APP_RELEASE_ACTION_DIR = join(
   ACTUAL_UPSTREAM,

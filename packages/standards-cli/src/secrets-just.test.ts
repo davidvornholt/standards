@@ -3,13 +3,13 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   type RunResult,
   runProcess,
   write,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const EXECUTABLE_MODE = 0o755;
 const JUSTFILE = join(ACTUAL_UPSTREAM, 'justfile');

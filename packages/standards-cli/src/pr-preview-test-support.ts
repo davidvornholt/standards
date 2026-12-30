@@ -6,13 +6,13 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import {
-  ACTUAL_UPSTREAM,
   mkTmp,
   type RunResult,
   runProcess,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 import { type Json, snakeCase } from './standards-workflow-test-support';
 
 export const PR_PREVIEW_CONFIG_ACTION = join(

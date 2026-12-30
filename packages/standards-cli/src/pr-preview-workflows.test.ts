@@ -6,16 +6,13 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import {
-  ACTUAL_UPSTREAM,
-  cleanupTmpDirs,
-  yamlRunScript,
-} from './cli-test-support';
+import { cleanupTmpDirs, yamlRunScript } from './cli-test-support';
 import {
   PR_PREVIEW_BUILD,
   PR_PREVIEW_DEPLOY,
   PR_PREVIEW_SSH_ACTION,
 } from './pr-preview-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 import { evaluateCondition } from './workflow-condition-test-support';
 
 afterEach(cleanupTmpDirs);

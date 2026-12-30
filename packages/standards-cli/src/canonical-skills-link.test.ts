@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync, lstatSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACTUAL_UPSTREAM, manifestPaths } from './cli-test-support';
+import { manifestPaths } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const LINK = '.claude/skills';
 const TARGET = '../.agents/skills';

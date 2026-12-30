@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { ACTUAL_UPSTREAM } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const SOURCE_POLICY_PATH = join(ACTUAL_UPSTREAM, 'sync-standards.local.json');
 const SOURCE_EXAMPLE_PATH = join(ACTUAL_UPSTREAM, 'secrets/ci.example.yaml');

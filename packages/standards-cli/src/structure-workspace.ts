@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { isRecord } from './github-settings-parse';
 import {
   BROWSER_SUITE_SCRIPT,
+  inspectPublishedCliTests,
   inspectVersionAndExports,
   type StructureProfile,
 } from './structure-profile';
@@ -97,15 +98,19 @@ const containsBrowserSuite = async (dir: string): Promise<boolean> => {
   );
   return nested.includes(true);
 };
-const inspectScripts = (ws: Workspace): ReadonlyArray<string> => {
+const inspectScripts = (
+  ws: Workspace,
+  profile: StructureProfile,
+): ReadonlyArray<string> => {
   const scripts = isRecord(ws.manifest.scripts) ? ws.manifest.scripts : {};
   const required = [
     hasSafeCommand(scriptOf(ws.manifest, 'check-types'), 'tsc --noEmit')
       ? []
       : [`${ws.rel}: script "check-types" must run tsc --noEmit`],
-    hasTestCommand(scriptOf(ws.manifest, 'test'))
-      ? []
-      : [`${ws.rel}: script "test" must run ${TEST_SCRIPT}`],
+    inspectPublishedCliTests(profile, ws.rel, ws.manifest) ??
+      (hasTestCommand(scriptOf(ws.manifest, 'test'))
+        ? []
+        : [`${ws.rel}: script "test" must run ${TEST_SCRIPT}`]),
   ].flat();
   const rootOnly = ROOT_ONLY_SCRIPTS.filter((name) =>
     Object.hasOwn(scripts, name),
@@ -189,7 +194,7 @@ export const inspectWorkspace = async (
     containsBrowserSuite(ws.dir),
   ]);
   const problems = [
-    ...inspectScripts(ws),
+    ...inspectScripts(ws, profile),
     ...inspectVersionAndExports(profile, ws.rel, ws.manifest),
     ...inspectInternalDeps(ws, workspaceNames),
     ...tsconfigProblems,

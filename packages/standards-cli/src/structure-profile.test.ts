@@ -20,14 +20,14 @@ const SOURCE_GATE_COMMANDS = {
     `${CLI} source-text`,
     `${CLI} agents --check`,
     `${CLI} github --check`,
-    'turbo run lint check-types test --output-logs=errors-only',
+    'turbo run lint check-types test test:repository --output-logs=errors-only',
   ],
   'check:fix': [
     `${CLI} structure --profile source`,
     `${CLI} source-text`,
     `${CLI} agents --write`,
     `${CLI} github --check`,
-    'turbo run lint:fix check-types test --output-logs=errors-only',
+    'turbo run lint:fix check-types test test:repository --output-logs=errors-only',
   ],
 } as const;
 const INVALID_SOURCE_GATES = (['check', 'check:fix'] as const).flatMap(
@@ -69,13 +69,19 @@ const sourceRootManifest = (
   ...overrides,
 });
 
+const CLI_SCRIPTS = {
+  ...CANONICAL_SCRIPTS,
+  test: 'bun scripts/run-tests.ts package',
+  'test:repository': 'bun scripts/run-tests.ts repository',
+};
+
 const cliManifest = (
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> => ({
   name: '@davidvornholt/standards',
   version: '0.6.0',
   bin: { standards: 'src/cli.ts' },
-  scripts: CANONICAL_SCRIPTS,
+  scripts: CLI_SCRIPTS,
   ...overrides,
 });
 
@@ -105,6 +111,7 @@ describe('source profile', () => {
     expect(await collectStructureProblems(buildSource(), 'consumer')).toEqual([
       'package.json: root script "check" must run turbo run lint check-types test build test:browser --output-logs=errors-only',
       'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
+      'packages/standards-cli: script "test" must run bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>',
       'packages/standards-cli: internal workspace version must be "0.0.0"',
       'packages/standards-cli: package must define its public API with "exports"',
     ]);
@@ -165,7 +172,7 @@ describe('source profile', () => {
       buildSource(
         sourceRootManifest(),
         cliManifest({
-          scripts: { ...CANONICAL_SCRIPTS, ...ROOT_LINT_SCRIPTS },
+          scripts: { ...CLI_SCRIPTS, ...ROOT_LINT_SCRIPTS },
         }),
       ),
       'source',
@@ -190,13 +197,18 @@ describe('source profile', () => {
     ]);
   });
 
-  it('holds the published CLI to every other workspace rule', async () => {
+  it('holds the published CLI to the other workspace rules and to both test tasks', async () => {
     const problems = await collectStructureProblems(
-      buildSource(sourceRootManifest(), cliManifest({ scripts: {} })),
+      buildSource(
+        sourceRootManifest(),
+        cliManifest({ scripts: { test: 'bun test' } }),
+      ),
       'source',
     );
-    expect(problems).toContain(
-      'packages/standards-cli: script "test" must run bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>',
-    );
+    expect(problems).toEqual([
+      'packages/standards-cli: script "check-types" must run tsc --noEmit',
+      'packages/standards-cli: script "test" must be "bun scripts/run-tests.ts package"',
+      'packages/standards-cli: script "test:repository" must be "bun scripts/run-tests.ts repository"',
+    ]);
   });
 });

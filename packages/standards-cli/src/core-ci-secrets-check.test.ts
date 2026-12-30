@@ -16,10 +16,10 @@ import {
   mkTmp,
   type RunResult,
   runProcess,
-  SOPS_ACTION,
   write,
   writeSyncManifest,
 } from './cli-test-support';
+import { SOPS_ACTION } from './repository-test-support';
 import { writeCiSecretsPair } from './structure-test-support';
 
 afterEach(cleanupTmpDirs);

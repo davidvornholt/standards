@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ACTUAL_UPSTREAM,
-  SOPS_ACTION,
-  yamlRunScript,
-} from './cli-test-support';
+import { yamlRunScript } from './cli-test-support';
+import { ACTUAL_UPSTREAM, SOPS_ACTION } from './repository-test-support';
 
 const workflow = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
 export const artifact = `#!/usr/bin/env bash

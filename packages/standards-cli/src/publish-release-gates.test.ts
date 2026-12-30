@@ -2,17 +2,12 @@ import { afterEach, expect, it } from 'bun:test';
 import { chmodSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import {
-  ACTUAL_UPSTREAM,
-  cleanupTmpDirs,
-  mkTmp,
-  runProcess,
-  write,
-} from './cli-test-support';
+import { cleanupTmpDirs, mkTmp, runProcess, write } from './cli-test-support';
 import {
   publishWorkflowJobs,
   workflowStep,
 } from './publish-workflow-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const MODE = 0o755;
 const SHA_LENGTH = 40;

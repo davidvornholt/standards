@@ -166,7 +166,8 @@
   ],
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "bun test --parallel"
+    "test": "bun scripts/run-tests.ts package",
+    "test:repository": "bun scripts/run-tests.ts repository"
   },
   "devDependencies": {
     "@davidvornholt/failing-writes": "workspace:*",

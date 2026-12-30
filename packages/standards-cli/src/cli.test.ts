@@ -21,18 +21,17 @@ import process from 'node:process';
 import { isDeepStrictEqual } from 'node:util';
 import { parse as parseYaml } from 'yaml';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   manifestPaths,
   mkTmp,
   type RunResult,
   runProcess,
-  SOPS_ACTION,
   write,
   writeSyncManifest,
   yamlRunScript,
   yamlStep,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM, SOPS_ACTION } from './repository-test-support';
 import {
   CI_EXAMPLE_YAML,
   CI_SECRETS_YAML,
@@ -2731,7 +2730,7 @@ describe('canonical standards workflow Nix gate', () => {
     );
     expect(discoveryJob.needs).toEqual(['reuse', 'draft-state']);
     expect(nixJob.if).toBe(
-      `${SOURCE_REPOSITORY_CONDITION} && !cancelled() && needs.nix-discovery.result == 'success'`,
+      `${SOURCE_REPOSITORY_CONDITION} && !cancelled() && needs.nix-discovery.result == 'success' && needs.nix-discovery.outputs.needed != 'false'`,
     );
     expect(aggregateStep?.env).toEqual(
       expect.objectContaining({
@@ -2742,6 +2741,7 @@ describe('canonical standards workflow Nix gate', () => {
     expect(discoveryJob['timeout-minutes']).toBe(CODEBUILD_JOB_TIMEOUT_MINUTES);
     expect(discoveryJob.outputs).toEqual({
       matrix: githubExpression('steps.matrix.outputs.matrix'),
+      needed: githubExpression('steps.checks.outputs.needed'),
     });
     expect(nixJob['runs-on']).toBe(githubMatrixExpression('runner'));
     expect(nixJob.needs).toBe('nix-discovery');
@@ -2887,30 +2887,63 @@ describe('canonical standards workflow Nix steps', () => {
   });
 });
 
-describe('canonical standards workflow Nix aggregation', () => {
-  const needsResults = ['success', 'failure', 'cancelled', 'skipped'] as const;
-  // These cases cover runs that did not reuse a pull-request result; the reuse
-  // suite owns the reuse inputs.
-  const runAggregate = (
-    aggregateScript: string,
-    results: Readonly<Record<string, string>>,
-  ): number =>
-    runExecutable(
-      'bash',
-      ACTUAL_UPSTREAM,
-      ['-euo', 'pipefail', '-c', aggregateScript],
-      {
-        BROWSER_PLAN_RESULT: 'skipped',
-        BROWSER_RESULT: 'skipped',
-        BROWSER_SUITES: '',
-        BROWSER_SUITES_MISSING: '',
-        EVENT_NAME: 'pull_request',
-        REUSE_PROVEN: '',
-        REUSE_RESULT: 'skipped',
-        ...results,
-      },
-    ).status;
+const needsResults = ['success', 'failure', 'cancelled', 'skipped'] as const;
+// These cases cover runs that did not reuse a pull-request result; the reuse
+// suite owns the reuse inputs.
+const runAggregate = (
+  aggregateScript: string,
+  results: Readonly<Record<string, string>>,
+): number =>
+  runExecutable(
+    'bash',
+    ACTUAL_UPSTREAM,
+    ['-euo', 'pipefail', '-c', aggregateScript],
+    {
+      BROWSER_PLAN_RESULT: 'skipped',
+      BROWSER_RESULT: 'skipped',
+      BROWSER_SUITES: '',
+      BROWSER_SUITES_MISSING: '',
+      EVENT_NAME: 'pull_request',
+      NIX_NEEDED: 'true',
+      REUSE_PROVEN: '',
+      REUSE_RESULT: 'skipped',
+      ...results,
+    },
+  ).status;
 
+describe('canonical standards workflow Nix selection', () => {
+  it('accepts skipped Nix jobs only when discovery found them unneeded', () => {
+    const aggregateScript = yamlRunScript(
+      STANDARDS_WORKFLOW,
+      'Require all standards gates',
+    );
+
+    const accepted = ['true', 'false', ''].flatMap((needed) =>
+      needsResults.flatMap((discovery) =>
+        needsResults
+          .filter(
+            (nix) =>
+              runAggregate(aggregateScript, {
+                IS_SOURCE_REPOSITORY: 'true',
+                NIX_DISCOVERY_RESULT: discovery,
+                NIX_NEEDED: needed,
+                NIX_RESULT: nix,
+                QUALITY_RESULT: 'success',
+              }) === 0,
+          )
+          .map((nix) => [needed, discovery, nix]),
+      ),
+    );
+
+    expect(accepted).toEqual([
+      ['true', 'success', 'success'],
+      ['false', 'success', 'skipped'],
+      ['', 'success', 'success'],
+    ]);
+  });
+});
+
+describe('canonical standards workflow Nix aggregation', () => {
   it('requires the exact repository-mode result across every Nix needs outcome', () => {
     const jobs = yamlJobs(STANDARDS_WORKFLOW);
     const aggregateScript = yamlRunScript(

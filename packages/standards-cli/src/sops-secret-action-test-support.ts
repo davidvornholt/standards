@@ -8,10 +8,10 @@ import {
   mkTmp,
   type RunResult,
   runProcess,
-  SOPS_ACTION,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { SOPS_ACTION } from './repository-test-support';
 
 const EXECUTABLE_MODE = 0o755;
 

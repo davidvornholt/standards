@@ -17,6 +17,12 @@ const ROOT_LINT_FIX = 'biome check --write --error-on-warnings .';
 export const PUBLISHED_CLI_WORKSPACE = 'packages/standards-cli';
 const PUBLISHED_CLI_PACKAGE = '@davidvornholt/standards';
 const SOURCE_CLI = `bun ${PUBLISHED_CLI_WORKSPACE}/src/cli.ts`;
+// The published CLI runs its tests in two tasks that together run every file, so
+// that a change outside the package reruns only the tests that can read it.
+const PUBLISHED_CLI_TEST_SCRIPTS = {
+  test: 'bun scripts/run-tests.ts package',
+  'test:repository': 'bun scripts/run-tests.ts repository',
+} as const;
 const RELEASE_SEMVER = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 
 export type RootScriptExpectation = {
@@ -34,7 +40,7 @@ const SOURCE_ROOT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
       `${SOURCE_CLI} source-text`,
       `${SOURCE_CLI} agents --check`,
       `${SOURCE_CLI} github --check`,
-      'turbo run lint check-types test --output-logs=errors-only',
+      'turbo run lint check-types test test:repository --output-logs=errors-only',
     ],
     exact: true,
   },
@@ -45,7 +51,7 @@ const SOURCE_ROOT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
       `${SOURCE_CLI} source-text`,
       `${SOURCE_CLI} agents --write`,
       `${SOURCE_CLI} github --check`,
-      'turbo run lint:fix check-types test --output-logs=errors-only',
+      'turbo run lint:fix check-types test test:repository --output-logs=errors-only',
     ],
     exact: true,
   },
@@ -82,6 +88,22 @@ export const rootScriptExpectations = (
       ]
     : []),
 ];
+
+// The problems with the published CLI's test scripts, or null for a workspace
+// that follows the normal rule.
+export const inspectPublishedCliTests = (
+  profile: StructureProfile,
+  rel: string,
+  manifest: Record<string, unknown>,
+): ReadonlyArray<string> | null => {
+  if (profile !== 'source' || rel !== PUBLISHED_CLI_WORKSPACE) {
+    return null;
+  }
+  const scripts = isRecord(manifest.scripts) ? manifest.scripts : {};
+  return Object.entries(PUBLISHED_CLI_TEST_SCRIPTS)
+    .filter(([name, script]) => scripts[name] !== script)
+    .map(([name, script]) => `${rel}: script "${name}" must be "${script}"`);
+};
 
 // The published CLI ships as a released bin-only package: it carries a release
 // SemVer instead of the internal "0.0.0" and exposes its public API through

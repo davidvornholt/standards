@@ -15,12 +15,6 @@ import { dirname, join } from 'node:path';
 
 export type RunResult = { stdout: string; stderr: string; status: number };
 
-export const ACTUAL_UPSTREAM = join(import.meta.dir, '../../..');
-export const SOPS_ACTION = join(
-  ACTUAL_UPSTREAM,
-  '.github/actions/sops-secret/action.yml',
-);
-
 const NON_WHITESPACE = /\S/u;
 const tmps: Array<string> = [];
 

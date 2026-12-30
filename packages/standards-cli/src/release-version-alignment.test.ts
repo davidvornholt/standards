@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JSONC } from 'bun';
-import { ACTUAL_UPSTREAM } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 type PublishedPackageManifest = {
   readonly version: string;

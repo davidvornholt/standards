@@ -1,12 +1,12 @@
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ACTUAL_UPSTREAM,
   type RunResult,
   runProcess,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const MODE = 0o755;
 const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards-sync.yml');

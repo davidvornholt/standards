@@ -11,13 +11,13 @@ import {
   type ResultStore,
 } from '../../../.github/actions/test-results-store/server.ts';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   runProcess,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const ACTION_DIR = join(ACTUAL_UPSTREAM, '.github/actions/test-results-store');
 const ACTION = join(ACTION_DIR, 'action.yml');

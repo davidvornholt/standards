@@ -3,13 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { parse } from 'yaml';
-import {
-  ACTUAL_UPSTREAM,
-  cleanupTmpDirs,
-  mkTmp,
-  runProcess,
-  write,
-} from './cli-test-support';
+import { cleanupTmpDirs, mkTmp, runProcess, write } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 afterEach(cleanupTmpDirs);
 

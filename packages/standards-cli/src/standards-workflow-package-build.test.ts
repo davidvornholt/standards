@@ -6,13 +6,13 @@ import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   runProcess,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
 const BUILD_STEP = 'Build the Nix packages and their source check';
