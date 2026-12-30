@@ -192,10 +192,12 @@ export const staleRuns = (
 export const hasResult = (check: Check): boolean =>
   check.conclusion !== 'SKIPPED' && check.conclusion !== 'CANCELLED';
 
+// Whether a check finished without passing, cancelled ones included.
+export const isUnsuccessful = (check: Check): boolean =>
+  check.status === 'COMPLETED' && !GREEN.has(check.conclusion ?? '');
+
 export const isFailure = (check: Check): boolean =>
-  check.status === 'COMPLETED' &&
-  check.conclusion !== 'CANCELLED' &&
-  !GREEN.has(check.conclusion ?? '');
+  isUnsuccessful(check) && check.conclusion !== 'CANCELLED';
 
 // Whether a failed check shares its workflow's name with another run that is
 // still running or has a result, which could replace it.
