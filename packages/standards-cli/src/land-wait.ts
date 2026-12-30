@@ -24,7 +24,7 @@ import {
   viewPr,
 } from './land-context';
 import { requiredChecks } from './land-required-checks';
-import { unsettledRuns } from './land-runs';
+import { runStates } from './land-runs';
 
 const POLL_FIELDS =
   'state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,statusCheckRollup,updatedAt,labels';
@@ -123,14 +123,18 @@ const readPoll = (
     workflows: workflowRuns(context, polled, rollup, state.workflows),
   });
   // Only checks that look settled need the runs, so most polls skip them.
-  const running =
+  const runs =
     !request.noWait &&
     quiet &&
     rolledUp.pending.length === 0 &&
     rolledUp.failed.length === 0
-      ? unsettledRuns(context, repo, { sha: head, branch: pr.headRefName })
-      : [];
-  const checks = { ...rolledUp, pending: [...rolledUp.pending, ...running] };
+      ? runStates(context, repo, { sha: head, branch: pr.headRefName })
+      : { pending: [], failed: [] };
+  const checks = {
+    ...rolledUp,
+    pending: [...rolledUp.pending, ...runs.pending],
+    failed: [...rolledUp.failed, ...runs.failed],
+  };
   const settledBlocked =
     pr.mergeStateStatus === 'BLOCKED' &&
     !request.noWait &&

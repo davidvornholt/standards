@@ -28,9 +28,13 @@ const quality = (status: string, conclusion: string): Record<string, string> =>
   check({ name: 'quality', status, conclusion });
 
 const standards = (fields: Partial<FakeRun> = {}): FakeRun => ({
+  id: 1,
   name: 'Standards',
   event: 'pull_request',
   status: 'queued',
+  conclusion: null,
+  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
+  workflow_id: 7,
   // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   head_branch: 'feature/topic',
   // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
@@ -38,10 +42,15 @@ const standards = (fields: Partial<FakeRun> = {}): FakeRun => ({
   ...fields,
 });
 
+const completed = (
+  conclusion: string,
+  fields: Partial<FakeRun> = {},
+): FakeRun => standards({ status: 'completed', conclusion, ...fields });
+
 // A run that completed a moment ago.
-const justCompleted = (): FakeRun =>
+const justCompleted = (conclusion: string): FakeRun =>
   // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
-  standards({ status: 'completed', updated_at: new Date().toISOString() });
+  completed(conclusion, { updated_at: new Date().toISOString() });
 
 const runLookups = (): number =>
   calls(fixture, 'api').filter((call) => call[1]?.includes('/actions/runs?'))
@@ -68,11 +77,11 @@ describe('standards land while a workflow run on the head is unfinished', () => 
     expect(mergeCalls(fixture)).toEqual([]);
   });
 
-  it('merges once the run completes', () => {
+  it('merges as soon as the run succeeds', () => {
     Object.assign(fixture.pr, { statusCheckRollup: [sync] });
     fixture.github.workflowRuns = [
       [standards({ status: 'in_progress' })],
-      [standards({ status: 'completed' })],
+      [justCompleted('success')],
     ];
     const result = land(fixture, ['123']);
     expect(result.status, result.stderr).toBe(0);
@@ -93,7 +102,7 @@ describe('standards land while a workflow run on the head is unfinished', () => 
         },
       ],
     });
-    fixture.github.workflowRuns = [[standards()], [justCompleted()]];
+    fixture.github.workflowRuns = [[standards()], [justCompleted('failure')]];
     const result = land(fixture, ['123']);
     expect(result.status, result.stdout).toBe(1);
     expect(result.stderr).toContain('Not merging PR #123: quality failed');
@@ -111,7 +120,7 @@ describe('standards land while a workflow run on the head is unfinished', () => 
         },
       ],
     });
-    fixture.github.workflowRuns = [[justCompleted()]];
+    fixture.github.workflowRuns = [[justCompleted('failure')]];
     const result = land(fixture, ['123']);
     expect(result.status, result.stdout).toBe(1);
     expect(result.stderr).toContain('Not merging PR #123: quality failed');
@@ -139,5 +148,50 @@ describe('standards land while a workflow run on the head is unfinished', () => 
     expect(result.status, result.stderr).toBe(0);
     expect(mergeCalls(fixture)).toEqual([mergeCall(fixture)]);
     expect(runLookups()).toBe(0);
+  });
+});
+
+describe('standards land after a run that failed without a check', () => {
+  it.each([
+    ['startup_failure', 'startup failure'],
+    ['action_required', 'action required'],
+    ['cancelled', 'cancelled'],
+  ])(
+    'refuses a run that ended with %s and shows no check',
+    (conclusion, shown) => {
+      Object.assign(fixture.pr, { statusCheckRollup: [sync] });
+      fixture.github.workflowRuns = [[completed(conclusion)]];
+      const result = land(fixture, ['123']);
+      expect(result.status, result.stdout).toBe(1);
+      expect(result.stderr).toContain(
+        `Not merging PR #123: Standards (${shown}) failed`,
+      );
+      expect(mergeCalls(fixture)).toEqual([]);
+    },
+  );
+
+  it('merges past a cancelled run that a newer run of its workflow replaced', () => {
+    Object.assign(fixture.pr, { statusCheckRollup: [sync] });
+    fixture.github.workflowRuns = [
+      [completed('success', { id: 2 }), completed('cancelled')],
+    ];
+    const result = land(fixture, ['123']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(mergeCalls(fixture)).toEqual([mergeCall(fixture)]);
+  });
+
+  it("doesn't let a run of another workflow or event replace a cancelled one", () => {
+    Object.assign(fixture.pr, { statusCheckRollup: [sync] });
+    fixture.github.workflowRuns = [
+      [
+        // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
+        completed('success', { id: 3, workflow_id: 8 }),
+        completed('success', { id: 2, event: 'push' }),
+        completed('cancelled'),
+      ],
+    ];
+    const result = land(fixture, ['123']);
+    expect(result.status, result.stdout).toBe(1);
+    expect(mergeCalls(fixture)).toEqual([]);
   });
 });
