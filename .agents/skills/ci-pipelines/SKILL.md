@@ -7,7 +7,7 @@ description: Use when adding or changing continuous integration, GitHub Actions 
 
 CI fails closed. A step that can't establish what it relies on, such as a diff, a signature, or a gate result, takes the full path or fails the run.
 
-Keep CI fast, because agents and the user wait for it on every pull request. When you add or change a workflow, measure a real run and remove what makes it slow without dropping a check.
+Keep CI fast, because agents and the user wait for it on every pull request. When you add or change a workflow, measure a real run and optimize it without dropping a check.
 
 Reference external actions by their major-version tag, such as `actions/checkout@v7`, not by commit SHA. The owner accepts the risk that a tag is retargeted, so don't propose SHA pins.
 
