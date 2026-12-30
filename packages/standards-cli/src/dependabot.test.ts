@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { ACTUAL_UPSTREAM } from './cli-test-support';
 import {
   DEPENDABOT_FILE,
   DEPENDABOT_LOCAL_MARKER,
@@ -10,6 +9,7 @@ import {
   inspectDependabot,
 } from './dependabot';
 import { splitManaged } from './own-part';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 import { joinParts } from './split-file';
 
 const HEAD = [

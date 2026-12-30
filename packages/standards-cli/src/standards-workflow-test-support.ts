@@ -4,13 +4,8 @@
 
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ACTUAL_UPSTREAM,
-  mkTmp,
-  runProcess,
-  write,
-  yamlRunScript,
-} from './cli-test-support';
+import { mkTmp, runProcess, write, yamlRunScript } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 export const WORKFLOW = join(
   ACTUAL_UPSTREAM,

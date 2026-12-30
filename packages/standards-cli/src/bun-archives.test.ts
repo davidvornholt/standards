@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACTUAL_UPSTREAM, yamlRunScript } from './cli-test-support';
+import { yamlRunScript } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 type BunArchive = {
   readonly asset: string;

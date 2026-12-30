@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { parse } from 'yaml';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   type RunResult,
@@ -16,6 +15,7 @@ import {
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
 const SUMMARY_STEP = 'Summarize Turbo tasks';

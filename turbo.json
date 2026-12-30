@@ -22,7 +22,7 @@
     "transit": {
       "dependsOn": ["^transit"]
     },
-    "@davidvornholt/standards#test": {
+    "@davidvornholt/standards#test:repository": {
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",

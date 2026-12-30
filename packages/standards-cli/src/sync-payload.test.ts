@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ACTUAL_UPSTREAM,
   AGENTS_PARTS,
   cleanupTmpDirs,
   mkTmp,
@@ -10,6 +9,7 @@ import {
   writeSyncManifest,
 } from './cli-test-support';
 import { splitAgents } from './own-part';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 import { composeAgents, loadManifest, parseManifest } from './sync-payload';
 
 afterEach(cleanupTmpDirs);

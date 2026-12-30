@@ -6,9 +6,10 @@
 import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACTUAL_UPSTREAM, manifestPaths } from './cli-test-support';
+import { manifestPaths } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
-const TEST_TASK = '@davidvornholt/standards#test';
+const TEST_TASK = '@davidvornholt/standards#test:repository';
 const ROOT_TOKEN = '$TURBO_ROOT$/';
 
 const readJson = (relativePath: string): unknown =>
@@ -66,7 +67,7 @@ const covers = (root: string, path: string): boolean =>
   root === path || path.startsWith(`${root}/`);
 
 describe('canonical payload as a test input', () => {
-  it('declares every managed path in the standards test task inputs', () => {
+  it('declares every managed path in the repository test task inputs', () => {
     const roots = rootedInputs().map(inputRoot);
     const uncovered = canonicalPaths().filter(
       (path) => !(path in NARROWED || roots.some((root) => covers(root, path))),

@@ -1,23 +1,30 @@
-// Runs the Nix job's VM test selection against a shallow checkout, as on a
-// runner. The test may be skipped only when the diff provably leaves every
-// path it reads unchanged.
+// Runs the workflow's selections of Nix work against a shallow checkout, as on
+// a runner. Work may be skipped only when the diff provably leaves every path it
+// reads unchanged.
 
 import { afterEach, describe, expect, it } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   runProcess,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
-const SELECT_STEP = 'Select app-release VM test';
+const VM_TEST_STEP = 'Select app-release VM test';
+const NIX_CHECKS_STEP = 'Select the Nix checks';
 const SHA_LENGTH = 40;
 const BASE_FILES = [
   'flake.nix',
@@ -27,6 +34,7 @@ const BASE_FILES = [
   '.github/workflows/standards.yml',
   '.github/workflows/standards-sync.yml',
   '.agents/skills/prs/SKILL.md',
+  'packages/standards-cli/README.md',
 ];
 
 const git = (cwd: string, ...args: Array<string>): string =>
@@ -38,7 +46,11 @@ const git = (cwd: string, ...args: Array<string>): string =>
 
 afterEach(cleanupTmpDirs);
 
-const select = (change: (work: string) => void, base?: string) => {
+const select = (
+  step: string,
+  change: (work: string) => void,
+  base?: string,
+) => {
   const root = mkTmp('vm-test-selection-');
   const remote = join(root, 'remote.git');
   const work = join(root, 'work');
@@ -64,7 +76,7 @@ const select = (change: (work: string) => void, base?: string) => {
   const result = runProcess(
     'bash',
     checkout,
-    ['-c', yamlRunScript(WORKFLOW, SELECT_STEP)],
+    ['-c', yamlRunScript(WORKFLOW, step)],
     {
       ...process.env,
       ...Object.fromEntries([
@@ -119,24 +131,79 @@ describe('Nix job app-release VM test selection', () => {
       edit('.agents/skills/prs/SKILL.md', 'nix/app-release/vm-test.py'),
     ],
   ])('for %s, reports selected=%s', (_label, selected, change) => {
-    const { output, result } = select(change);
+    const { output, result } = select(VM_TEST_STEP, change);
 
     expect(result.status).toBe(0);
     expect(output).toBe(`selected=${selected}\n`);
   });
+});
 
+describe('Nix checks selection', () => {
+  it.each([
+    [
+      'documents that Nix never reads',
+      'false',
+      edit(
+        '.agents/skills/prs/SKILL.md',
+        'AGENTS.md',
+        'README.md',
+        'agents-md/bun.md',
+        'docs/operations.md',
+      ),
+    ],
+    [
+      'a deleted skill',
+      'false',
+      (work: string) => rmSync(join(work, '.agents/skills/prs/SKILL.md')),
+    ],
+    ['an identical tree', 'true', () => undefined],
+    ["a skill's script", 'true', edit('.agents/skills/prs/run.sh')],
+    [
+      'a document inside a package',
+      'true',
+      edit('packages/standards-cli/README.md'),
+    ],
+    [
+      'a derivation beside documents',
+      'true',
+      edit('AGENTS.md', 'nix/standards-cli.nix'),
+    ],
+    [
+      'a derivation renamed to a document',
+      'true',
+      (work: string) => {
+        mkdirSync(join(work, 'docs'));
+        renameSync(
+          join(work, 'nix/standards-cli.nix'),
+          join(work, 'docs/standards-cli.md'),
+        );
+      },
+    ],
+  ])('for %s, reports needed=%s', (_label, needed, change) => {
+    const { output, result } = select(NIX_CHECKS_STEP, change);
+
+    expect(result.status).toBe(0);
+    expect(output).toBe(`needed=${needed}\n`);
+  });
+});
+
+describe.each([
+  [VM_TEST_STEP, 'selected=true\n'],
+  [NIX_CHECKS_STEP, 'needed=true\n'],
+])('%s without a usable base', (step, expected) => {
   it.each([
     ['no base', ''],
     ['a malformed base', 'main'],
     ['a base the remote does not have', 'f'.repeat(SHA_LENGTH)],
     ['the all-zero base of a new branch', '0'.repeat(SHA_LENGTH)],
-  ])('selects the test for %s', (_label, base) => {
+  ])('selects the work for %s', (_label, base) => {
     const { output, result } = select(
+      step,
       edit('.agents/skills/prs/SKILL.md'),
       base,
     );
 
     expect(result.status).toBe(0);
-    expect(output).toBe('selected=true\n');
+    expect(output).toBe(expected);
   });
 });

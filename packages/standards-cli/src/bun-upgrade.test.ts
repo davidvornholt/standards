@@ -8,12 +8,12 @@ import { readFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { runBunUpgrade, type UpgradeHttp } from './bun-upgrade';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const PINNED_FILES = [
   'package.json',

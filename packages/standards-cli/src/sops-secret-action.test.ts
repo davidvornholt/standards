@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { parse as parseYaml } from 'yaml';
-import { cleanupTmpDirs, SOPS_ACTION, yamlRunScript } from './cli-test-support';
+import { cleanupTmpDirs, yamlRunScript } from './cli-test-support';
+import { SOPS_ACTION } from './repository-test-support';
 import {
   createSopsActionRunner,
   type SopsActionOptions,

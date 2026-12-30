@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { parse as parseYaml } from 'yaml';
-import { ACTUAL_UPSTREAM } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 type WorkflowStep = {
   readonly env?: Readonly<Record<string, string>>;

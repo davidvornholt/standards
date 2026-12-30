@@ -1,13 +1,13 @@
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  ACTUAL_UPSTREAM,
   mkTmp,
   type RunResult,
   runProcess,
   write,
   yamlRunScript,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 export const AUTO_MERGE = join(
   ACTUAL_UPSTREAM,

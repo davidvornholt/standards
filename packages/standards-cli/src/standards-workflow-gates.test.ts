@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { parse } from 'yaml';
-import { ACTUAL_UPSTREAM, runProcess, yamlRunScript } from './cli-test-support';
+import { runProcess, yamlRunScript } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
 const AGGREGATE_STEP = 'Require all standards gates';
@@ -295,6 +296,7 @@ describe('check aggregator reuse', () => {
           ['EVENT_NAME', 'pull_request'],
           ['IS_SOURCE_REPOSITORY', 'false'],
           ['NIX_DISCOVERY_RESULT', 'skipped'],
+          ['NIX_NEEDED', ''],
           ['NIX_RESULT', 'skipped'],
           ['QUALITY_RESULT', 'success'],
           ['REUSE_PROVEN', ''],
@@ -336,6 +338,7 @@ describe('check aggregator reuse', () => {
           ['EVENT_NAME', testCase.eventName],
           ['IS_SOURCE_REPOSITORY', testCase.isSourceRepository],
           ['NIX_DISCOVERY_RESULT', nixResult],
+          ['NIX_NEEDED', ''],
           ['NIX_RESULT', nixResult],
           ['QUALITY_RESULT', testCase.qualityResult],
           ['REUSE_PROVEN', testCase.reuseProven],
@@ -358,6 +361,7 @@ describe('check aggregator reuse', () => {
             ['EVENT_NAME', 'push'],
             ['IS_SOURCE_REPOSITORY', 'true'],
             ['NIX_DISCOVERY_RESULT', nixResult],
+            ['NIX_NEEDED', ''],
             ['NIX_RESULT', nixResult],
             ['QUALITY_RESULT', 'skipped'],
             ['REUSE_PROVEN', 'true'],

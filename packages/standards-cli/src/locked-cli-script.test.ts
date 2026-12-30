@@ -14,13 +14,13 @@ import {
 import { join } from 'node:path';
 import process from 'node:process';
 import {
-  ACTUAL_UPSTREAM,
   cleanupTmpDirs,
   mkTmp,
   type RunResult,
   runProcess,
   write,
 } from './cli-test-support';
+import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 afterEach(cleanupTmpDirs);
 

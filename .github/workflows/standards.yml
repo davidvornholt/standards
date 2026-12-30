@@ -1119,6 +1119,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
+      needed: ${{ steps.checks.outputs.needed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -1132,6 +1133,28 @@ jobs:
           matrix=$(jq -cer --slurpfile manifest package.json -f nix/bun-system-matrix.jq nix/bun-archives.json)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
+      # The Nix jobs take as long as the quality job, and these documents can't
+      # change what they build or check. A base that can't be fetched or diffed, or
+      # an empty diff, selects them.
+      - name: Select the Nix checks
+        id: checks
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] &&
+            git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" &&
+            changed=$(git diff --name-only --no-renames "$BASE_SHA" HEAD --) &&
+            [ -n "$changed" ]; then
+            status=0
+            grep -Evq '^((AGENTS|README)\.md|(agents-md|docs|\.agents/skills)/.+\.md)$' <<<"$changed" || status=$?
+            if [ "$status" -eq 1 ]; then
+              needed=false
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
   # A job's implicit `success()` fails when any ancestor was skipped, and
   # `reuse` is skipped on every pull request, so this job gates on its
   # discovery result explicitly.
@@ -1140,7 +1163,8 @@ jobs:
     if: >-
       github.repository == 'davidvornholt/standards' &&
       !cancelled() &&
-      needs.nix-discovery.result == 'success'
+      needs.nix-discovery.result == 'success' &&
+      needs.nix-discovery.outputs.needed != 'false'
     needs: nix-discovery
     strategy:
       fail-fast: false
@@ -1326,6 +1350,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           IS_SOURCE_REPOSITORY: ${{ github.repository == 'davidvornholt/standards' }}
           NIX_DISCOVERY_RESULT: ${{ needs.nix-discovery.result }}
+          NIX_NEEDED: ${{ needs.nix-discovery.outputs.needed }}
           NIX_RESULT: ${{ needs.nix.result }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           REUSE_PROVEN: ${{ needs.reuse.outputs.proven }}
@@ -1366,7 +1391,12 @@ jobs:
             echo "::error::The browser suites did not all succeed (browser-suites=$BROWSER_PLAN_RESULT, browser-suite=$BROWSER_RESULT)"
             exit 1
           fi
-          if [ "$NIX_DISCOVERY_RESULT" != "$expected_nix_result" ] || [ "$NIX_RESULT" != "$expected_nix_result" ]; then
-            echo "::error::Nix gates did not match the repository mode (is-source-repository=$IS_SOURCE_REPOSITORY, expected=$expected_nix_result, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT)"
+          expected_discovery_result=$expected_nix_result
+          if [ "$expected_discovery_result" = success ] && [ "$NIX_NEEDED" = false ]; then
+            echo "::notice::Skipped the Nix jobs, because only documents that can't affect them changed"
+            expected_nix_result=skipped
+          fi
+          if [ "$NIX_DISCOVERY_RESULT" != "$expected_discovery_result" ] || [ "$NIX_RESULT" != "$expected_nix_result" ]; then
+            echo "::error::Nix gates did not match the repository mode (is-source-repository=$IS_SOURCE_REPOSITORY, needed=$NIX_NEEDED, expected=$expected_nix_result, nix-discovery=$NIX_DISCOVERY_RESULT, nix=$NIX_RESULT)"
             exit 1
           fi
