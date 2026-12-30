@@ -196,10 +196,14 @@ describe('standards land after a run that failed without a check', () => {
     expect(mergeCalls(fixture)).toEqual([]);
   });
 
-  it("doesn't let a run that skipped its jobs replace a failed one", () => {
+  it("doesn't let a skipped run or a cancelled one before it replace a failed one", () => {
     Object.assign(fixture.pr, { statusCheckRollup: [sync] });
     fixture.github.workflowRuns = [
-      [completed('skipped', { id: 2 }), completed('startup_failure')],
+      [
+        completed('skipped', { id: 3 }),
+        completed('cancelled', { id: 2 }),
+        completed('startup_failure'),
+      ],
     ];
     const result = land(fixture, ['123']);
     expect(result.status, result.stdout).toBe(1);

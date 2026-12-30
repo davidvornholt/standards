@@ -53,8 +53,8 @@ export type RunStates = {
 };
 
 // Whether a newer run of the same workflow and event counts instead of one that
-// didn't succeed. A run that skipped all its jobs replaces a cancelled run, as
-// for checks, but says nothing about what failed.
+// didn't succeed. A run that was skipped or cancelled replaces a cancelled run,
+// as for checks, but says nothing about what failed.
 const isReplaced = (
   ended: WorkflowRun,
   runs: ReadonlyArray<WorkflowRun>,
@@ -64,7 +64,8 @@ const isReplaced = (
       other.id > ended.id &&
       other.workflow_id === ended.workflow_id &&
       other.event === ended.event &&
-      (ended.conclusion === 'cancelled' || other.conclusion !== 'skipped'),
+      (ended.conclusion === 'cancelled' ||
+        !(other.conclusion === 'skipped' || other.conclusion === 'cancelled')),
   );
 
 export const runStates = (
