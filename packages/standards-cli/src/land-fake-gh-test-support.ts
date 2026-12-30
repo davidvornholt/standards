@@ -95,9 +95,13 @@ export type FakeGithub = {
 };
 
 export type FakeRun = {
+  readonly id: number;
   readonly name: string;
   readonly event: string;
   readonly status: string;
+  readonly conclusion: string | null;
+  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
+  readonly workflow_id: number;
   // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly head_branch: string;
   // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
