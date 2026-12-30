@@ -1,7 +1,7 @@
 ## Architecture
 
-- App code lives in `apps/*`. Business logic belongs in `src/features/<domain>` and app-wide infrastructure in `src/shared`. Code used by one app stays in that app unless it has an intentional shared contract.
-- Shared code lives in `packages/*`, by default as `src/<capability>.ts(x)` with colocated tests, and with deeper folders only when the capability needs them.
+- App code lives in `apps/*`. Code for one domain belongs in `src/features/<domain>`, and code that several features need in `src/shared`. Code used by one app stays in that app unless it has an intentional shared contract.
+- Shared code lives in `packages/*`.
 - Package names use the project alias `@<actual-project-name>/<package-name>`. Canonical packages use `@davidvornholt` and change in the standards repository.
 
 ## Workspace scripts
