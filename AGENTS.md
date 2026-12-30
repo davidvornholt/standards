@@ -66,4 +66,4 @@ Let the `Bun upgrade` workflow raise Bun. For a manual run, use `bun standards b
 
 ### Skill descriptions
 
-A skill's `description` is loaded into every session, so it says only when to use the skill, such as `Use when opening an issue or changing its title or description.` What the skill does belongs in its body.
+A skill's `description` is loaded into every session, so it says only when to use the skill, such as `Use when opening an issue or changing its title or description.` What the skill does belongs in its body. This sentence only measures CI.
