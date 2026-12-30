@@ -3,6 +3,7 @@ import process from 'node:process';
 import { cleanupTmpDirs } from './cli-test-support';
 import type { FakeRun } from './land-fake-gh-test-support';
 import {
+  CI,
   calls,
   check,
   createLand,
@@ -193,5 +194,38 @@ describe('standards land after a run that failed without a check', () => {
     const result = land(fixture, ['123']);
     expect(result.status, result.stdout).toBe(1);
     expect(mergeCalls(fixture)).toEqual([]);
+  });
+
+  it("doesn't let a run that skipped its jobs replace a failed one", () => {
+    Object.assign(fixture.pr, { statusCheckRollup: [sync] });
+    fixture.github.workflowRuns = [
+      [completed('skipped', { id: 2 }), completed('startup_failure')],
+    ];
+    const result = land(fixture, ['123']);
+    expect(result.status, result.stdout).toBe(1);
+    expect(mergeCalls(fixture)).toEqual([]);
+  });
+
+  it("merges past a failed run whose check an older run's rerun replaced", () => {
+    fixture.github.runFiles = { '1': CI, '2': CI, '3': CI };
+    Object.assign(fixture.pr, {
+      statusCheckRollup: [
+        check({ name: 'sync', run: 3 }),
+        {
+          ...check({ name: 'quality', run: 1 }),
+          startedAt: '2020-01-01T02:00:00Z',
+        },
+        {
+          ...check({ name: 'quality', conclusion: 'FAILURE', run: 2 }),
+          startedAt: '2020-01-01T01:00:00Z',
+        },
+      ],
+    });
+    fixture.github.workflowRuns = [
+      [completed('failure', { id: 2 }), completed('success', { id: 1 })],
+    ];
+    const result = land(fixture, ['123']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(mergeCalls(fixture)).toEqual([mergeCall(fixture)]);
   });
 });

@@ -128,7 +128,7 @@ const readPoll = (
     quiet &&
     rolledUp.pending.length === 0 &&
     rolledUp.failed.length === 0
-      ? runStates(context, repo, { sha: head, branch: pr.headRefName })
+      ? runStates(context, repo, { sha: head, branch: pr.headRefName }, rollup)
       : { pending: [], failed: [] };
   const checks = {
     ...rolledUp,

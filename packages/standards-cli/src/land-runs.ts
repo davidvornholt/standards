@@ -6,16 +6,17 @@
 //
 // The checks are read before the runs, so a run that finished in between may
 // have reported checks they lack. The run's own conclusion settles that: a run
-// that succeeded has no failed check to miss, so land needn't read again. land
-// lists the runs only while the pull request shows no failed check, so for a
-// run that just ended otherwise it reads the checks again.
+// that succeeded has no failed check to miss, so land needn't read again. For a
+// run that just ended otherwise, land reads the checks again until they show why.
 
+import { type Check, isUnsuccessful } from './land-checks';
 import {
   GREEN,
   type LandContext,
   QUIET_SECONDS,
   type Repository,
   run,
+  runIdOf,
   secondsToMs,
   timestamp,
 } from './land-context';
@@ -51,10 +52,26 @@ export type RunStates = {
   readonly failed: ReadonlyArray<string>;
 };
 
+// Whether a newer run of the same workflow and event counts instead of one that
+// didn't succeed. A run that skipped all its jobs replaces a cancelled run, as
+// for checks, but says nothing about what failed.
+const isReplaced = (
+  ended: WorkflowRun,
+  runs: ReadonlyArray<WorkflowRun>,
+): boolean =>
+  runs.some(
+    (other) =>
+      other.id > ended.id &&
+      other.workflow_id === ended.workflow_id &&
+      other.event === ended.event &&
+      (ended.conclusion === 'cancelled' || other.conclusion !== 'skipped'),
+  );
+
 export const runStates = (
   context: LandContext,
   repo: Repository,
   head: { readonly sha: string; readonly branch: string },
+  rollup: ReadonlyArray<Check>,
 ): RunStates => {
   const runs = run(context, 'gh', [
     'api',
@@ -71,25 +88,24 @@ export const runStates = (
         PR_EVENTS.has(workflowRun.event ?? '') &&
         workflowRun.head_branch === head.branch,
     );
+  // The rules in land-check-states.ts already judged the checks of these runs.
+  const reported = new Set(
+    rollup.filter(isUnsuccessful).map((check) => runIdOf(check.detailsUrl)),
+  );
   const settledBefore = Date.now() - secondsToMs(QUIET_SECONDS);
   const pending = new Set<string>();
   const failed = new Set<string>();
   for (const workflowRun of runs) {
-    const { id, status } = workflowRun;
     const name = workflowRun.name || 'unnamed workflow';
     const conclusion = workflowRun.conclusion ?? '';
-    if (status !== 'completed') {
+    if (workflowRun.status !== 'completed') {
       pending.add(name);
-    } else if (!GREEN.has(conclusion.toUpperCase())) {
-      const replaced = runs.some(
-        (other) =>
-          other.id > id &&
-          other.workflow_id === workflowRun.workflow_id &&
-          other.event === workflowRun.event,
-      );
+    } else if (
+      !(GREEN.has(conclusion.toUpperCase()) || reported.has(workflowRun.id))
+    ) {
       if (timestamp(workflowRun.updated_at) > settledBefore) {
         pending.add(name);
-      } else if (!replaced) {
+      } else if (!isReplaced(workflowRun, runs)) {
         failed.add(`${name} (${conclusion.replaceAll('_', ' ')})`);
       }
     }
