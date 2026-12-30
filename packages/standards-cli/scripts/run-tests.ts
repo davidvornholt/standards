@@ -8,7 +8,6 @@
 // tests by hand.
 
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 import { testFiles } from '../src/test-groups';
@@ -18,14 +17,13 @@ const [, , group] = process.argv;
 if (group !== 'package' && group !== 'repository') {
   throw new Error('Usage: bun scripts/run-tests.ts package|repository');
 }
-const source = join(packageRoot, 'src');
-const files = testFiles(source, readdirSync(source))[group];
+const files = testFiles(packageRoot)[group];
 if (files.length === 0) {
   throw new Error(`The ${group} group has no tests.`);
 }
 const { status } = spawnSync(
   'bun',
-  ['test', '--parallel', ...files.map((file) => `./src/${file}`)],
+  ['test', '--parallel', ...files.map((file) => `./${file}`)],
   { cwd: packageRoot, stdio: 'inherit' },
 );
 process.exitCode = status ?? 1;

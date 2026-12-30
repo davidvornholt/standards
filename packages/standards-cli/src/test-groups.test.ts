@@ -7,31 +7,43 @@ afterEach(cleanupTmpDirs);
 it('puts a test in the repository group when a module it loads leaves the package', () => {
   const root = mkTmp('test-groups-');
   const files = {
-    'plain.test.ts': "import './helper';\nimport 'node:fs';",
-    'helper.ts':
-      "const cli = join(import.meta.dir, 'cli.ts');\nconst up = '../../etc';",
-    'reads.test.ts':
-      "const root = join(\n  import.meta.dir,\n  '../../..',\n);",
-    'url.test.ts': "const file = new URL('../../../x', import.meta.url);",
-    'indirect.test.ts': "import { a } from './middle';\na();",
-    'middle.ts': "export { a } from './root.ts';",
-    'root.ts': "export const a = () => join(import.meta.dir, '../..');",
-    'lazy.test.ts': "await import('./root');",
-    'outside.test.ts': "import { b } from '../../outside';\nb();",
+    'scripts/plain.test.ts': "import '../src/helper';",
+    'src/nested/plain.spec.ts': "import '../helper';\nimport 'node:fs';",
+    'src/helper.ts': "const cli = join(import.meta.dir, '../package.json');",
+    'src/text.test.ts': "expect(refuses('../../etc/passwd')).toBe(true);",
+    'src/reads.test.ts': "join(\n  import.meta.dir,\n  '../../..',\n);",
+    'src/split.test.ts': "join(import.meta.dir, '..', '..', 'x');",
+    'src/later.test.ts':
+      "const here = import.meta.dirname;\njoin(here, '../..');",
+    'src/url.test.ts': "new URL('../../../x', import.meta.url);",
+    'src/cwd.test.ts': "join(process.cwd(), '../..');",
+    'src/indirect.test.ts': "import { a } from './middle';\na();",
+    'src/middle.ts': "export { a } from './root.ts';",
+    'src/root.ts': "export const a = join(import.meta.dir, '../..');",
+    'src/lazy.test.ts': "await import('./root');",
+    'src/outside.test.ts': "import { b } from '../../outside';\nb();",
+    'node_modules/dependency/a.test.ts': '',
   };
-  for (const [name, content] of Object.entries(files)) {
-    write(root, `packages/cli/src/${name}`, content);
+  for (const [path, content] of Object.entries(files)) {
+    write(root, `packages/cli/${path}`, content);
   }
   write(root, 'packages/outside.ts', 'export const b = 1;');
 
-  expect(testFiles(`${root}/packages/cli/src`, Object.keys(files))).toEqual({
-    package: ['plain.test.ts'],
+  expect(testFiles(`${root}/packages/cli`)).toEqual({
+    package: [
+      'scripts/plain.test.ts',
+      'src/nested/plain.spec.ts',
+      'src/text.test.ts',
+    ],
     repository: [
-      'indirect.test.ts',
-      'lazy.test.ts',
-      'outside.test.ts',
-      'reads.test.ts',
-      'url.test.ts',
+      'src/cwd.test.ts',
+      'src/indirect.test.ts',
+      'src/later.test.ts',
+      'src/lazy.test.ts',
+      'src/outside.test.ts',
+      'src/reads.test.ts',
+      'src/split.test.ts',
+      'src/url.test.ts',
     ],
   });
 });

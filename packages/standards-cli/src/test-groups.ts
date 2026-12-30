@@ -1,16 +1,20 @@
 // Sorts this package's tests by whether they can read the repository outside
 // the package. See scripts/run-tests.ts.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
 export type TestGroup = 'package' | 'repository';
 
-const TEST_FILE = /\.test\.ts$/u;
-// A path built from the module's own location that climbs two directories. The
-// modules lie in src, so it leaves the package.
-const CLIMBS_OUT =
-  /import\.meta\.(?:dir|dirname|url|path)\b[^;]*?\.\.\/\.\.|\bnew URL\(\s*['"`]\.\.\/\.\.[^;]*?import\.meta\b/u;
+// The test files that `bun test` finds by itself.
+const TEST_FILE = /[._](?:test|spec)\.[cm]?[jt]sx?$/u;
+// A module that knows where it lies and climbs two directories anywhere, which
+// leaves the package from src and scripts. It needn't be one path expression,
+// so a module that only mentions such a path counts too. That costs a rerun,
+// while missing one would let a stale result pass.
+const KNOWS_ITS_PLACE =
+  /\bimport\.meta\.(?:dir|dirname|file|filename|path|url)\b|\bprocess\.cwd\(/u;
+const CLIMBS_TWICE = /\.\.(?:\/|['"`]\s*,\s*['"`])\.\./u;
 // The specifier of each relative import, re-export and dynamic import.
 const RELATIVE_IMPORT = /\b(?:from|import)\s*\(?\s*['"](?<path>\.[^'"]+)['"]/gu;
 
@@ -38,7 +42,7 @@ const readsRepository = (
   }
   const source = readFileSync(file, 'utf8');
   return (
-    CLIMBS_OUT.test(source) ||
+    (KNOWS_ITS_PLACE.test(source) && CLIMBS_TWICE.test(source)) ||
     [...source.matchAll(RELATIVE_IMPORT)]
       .map((match) => match.groups?.path ?? '')
       .some((path) => {
@@ -48,18 +52,21 @@ const readsRepository = (
   );
 };
 
+// Every test file below the package's root, by its path from there.
 export const testFiles = (
   root: string,
-  names: ReadonlyArray<string>,
 ): Record<TestGroup, ReadonlyArray<string>> => {
-  const tests = names
-    .filter((name) => TEST_FILE.test(name))
+  const tests = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter(
+      (path) =>
+        TEST_FILE.test(path) && !path.split('/').includes('node_modules'),
+    )
     .sort((a, b) => a.localeCompare(b));
   const repository = new Set(
-    tests.filter((name) => readsRepository(root, join(root, name), new Set())),
+    tests.filter((path) => readsRepository(root, join(root, path), new Set())),
   );
   return {
-    package: tests.filter((name) => !repository.has(name)),
+    package: tests.filter((path) => !repository.has(path)),
     repository: [...repository],
   };
 };
