@@ -24,4 +24,6 @@ Use sentence case for reader-facing text, including Markdown headings.
 
 In the user's own repositories, write READMEs and repository descriptions in the first person. Instructions for agents say "the user".
 
+Write a README for people who wonder what the project is: what it does, what makes it interesting, a picture when there is something to see, and a few lines on how to try it. They leave setup and programming to agents, so keep the code's structure, checks, development, and maintenance out of it. Write down what an agent couldn't find out from the code in a comment where it applies, or in `docs/` when it belongs to no single place.
+
 Don't hard-wrap Markdown prose.
