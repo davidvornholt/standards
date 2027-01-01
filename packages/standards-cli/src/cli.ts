@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import process from 'node:process';
 import { raiseSyncedBunPins, runBunCommand } from './bun-command';
-import { bunfigProblems } from './bunfig';
+import { BUNFIG_FILE, bunfigProblems } from './bunfig';
 import { syncContainerWorkspaceCopies } from './container-workspaces';
 import { runCredsCommand } from './creds-commands';
 import { dependabotProblems } from './dependabot';
@@ -59,9 +59,9 @@ import {
   assertSafeRelativePath,
   loadManifest,
   type Manifest,
-  ownedByPayload,
   readManifestUpstream,
   readSourceAgents,
+  unselectedBunFiles,
   unsyncedAddons,
   withPayloadPlan,
 } from './sync-payload';
@@ -778,7 +778,8 @@ const unsyncedPayloadProblem = async (
   consumer: string,
   locked: ReadonlyArray<string>,
 ): Promise<string | null> => {
-  if ((await consumerPayload(consumer)) !== 'core') {
+  const policy = await readSyncPolicy(consumer).catch(() => ({}));
+  if (selectedPayload(policy) !== 'core') {
     return null;
   }
   const selects =
@@ -790,7 +791,7 @@ const unsyncedPayloadProblem = async (
     const reason = error instanceof Error ? error.message : String(error);
     return `${selects} sync-standards.json can't show which locked files belong to the Bun payload (${reason}); run \`standards sync\``;
   }
-  const bunFiles = ownedByPayload(manifest, 'bun', locked);
+  const bunFiles = unselectedBunFiles(manifest, selectedAddons(policy), locked);
   return bunFiles.length === 0
     ? null
     : `${selects} sync-standards.lock still holds ${bunFiles.length} Bun payload file(s): ${bunFiles.slice(0, PATH_SAMPLE).join(', ')}; run \`standards sync\` to remove them`;
@@ -810,7 +811,11 @@ const unsyncedAddonProblem = async (
   const addons = selectedAddons(policy);
   try {
     const manifest = await loadManifest(join(consumer, 'sync-standards.json'));
-    const { missing, extra } = unsyncedAddons(manifest, addons, locked);
+    const { missing, extra } = unsyncedAddons(manifest, {
+      payload: selectedPayload(policy),
+      addons,
+      files: locked,
+    });
     const changes = [
       ...missing.map((name) => `add the selected add-on ${name}`),
       ...extra.map((name) => `remove the unselected add-on ${name}`),
@@ -974,6 +979,10 @@ const runDoctor = async (consumer: string): Promise<boolean> => {
   const problems: Array<string> = [];
   if ((await consumerPayload(consumer)) === 'bun') {
     problems.push(...(await bunSeamProblems(consumer)));
+  } else if (
+    Object.hasOwn((await readLock(consumer))?.files ?? {}, BUNFIG_FILE)
+  ) {
+    problems.push(...(await bunfigProblems(consumer)));
   }
 
   // The GitHub settings seam only exists once the canonical declaration has
