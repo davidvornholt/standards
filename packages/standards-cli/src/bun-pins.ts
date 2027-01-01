@@ -1,7 +1,7 @@
 // Raises every Bun pin in a repository to one target version: the
-// `packageManager` and `engines.bun` of its package manifests, `BUN_VERSION`
-// and `bun-version` in container files and YAML, `oven/bun` image tags with
-// their digests, `.bun-version`, and `.tool-versions`. It never lowers a pin,
+// `packageManager`, `engines.bun`, and `@types/bun` of its package manifests,
+// `BUN_VERSION` and `bun-version` in container files and YAML, `oven/bun` image
+// tags with their digests, `.bun-version`, and `.tool-versions`. It never lowers a pin,
 // so a repository that moved ahead of the standards keeps its newer Bun.
 
 import { execFileSync } from 'node:child_process';
@@ -51,6 +51,11 @@ const PACKAGE_MANAGER_FIELD = pattern(
 const ENGINES_FIELD = pattern(
   String.raw`(?<prefix>"engines"\s*:\s*\{[^{}]*?"bun"\s*:\s*"(?:>=)?)(?<version>${VERSION})(?=")`,
 );
+// Every Bun release publishes `@types/bun` under the same version, and the types
+// of an older release miss what the newer one changed.
+const TYPES_DEPENDENCY = pattern(
+  String.raw`(?<prefix>"@types/bun"\s*:\s*"[\^~]?)(?<version>${VERSION})(?=")`,
+);
 const BUN_VERSION_FILE = pattern(
   String.raw`(?<prefix>^\s*)(?<version>${VERSION})(?=\s*$)`,
 );
@@ -68,7 +73,7 @@ export const isContainerFile = (name: string): boolean =>
 const patternsFor = (path: string): ReadonlyArray<Pattern> => {
   const name = basename(path);
   if (name === 'package.json') {
-    return [PACKAGE_MANAGER_FIELD, ENGINES_FIELD];
+    return [PACKAGE_MANAGER_FIELD, ENGINES_FIELD, TYPES_DEPENDENCY];
   }
   if (name === '.bun-version') {
     return [BUN_VERSION_FILE];
