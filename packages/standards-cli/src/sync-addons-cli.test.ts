@@ -218,6 +218,26 @@ describe('an add-on of the Bun payload', () => {
     ]);
   });
 
+  it('keeps its files and the own settings when the payload changes', () => {
+    const up = withBunAddon();
+    const consumer = newConsumer(corePolicy);
+    expect(init(up, consumer).status).toBe(0);
+    write(consumer, 'bunfig.toml', `${SHARED}${OWN}`);
+
+    for (const [policy, hasBunFiles] of [
+      ['{ "addons": ["lint"] }', true],
+      [corePolicy, false],
+    ] as const) {
+      write(consumer, 'sync-standards.local.json', policy);
+      expect(
+        run(consumer, ['sync', '--from', up, '--dir', consumer]).status,
+      ).toBe(0);
+      expect(read(consumer, 'bunfig.toml')).toBe(`${SHARED}${OWN}`);
+      expect(existsSync(join(consumer, 'bun-managed/b.txt'))).toBe(hasBunFiles);
+    }
+    expect(check(consumer).status).toBe(0);
+  });
+
   it.each([['{}'], ['{ "addons": ["lint"] }']])(
     'changes nothing for the Bun payload with the policy %s',
     (policy) => {

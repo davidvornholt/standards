@@ -82,6 +82,17 @@ describe('sync manifest', () => {
       'add-on "extra" of the Bun payload must list only paths of that payload: a',
     ],
     [
+      'two Bun payload add-ons with the same path',
+      manifestWith({
+        core: payload([], []),
+        bun: {
+          ...payload(['a'], []),
+          addons: { one: { paths: ['a'] }, two: { paths: ['a'] } },
+        },
+      }),
+      'paths of Bun payload add-ons must be unique',
+    ],
+    [
       'an add-on name used twice',
       manifestWith(
         {

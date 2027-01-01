@@ -27,9 +27,8 @@ type PayloadManifest = {
 
 // An add-on is a set of managed paths that a consumer opts into by name in
 // sync-standards.local.json, on top of its payload. It has no AGENTS.md part
-// and no seeds: its files are the same in every repository, and the reference
-// that documents it lives in a skill every consumer has. The Bun payload can
-// also offer some of its own paths as an add-on, for repositories on core.
+// and no seeds. The Bun payload can also offer some of its own paths as an
+// add-on, for repositories on core.
 type AddonManifest = {
   readonly paths: ReadonlyArray<string>;
 };
@@ -202,6 +201,10 @@ export const parseManifest = (raw: unknown): Manifest => {
   const ownAddons = parseAddons(raw.addons, 'addons');
   const bunAddons = parseBunAddons(payloads.bun, bun);
   assertUnique([...ownAddons.keys(), ...bunAddons.keys()], 'add-on names');
+  assertUnique(
+    [...bunAddons.values()].flatMap((addon) => addon.paths),
+    'paths of Bun payload add-ons',
+  );
   const managed = [
     ...core.paths,
     ...bun.paths,
