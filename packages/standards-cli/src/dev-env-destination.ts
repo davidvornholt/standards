@@ -88,9 +88,9 @@ const inspectDestination = async (
   if (previous !== null && (!previous.isFile() || previous.isSymbolicLink())) {
     return `${mutation.rel} must be absent or a regular file, not a symlink or other file type`;
   }
-  if (
-    !('content' in mutation || (await matchesDevEnvRemoval(dest, mutation)))
-  ) {
+  if (!(
+    'content' in mutation || (await matchesDevEnvRemoval(dest, mutation))
+  )) {
     return `${mutation.rel} changed after planning`;
   }
   const suffix = randomUUID();

@@ -6,8 +6,8 @@ import {
   cleanupStructureTmps,
   FAKE_ENC,
   newStructureTmp,
-  writeInto as write,
   writeCiSecretsPair,
+  writeInto as write,
 } from './structure-test-support';
 
 afterEach(cleanupStructureTmps);

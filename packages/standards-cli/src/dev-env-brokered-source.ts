@@ -17,18 +17,16 @@ export type BrokeredS3Source = Readonly<{
 }>;
 
 export const parseBrokeredSource = (raw: unknown): BrokeredS3Source | null => {
-  if (
-    !(
-      isRecord(raw) &&
-      Object.keys(raw).length === 2 &&
-      typeof raw.repository === 'string' &&
-      repositoryPattern.test(raw.repository) &&
-      typeof raw.checkout === 'string' &&
-      raw.checkout.trim() === raw.checkout &&
-      raw.checkout.length > 0 &&
-      !raw.checkout.includes('\\')
-    )
-  ) {
+  if (!(
+    isRecord(raw) &&
+    Object.keys(raw).length === 2 &&
+    typeof raw.repository === 'string' &&
+    repositoryPattern.test(raw.repository) &&
+    typeof raw.checkout === 'string' &&
+    raw.checkout.trim() === raw.checkout &&
+    raw.checkout.length > 0 &&
+    !raw.checkout.includes('\\')
+  )) {
     return null;
   }
   return { repository: raw.repository, checkout: raw.checkout };

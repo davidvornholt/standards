@@ -60,7 +60,7 @@ export const preserveRenderedDotenvValues = (
     }
     const [nextIndex] = nextIndexes;
     if (nextIndex !== undefined) {
-      nextLines[nextIndex] = prior[0] as string;
+      nextLines[nextIndex] = prior[0];
     }
   }
   return { ok: true, content: nextLines.join('\n') };

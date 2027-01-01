@@ -72,7 +72,8 @@ export const interposedAncestor = async (
   );
   const entries = await Promise.all(
     prefixes.map(
-      (prefix) => planned.get(prefix) ?? inspectManagedPath(join(root, prefix)),
+      async (prefix) =>
+        planned.get(prefix) ?? (await inspectManagedPath(join(root, prefix))),
     ),
   );
   for (const [index, prefix] of prefixes.entries()) {

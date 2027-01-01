@@ -1,4 +1,4 @@
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: one contract suite whose cases share filesystem fixtures and subprocess helpers.
+/* eslint-disable max-lines -- one contract suite whose cases share filesystem fixtures and subprocess helpers. */
 
 // Black-box integration tests: drive the sync CLI as a subprocess against
 // throwaway temp fixtures and assert its documented status/stdout/stderr.
@@ -24,8 +24,8 @@ import {
   cleanupTmpDirs,
   manifestPaths,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   writeSyncManifest,
   yamlRunScript,
@@ -170,6 +170,13 @@ const INVALID_POLICY_CASES = [
   ],
 ] as const;
 
+const BUNFIG = [
+  '[[fmt.overrides]]',
+  'files = ["*.css"]',
+  '',
+  '# Project-specific settings',
+  '',
+].join('\n');
 const DEPENDABOT = '.github/dependabot.yml';
 const DEPENDABOT_MARKER = '  # Project-specific updates';
 // What sync ships: the source's Dependabot config down to the marker line.
@@ -247,7 +254,7 @@ const run = (cwd: string, args: ReadonlyArray<string>): RunResult =>
 const workflowRunScript = (stepName: string): string =>
   yamlRunScript(SYNC_WORKFLOW, stepName);
 const githubExpression = (expression: string): string =>
-  `${'$'}{{ ${expression} }}`;
+  `\${{ ${expression} }}`;
 const DATABASE_RESOLVER_STEP_NAME = 'Resolve the database endpoint';
 const DATABASE_RESOLVER_ENV = {
   CI_POSTGRES_USER: githubExpression("vars.CI_POSTGRES_USER || 'app'"),
@@ -1091,7 +1098,7 @@ const buildUpstream = (paths: ReadonlyArray<string> = STD_PATHS): string => {
   write(up, 'template/.envrc', 'use flake\n');
   write(up, 'template/flake.nix', '{}\n');
   write(up, 'template/flake.lock', '{}\n');
-  write(up, 'template/biome.jsonc', '{"extends":["./biome.base.jsonc"]}\n');
+  write(up, 'template/bunfig.toml', BUNFIG);
   write(up, DEPENDABOT, `${DEPENDABOT_HEAD}${SOURCE_OWN_UPDATES}`);
   write(
     up,
@@ -1102,7 +1109,7 @@ const buildUpstream = (paths: ReadonlyArray<string> = STD_PATHS): string => {
       scripts: {
         standards: 'bash .agents/skills/standards-sync/scripts/standards.sh',
         check:
-          'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+          'bun run standards check && turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
         'check:fix':
           'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
         ...ROOT_LINT_SCRIPTS,
@@ -1354,13 +1361,9 @@ describe('check', () => {
     );
   });
 
-  it('checks the raw Biome directive contract from the consumer lock', () => {
+  it('rejects a managed file that turns a lint rule off in a comment', () => {
     const up = buildUpstream();
-    write(
-      up,
-      'managed/a.txt',
-      `documentation containing ${['biome', 'ignore'].join('-')}\n`,
-    );
+    write(up, 'managed/a.txt', '/* eslint-disable no-console -- a reason */\n');
     const { consumer } = initConsumer(up);
 
     const check = run(consumer, ['check', '--dir', consumer]);
@@ -1370,7 +1373,7 @@ describe('check', () => {
       'canonical path(s) match the last synced state',
     );
     expect(check.stderr).toContain(
-      'canonical file(s) contain the forbidden inline Biome directive token',
+      'canonical file(s) turn a lint rule off in a comment',
     );
     expect(check.stderr).toContain('managed/a.txt');
   });
@@ -1404,7 +1407,7 @@ describe('check', () => {
   it('aggregates malformed root JSON with independent gate problems', () => {
     const { consumer } = initConsumer(buildUpstream());
     write(consumer, 'managed/a.txt', 'tampered\n');
-    write(consumer, 'biome.jsonc', '{}\n');
+    write(consumer, 'bunfig.toml', '');
     write(consumer, '.github/settings.json', '{"repository":{},"rulesets":[]}');
     write(
       consumer,
@@ -1417,7 +1420,7 @@ describe('check', () => {
 
     expect(check.status).toBe(1);
     expect(check.stderr).toContain('modified: managed/a.txt');
-    expect(check.stderr).toContain('biome.jsonc must extend');
+    expect(check.stderr).toContain('bunfig.toml has no');
     expect(check.stderr).toContain('package.json must contain valid JSON');
     expect(check.stderr).toContain(
       'package.json must exist and contain a JSON object',
@@ -1438,24 +1441,19 @@ describe('doctor', () => {
     write(consumer, 'package.json', '{}');
     const doctor = run(consumer, ['doctor', '--dir', consumer]);
     expect(doctor.status).toBe(1);
-    expect(doctor.stderr).toContain('biome.jsonc must extend');
+    expect(doctor.stderr).toContain('bunfig.toml must exist');
     expect(doctor.stderr).toContain(`${DEPENDABOT} must exist`);
     expect(doctor.stderr).toContain('script "standards"');
     expect(doctor.stderr).toContain('script "check"');
     expect(doctor.stderr).toContain('script "check:fix"');
   });
 
-  it('rejects a biome.jsonc that names the base without extending it', () => {
+  it('rejects an own part of bunfig.toml that changes a shared setting', () => {
     const { consumer } = initConsumer(buildUpstream());
-    for (const biome of [
-      '{\n  // "extends": ["./biome.base.jsonc"]\n  "linter": { "enabled": false }\n}\n',
-      '{ "extends": [], "files": { "includes": ["./biome.base.jsonc"] } }\n',
-    ]) {
-      write(consumer, 'biome.jsonc', biome);
-      const doctor = run(consumer, ['doctor', '--dir', consumer]);
-      expect(doctor.status).toBe(1);
-      expect(doctor.stderr).toContain('biome.jsonc must extend');
-    }
+    write(consumer, 'bunfig.toml', `${BUNFIG}singleQuote = true\n`);
+    const doctor = run(consumer, ['doctor', '--dir', consumer]);
+    expect(doctor.status).toBe(1);
+    expect(doctor.stderr).toContain('bunfig.toml changes the shared setting');
   });
 
   it('rejects non-executing standards check scripts', () => {
@@ -1652,7 +1650,7 @@ describe('structure', () => {
         workspaces: ['apps/*'],
         scripts: {
           check:
-            'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only --dry',
+            'bun run standards check && turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only --dry',
           'check:fix':
             'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only --version',
         },
@@ -2014,7 +2012,7 @@ const installPackedCli = (): PackedCliInstallation => {
       scripts: {
         standards: 'bash .agents/skills/standards-sync/scripts/standards.sh',
         check:
-          'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+          'bun run standards check && turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
         'check:fix':
           'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
         ...ROOT_LINT_SCRIPTS,

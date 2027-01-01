@@ -102,14 +102,10 @@ const appDocument = (
   app: GithubBrokerApp,
 ): Readonly<Record<string, unknown>> => ({
   ...(app.owner === null ? {} : { owner: app.owner }),
-  // biome-ignore lint/style/useNamingConvention: The persisted broker YAML contract uses snake_case.
   app_id: app.appId,
   slug: app.slug,
-  // biome-ignore lint/style/useNamingConvention: The persisted broker YAML contract uses snake_case.
   html_url: app.htmlUrl,
-  // biome-ignore lint/style/useNamingConvention: The persisted broker YAML contract uses snake_case.
   client_id: app.clientId,
-  // biome-ignore lint/style/useNamingConvention: The persisted broker YAML contract uses snake_case.
   private_key: app.privateKey,
 });
 

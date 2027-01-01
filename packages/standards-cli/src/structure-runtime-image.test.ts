@@ -27,7 +27,6 @@ const missing = async (
   const root = newStructureTmp('structure-runtime-image-');
   execFileSync('git', ['init', '--quiet', root]);
   const files = {
-    // biome-ignore lint/style/useNamingConvention: Docker's name for the file.
     Dockerfile: dockerfile,
     'apps/web/scripts/serve.ts': `import { readFile } from 'node:fs/promises';
 import '../src/headers';

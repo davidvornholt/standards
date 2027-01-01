@@ -14,8 +14,8 @@ import process from 'node:process';
 import {
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   writeSyncManifest,
 } from './cli-test-support';

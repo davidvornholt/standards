@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { type Case, reportedBy } from './plugin-test-support';
 
-const PLUGIN = 'no-unlogged-recovery';
+const RULE = 'standards/no-unlogged-recovery';
 const FILE = 'apps/web/src/features/a/services/a.ts';
 
 describe('failures replaced without a log', () => {
@@ -11,7 +11,7 @@ describe('failures replaced without a log', () => {
       "export const a = work.pipe(Effect.catchTag('X', () => Effect.void));",
       'export const a = work.pipe(Effect.orElseSucceed(() => []));',
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual(cases);
+    expect(reportedBy(RULE, FILE, cases)).toEqual(cases);
   });
 
   it('allows', () => {
@@ -28,6 +28,6 @@ describe('failures replaced without a log', () => {
         'export const a = work.pipe(Effect.orElseSucceed(() => []));',
       ],
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual([]);
+    expect(reportedBy(RULE, FILE, cases)).toEqual([]);
   });
 });

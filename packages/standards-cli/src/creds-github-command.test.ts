@@ -21,9 +21,7 @@ const originalBroker = process.env.STANDARDS_BROKER_FILE;
 const originalFetch = globalThis.fetch;
 const PRIVATE_KEY = generateKeyPairSync('rsa', {
   modulusLength: 2048,
-})
-  .privateKey.export({ format: 'pem', type: 'pkcs1' })
-  .toString();
+}).privateKey.export({ format: 'pem', type: 'pkcs1' });
 
 const setup = (): {
   readonly broker: string;
@@ -168,7 +166,6 @@ describe('GitHub credential replacement race', () => {
         releaseVerification = () => {
           resolve(
             Response.json({
-              // biome-ignore lint/style/useNamingConvention: GitHub's installation response uses snake_case.
               app_id: 2,
               account: { login: 'example' },
             }),

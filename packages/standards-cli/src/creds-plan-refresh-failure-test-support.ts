@@ -19,9 +19,7 @@ import { DEV_ENV_GITIGNORE } from './dev-env-test-support';
 const EXECUTABLE_MODE = 0o755;
 const ACCESS_KEY_FIELD = 'access_key_id';
 const SECRET_KEY_FIELD = 'secret_access_key';
-// biome-ignore lint/style/noProcessEnv: the test restores the broker override after each fixture.
 const originalBroker = process.env.STANDARDS_BROKER_FILE;
-// biome-ignore lint/style/noProcessEnv: the test restores PATH after each fixture.
 const originalPath = process.env.PATH;
 let root = '';
 
@@ -133,7 +131,6 @@ export const refreshFailureFixture = (
     broker,
     `cloudflare:\n  - account_id: ${TEST_ACCOUNT}\n    token: bootstrap\n`,
   );
-  // biome-ignore lint/style/noProcessEnv: the broker path is isolated to this test fixture.
   process.env.STANDARDS_BROKER_FILE = broker;
   const bin = join(root, 'bin');
   mkdirSync(bin);
@@ -143,7 +140,6 @@ export const refreshFailureFixture = (
     sopsScript(targets, options.mismatchedSecretTarget ?? null),
   );
   chmodSync(sops, EXECUTABLE_MODE);
-  // biome-ignore lint/style/noProcessEnv: the fake sops binary is isolated to this test fixture.
   process.env.PATH = `${bin}:${originalPath ?? ''}`;
   writeFileSync(join(consumer, 'apps/web/.env.local'), 'STALE=true\n');
   return { consumer, destination: join(consumer, 'apps/web/.env.local') };
@@ -151,13 +147,10 @@ export const refreshFailureFixture = (
 
 export const cleanupRefreshFailureFixture = (): void => {
   resetRefreshFailureCloudflare();
-  // biome-ignore lint/style/noProcessEnv: the test restores PATH after each fixture.
   process.env.PATH = originalPath;
   if (originalBroker === undefined) {
-    // biome-ignore lint/style/noProcessEnv: the test restores the broker override after each fixture.
     delete process.env.STANDARDS_BROKER_FILE;
   } else {
-    // biome-ignore lint/style/noProcessEnv: the test restores the broker override after each fixture.
     process.env.STANDARDS_BROKER_FILE = originalBroker;
   }
   if (root.length > 0) {

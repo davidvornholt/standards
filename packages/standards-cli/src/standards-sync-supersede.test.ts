@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { cleanupTmpDirs, mkTmp, write } from './cli-test-support';
 import {
+  fakeGitHub,
   type FakePullRequest,
   FIXTURE_BODY,
-  fakeGitHub,
   RECONCILE_STEP,
   runSyncStep,
   SYNC_BRANCH,

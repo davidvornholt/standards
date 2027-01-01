@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { type Case, reportedBy } from './plugin-test-support';
 
-const PLUGIN = 'no-request-url-origin';
+const RULE = 'standards/no-request-url-origin';
 const FILE = 'apps/web/src/a.ts';
 
 describe('the request address as the site address', () => {
@@ -12,7 +12,7 @@ describe('the request address as the site address', () => {
       "export const a = new URL('/anmelden', request.url);",
       'export const f = () => { const { host } = new URL(request.url); return host; };',
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual(cases);
+    expect(reportedBy(RULE, FILE, cases)).toEqual(cases);
   });
 
   it('allows', () => {
@@ -29,6 +29,6 @@ describe('the request address as the site address', () => {
       ],
       ['apps/cli/src/a.ts', 'export const a = new URL(request.url).origin;'],
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual([]);
+    expect(reportedBy(RULE, FILE, cases)).toEqual([]);
   });
 });

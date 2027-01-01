@@ -91,7 +91,7 @@ const reconcileRuleset = async (
   const updated = await request(
     token,
     'PUT',
-    `/repos/${repo}/rulesets/${liveRuleset.id}`,
+    `/repos/${repo}/rulesets/${String(liveRuleset.id)}`,
     ruleset,
   );
   if (updated.status !== HTTP_OK) {
@@ -109,7 +109,7 @@ const deleteRuleset = async (
   const deleted = await request(
     token,
     'DELETE',
-    `/repos/${repo}/rulesets/${liveRuleset.id}`,
+    `/repos/${repo}/rulesets/${String(liveRuleset.id)}`,
   );
   if (deleted.status !== HTTP_NO_CONTENT) {
     throw new Error(apiError(`deleting ruleset "${name}"`, deleted));
@@ -151,7 +151,7 @@ export const applyRulesets = async (
   const declaredNames = new Set(declared.rulesets.map((r) => String(r.name)));
   const actions: Array<string> = [];
   for (const ruleset of declared.rulesets) {
-    // biome-ignore lint/performance/noAwaitInLoops: GitHub advises against concurrent write requests (secondary rate limits); mutations run sequentially on purpose.
+    // eslint-disable-next-line no-await-in-loop -- GitHub advises against concurrent write requests (secondary rate limits); mutations run sequentially on purpose.
     const action = await reconcileRuleset(
       token,
       repo,
@@ -164,7 +164,7 @@ export const applyRulesets = async (
   }
   for (const [name, liveRuleset] of liveByName) {
     if (!declaredNames.has(name)) {
-      // biome-ignore lint/performance/noAwaitInLoops: GitHub advises against concurrent write requests (secondary rate limits); mutations run sequentially on purpose.
+      // eslint-disable-next-line no-await-in-loop -- GitHub advises against concurrent write requests (secondary rate limits); mutations run sequentially on purpose.
       actions.push(await deleteRuleset(token, repo, name, liveRuleset));
     }
   }

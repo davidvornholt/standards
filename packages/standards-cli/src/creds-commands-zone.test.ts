@@ -79,7 +79,6 @@ describe('public creds zone routing', () => {
       policies: [
         {
           resources: { [`com.cloudflare.api.account.${ACCOUNT_A}`]: '*' },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'workers-write' }],
         },
         {
@@ -87,7 +86,6 @@ describe('public creds zone routing', () => {
             [`com.cloudflare.api.account.zone.${ZONE_A}`]: '*',
             [`com.cloudflare.api.account.zone.${ZONE_B}`]: '*',
           },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'dns-write' }],
         },
       ],

@@ -7,8 +7,8 @@ import { parse } from 'yaml';
 import {
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   yamlRunScript,
 } from './cli-test-support';

@@ -1,9 +1,11 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "agentGuidance": false,
-  "globalDependencies": ["biome.jsonc", "biome.base.jsonc"],
   "tasks": {
     "//#lint": {
+      "outputs": []
+    },
+    "//#fmt:check": {
       "outputs": []
     },
     "//#lint:fix": {

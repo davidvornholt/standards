@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { isContainerFile, trackedFiles } from './bun-pins';
 import { isContainedPath } from './contained-path';
-import { type Copy, copiedPaths, parseStages } from './container-file';
+import { copiedPaths, type Copy, parseStages } from './container-file';
 import { covers } from './container-workspaces';
 import { isRecord } from './github-settings-parse';
 import type { Workspace } from './structure-workspace';

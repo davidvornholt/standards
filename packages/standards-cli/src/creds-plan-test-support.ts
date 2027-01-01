@@ -11,7 +11,6 @@ export const POLICIES = [
   {
     effect: 'allow' as const,
     resources: { 'com.cloudflare.api.account.a': '*' },
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
     permission_groups: [{ id: 'pg' }],
   },
 ];

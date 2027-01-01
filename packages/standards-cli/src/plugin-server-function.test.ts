@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { type Case, reportedBy } from './plugin-test-support';
 
-const PLUGIN = 'no-open-server-function';
+const RULE = 'standards/no-open-server-function';
 const FILE = 'apps/web/src/features/a/a.ts';
 
 describe('server functions without a session check', () => {
@@ -12,7 +12,7 @@ describe('server functions without a session check', () => {
       'export const load = createServerFn().middleware([timing]).handler(read);',
       'export const load = createServerFn().middleware([timing]).handler(() => ({ sessionRequired: true }));',
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual(cases);
+    expect(reportedBy(RULE, FILE, cases)).toEqual(cases);
   });
 
   it('allows', () => {
@@ -28,6 +28,6 @@ describe('server functions without a session check', () => {
         'export const load = createServerFn().handler(read);',
       ],
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual([]);
+    expect(reportedBy(RULE, FILE, cases)).toEqual([]);
   });
 });

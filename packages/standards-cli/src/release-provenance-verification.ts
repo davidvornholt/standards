@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { verifyProvenance } from './release-provenance.ts';
 import { workflowPathFromRef } from './release-provenance-claims.ts';
+import { verifyProvenance } from './release-provenance.ts';
 import type { ProvenanceVerificationResult } from './release-recovery.ts';
 
 export type ProvenanceRequest = {

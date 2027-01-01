@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { type Case, reportedBy } from './plugin-test-support';
 
-const PLUGIN = 'no-process-time-zone';
+const RULE = 'standards/no-process-time-zone';
 const FILE = 'apps/web/src/a.ts';
 
 describe('dates in the time zone of the process', () => {
@@ -17,7 +17,7 @@ describe('dates in the time zone of the process', () => {
       'export const a = new Date().toISOString().slice(0, 10);',
       "export const a = new Date().toISOString().split('T')[0];",
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual(cases);
+    expect(reportedBy(RULE, FILE, cases)).toEqual(cases);
   });
 
   it('allows', () => {
@@ -32,6 +32,6 @@ describe('dates in the time zone of the process', () => {
       ['apps/web/src/a.test.ts', 'export const a = date.getHours();'],
       ['packages/a/src/a.ts', 'export const a = date.getHours();'],
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual([]);
+    expect(reportedBy(RULE, FILE, cases)).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@ import process from 'node:process';
 import { runCredsLoginGithub } from './creds-login-github';
 import { type GithubBrokerApp, readBrokerStore } from './creds-store';
 import { withBrokerLock } from './creds-store-lock';
-// biome-ignore lint/performance/noNamespaceImport: spyOn needs the module object to observe the real lock inspection without replacing its behavior.
+// eslint-disable-next-line import/no-namespace -- spyOn needs the module object to observe the real lock inspection without replacing its behavior.
 import * as lockInspection from './creds-store-lock-inspection';
 
 const dirs: Array<string> = [];

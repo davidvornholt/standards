@@ -41,7 +41,6 @@ describe('resolveTokenPolicy with zones', () => {
             [`com.cloudflare.api.account.zone.${ZONE_A}`]: '*',
             [`com.cloudflare.api.account.zone.${ZONE_B}`]: '*',
           },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'dns' }],
         },
       ],
@@ -63,13 +62,11 @@ describe('resolveTokenPolicy with zones', () => {
         {
           effect: 'allow',
           resources: { [`com.cloudflare.api.account.${ACCOUNT}`]: '*' },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'r2' }],
         },
         {
           effect: 'allow',
           resources: { [`com.cloudflare.api.account.zone.${ZONE_A}`]: '*' },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'dns' }],
         },
       ],
@@ -134,7 +131,6 @@ describe('resolveTokenPolicy with zones', () => {
         {
           effect: 'allow',
           resources: { [`com.cloudflare.api.account.zone.${ZONE_A}`]: '*' },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'dual' }],
         },
       ],

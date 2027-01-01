@@ -102,7 +102,6 @@ describe('creds watch issue sync', () => {
       { number: 2, ...current },
       issue(3, 'owner/renewed'),
       { number: 4, title: 'unrelated', body: 'no marker' },
-      // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
       { ...issue(5, 'owner/pr'), pull_request: {} },
     ]);
     const result = await syncExpiryIssues({
@@ -136,7 +135,6 @@ describe('creds watch issue sync', () => {
     ).toEqual(expect.objectContaining({ labels: [WATCH_LABEL] }));
     expect(calls.at(-1)?.body).toEqual({
       state: 'closed',
-      // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
       state_reason: 'completed',
     });
     expect(result.lines).toContain(`${HOME}#2 is current`);

@@ -7,8 +7,8 @@ import {
   ROOT_LINT_SCRIPTS,
   TSCONFIG,
   turboJson,
-  writeInto as write,
   writeCiSecretsPair,
+  writeInto as write,
 } from './structure-test-support';
 
 afterEach(cleanupStructureTmps);
@@ -20,7 +20,7 @@ const SOURCE_GATE_COMMANDS = {
     `${CLI} source-text`,
     `${CLI} agents --check`,
     `${CLI} github --check`,
-    'turbo run lint check-types test test:repository --output-logs=errors-only',
+    'turbo run lint fmt:check check-types test test:repository --output-logs=errors-only',
   ],
   'check:fix': [
     `${CLI} structure --profile source`,
@@ -109,7 +109,7 @@ describe('source profile', () => {
 
   it('keeps rejecting the source shape under the consumer profile', async () => {
     expect(await collectStructureProblems(buildSource(), 'consumer')).toEqual([
-      'package.json: root script "check" must run turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'package.json: root script "check" must run turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
       'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
       'packages/standards-cli: script "test" must run bun test, optionally with --isolate, --parallel[=<n>] and --timeout=<ms>',
       'packages/standards-cli: internal workspace version must be "0.0.0"',
@@ -121,7 +121,7 @@ describe('source profile', () => {
     const scripts = {
       standards: `true && ${CLI}`,
       check:
-        'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+        'bun run standards check && turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
       'check:fix':
         'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
       lint: `true && ${ROOT_LINT_SCRIPTS.lint}`,
@@ -134,8 +134,10 @@ describe('source profile', () => {
       `package.json: root script "standards" must run exactly ${CLI}`,
       `package.json: root script "check" must run exactly ${SOURCE_GATE_COMMANDS.check.join(' && ')}`,
       `package.json: root script "check:fix" must run exactly ${SOURCE_GATE_COMMANDS['check:fix'].join(' && ')}`,
-      `package.json: root script "lint" must run exactly ${ROOT_LINT_SCRIPTS.lint}`,
-      `package.json: root script "lint:fix" must run exactly ${ROOT_LINT_SCRIPTS['lint:fix']}`,
+      'package.json: root script "lint" must run exactly bun lint, which --ignore-pattern=<path> options may follow',
+      'package.json: root script "lint:fix" must run exactly bun lint --fix && bun fmt',
+      'package.json: root script "fmt" must run exactly bun fmt, which --ignore-pattern=<path> options may follow',
+      'package.json: root script "fmt:check" must run exactly bun fmt --check',
     ]);
   });
 
@@ -178,8 +180,10 @@ describe('source profile', () => {
       'source',
     );
     expect(problems).toEqual([
-      'packages/standards-cli: remove script "lint"; linting runs once at the repository root through the root "lint" and "lint:fix" scripts',
-      'packages/standards-cli: remove script "lint:fix"; linting runs once at the repository root through the root "lint" and "lint:fix" scripts',
+      'packages/standards-cli: remove script "lint"; the root script "lint" covers every workspace',
+      'packages/standards-cli: remove script "lint:fix"; the root script "lint:fix" covers every workspace',
+      'packages/standards-cli: remove script "fmt"; the root script "fmt" covers every workspace',
+      'packages/standards-cli: remove script "fmt:check"; the root script "fmt:check" covers every workspace',
     ]);
   });
 
@@ -188,12 +192,16 @@ describe('source profile', () => {
     write(
       dir,
       'turbo.json',
-      turboJson({ lint: { outputs: [] }, '//#lint:fix': { outputs: [] } }),
+      turboJson({
+        lint: { outputs: [] },
+        '//#fmt:check': { outputs: [] },
+        '//#lint:fix': { outputs: [] },
+      }),
     );
     expect(await collectStructureProblems(dir, 'source')).toEqual([
-      'turbo.json: define the root task "//#lint" as { "outputs": [] }; Turbo runs the root "lint" script only through that task, so without it turbo run lint never runs Biome',
-      'turbo.json: set "cache": false on the root task "//#lint:fix"; a cache hit replays the previous output instead of running Biome\'s fixes',
-      'turbo.json: remove task "lint"; linting runs once at the repository root through the root tasks "//#lint" and "//#lint:fix"',
+      'turbo.json: define the root task "//#lint" as { "outputs": [] }; Turbo runs the root "lint" script only through that task, so without it turbo run lint does nothing',
+      'turbo.json: set "cache": false on the root task "//#lint:fix"; a cache hit replays the previous output instead of fixing anything',
+      'turbo.json: remove task "lint"; linting and formatting run once at the repository root through its "//#" tasks',
     ]);
   });
 

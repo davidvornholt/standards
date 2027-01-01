@@ -32,9 +32,7 @@ const HTTP_CREATED = 201;
 const HTTP_NOT_FOUND = 404;
 const GITHUB_APP_KEY = generateKeyPairSync('rsa', {
   modulusLength: 2048,
-})
-  .privateKey.export({ format: 'pem', type: 'pkcs1' })
-  .toString();
+}).privateKey.export({ format: 'pem', type: 'pkcs1' });
 const GITHUB_APP = {
   owner: 'example',
   appId: 1,
@@ -58,7 +56,6 @@ const cfEnvelope = (result: unknown): unknown => ({
   success: true,
   errors: [],
   result,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
   result_info: { page: 1, per_page: 50, count: 0, total_count: 0 },
 });
 
@@ -73,9 +70,7 @@ describe('GitHub wire contract', () => {
     stubFetch(HTTP_CREATED, {
       id: 1,
       slug: 's',
-      // biome-ignore lint/style/useNamingConvention: GitHub's response field is snake_case.
       html_url: 'https://github.com/apps/s',
-      // biome-ignore lint/style/useNamingConvention: GitHub's response field is snake_case.
       client_id: 'Iv1.x',
       pem: '-----BEGIN RSA PRIVATE KEY-----',
       owner: { login: 'davidvornholt' },
@@ -117,7 +112,6 @@ describe('GitHub wire contract', () => {
   // https://docs.github.com/en/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app
   it('GitHub repository installation: GET /repos/{owner}/{repo}/installation', async () => {
     stubFetch(HTTP_OK, {
-      // biome-ignore lint/style/useNamingConvention: GitHub's response field is snake_case.
       app_id: 1,
       account: { login: 'example' },
     });

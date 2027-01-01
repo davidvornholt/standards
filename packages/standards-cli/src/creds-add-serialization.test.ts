@@ -8,9 +8,9 @@ import {
   pageInfo,
   response,
 } from './creds-add-test-support';
-// biome-ignore lint/performance/noNamespaceImport: mock only encrypted storage I/O, preserving real collision and transaction behavior.
+// eslint-disable-next-line import/no-namespace -- mock only encrypted storage I/O, preserving real collision and transaction behavior.
 import * as sops from './creds-sops';
-// biome-ignore lint/performance/noNamespaceImport: verify the test's in-memory stored credential without running SOPS.
+// eslint-disable-next-line import/no-namespace -- verify the test's in-memory stored credential without running SOPS.
 import * as values from './creds-sops-value';
 
 const CONTENDER_WAIT_MS = 75;

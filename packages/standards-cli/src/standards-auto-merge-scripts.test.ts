@@ -11,12 +11,12 @@ import {
   HEAD,
   NO_RULESETS_ON_PLAN,
   PR_URL,
-  type Run,
   readAutoMergeSetting,
   readRequiredChecks,
   rulesRefused,
-  SYNC,
+  type Run,
   stepRunner,
+  SYNC,
 } from './standards-auto-merge-test-support';
 
 afterEach(cleanupTmpDirs);

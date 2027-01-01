@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  type GithubReleaseState,
   githubReconciliationPlan,
+  type GithubReleaseState,
   npmReleasePlan,
   releaseDeclarationPlan,
 } from './release-recovery';

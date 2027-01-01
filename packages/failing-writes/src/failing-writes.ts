@@ -4,8 +4,6 @@ import { verdict } from './verdict';
 
 const maximumWrites = 50;
 
-type Snapshot = ReadonlyMap<string, string>;
-
 /**
  * Lets the caller make the nth write statement fail, whichever table it is for
  * and whichever part of the code sends it. `bookkeeping` names the tables that
@@ -56,7 +54,7 @@ export const failingWrites = (bookkeeping: ReadonlyArray<string>) =>
           contents.set(table, row?.rows ?? '');
         }
       }
-      return contents as Snapshot;
+      return contents;
     });
 
     const attempt = <A, E, R>(nth: number, action: Effect.Effect<A, E, R>) =>

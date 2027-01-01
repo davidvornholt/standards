@@ -14,7 +14,7 @@ const read = (root: string, rel: string): string =>
   readFileSync(join(root, rel), 'utf8');
 
 const GATE =
-  'turbo run lint check-types test build test:browser --output-logs=errors-only';
+  'turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only';
 
 const npmWired = {
   name: 'consumer',
@@ -22,10 +22,10 @@ const npmWired = {
     standards: 'standards',
     check: `standards check && ${GATE}`,
     'check:fix': `standards  check&&${GATE}`,
-    lint: 'biome check .',
+    lint: 'bun lint',
   },
   devDependencies: {
-    '@biomejs/biome': '2.5.15',
+    typescript: '7.0.2',
     '@davidvornholt/standards': '0.54.1',
     turbo: '^2.11.7',
   },
@@ -49,9 +49,9 @@ describe('moveToLockedCli', () => {
         standards: STANDARDS_SCRIPT,
         check: `bun run standards check && ${GATE}`,
         'check:fix': `bun run standards check&&${GATE}`,
-        lint: 'biome check .',
+        lint: 'bun lint',
       },
-      devDependencies: { '@biomejs/biome': '2.5.15', turbo: '^2.11.7' },
+      devDependencies: { typescript: '7.0.2', turbo: '^2.11.7' },
     });
     expect(standardsScriptProblems(moved)).toEqual([]);
     expect(await moveToLockedCli({ consumer, dryRun: false })).toEqual([]);

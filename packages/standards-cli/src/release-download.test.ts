@@ -62,7 +62,7 @@ esac
   const result = runProcess(
     'bash',
     root,
-    ['-euo', 'pipefail', '-c', script.replace(/[a-f0-9]{64}/gu, checksum)],
+    ['-euo', 'pipefail', '-c', script.replaceAll(/[a-f0-9]{64}/gu, checksum)],
     {
       ...process.env,
       ...Object.fromEntries([

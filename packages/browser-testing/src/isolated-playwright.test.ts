@@ -49,7 +49,7 @@ describe('isolated-playwright', () => {
       'printf "%s\\n" "$(basename "$PWD")" "$@"; cat; exit 7',
       ['--repeat-each=5', 'a b', '$HOME'],
     );
-    run.stdin.write('from stdin\n');
+    await run.stdin.write('from stdin\n');
     await run.stdin.end();
 
     expect(await run.exited).toBe(7);

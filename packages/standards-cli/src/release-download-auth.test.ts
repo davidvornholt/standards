@@ -54,13 +54,13 @@ it.each(scripts)(
       write(root, 'bin/uname', '#!/usr/bin/env bash\nprintf x86_64\n');
       chmodSync(join(root, 'bin/uname'), 0o755);
       const script = source
-        .replace(/[a-f0-9]{64}/gu, checksum)
+        .replaceAll(/[a-f0-9]{64}/gu, checksum)
         .replaceAll('--retry 3', '--retry 0')
-        .replace(
+        .replaceAll(
           /https:\/\/github\.com\/[^"\s]+/gu,
           `https://127.0.0.1:${origin.port}/browser`,
         )
-        .replace(
+        .replaceAll(
           /https:\/\/api\.github\.com\/[^"\s]+/gu,
           `https://127.0.0.1:${origin.port}/api`,
         );

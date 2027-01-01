@@ -66,7 +66,7 @@ const readImageFile = (file: string): Uint8Array => {
 const fileProblems = (file: string): ReadonlyArray<string> => {
   const name = basename(file);
   const problems: Array<string> = [];
-  let size: number | null = null;
+  let size: number | null;
   try {
     size = readImageFile(file).byteLength;
   } catch {

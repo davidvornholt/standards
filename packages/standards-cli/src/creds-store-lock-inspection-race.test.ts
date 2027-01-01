@@ -8,7 +8,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'node:fs';
-// biome-ignore lint/performance/noNamespaceImport: spyOn needs the filesystem module to inject a real unlink between observations.
+// eslint-disable-next-line import/no-namespace -- spyOn needs the filesystem module to inject a real unlink between observations.
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { withBrokerLock } from './creds-store-lock';

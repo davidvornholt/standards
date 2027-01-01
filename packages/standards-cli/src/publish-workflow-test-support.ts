@@ -8,7 +8,7 @@ const WORKFLOW_PATH = join(
 );
 
 export const githubExpression = (property: string): string =>
-  `${'$'}{{ ${property} }}`;
+  `\${{ ${property} }}`;
 
 export type WorkflowStep = {
   readonly name?: unknown;

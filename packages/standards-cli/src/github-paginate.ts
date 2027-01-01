@@ -4,7 +4,7 @@
 // as missing.
 // Overflow past the page cap fails loudly instead of silently truncating.
 
-import { type ApiResponse, apiError, HTTP_OK, request } from './github-api';
+import { apiError, type ApiResponse, HTTP_OK, request } from './github-api';
 
 const PAGE_SIZE = 100;
 const MAX_PAGES = 30;
@@ -29,7 +29,7 @@ export const listAllPages = async (
   const items: Array<unknown> = [];
   const separator = path.includes('?') ? '&' : '?';
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: pages are sequential by definition; the next request needs to know the previous page was full.
+    // eslint-disable-next-line no-await-in-loop -- pages are sequential by definition; the next request needs to know the previous page was full.
     const response = await request(
       token,
       'GET',

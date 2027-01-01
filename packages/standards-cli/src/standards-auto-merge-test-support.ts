@@ -2,8 +2,8 @@ import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   yamlRunScript,
 } from './cli-test-support';
@@ -66,7 +66,6 @@ export const autoMergeGate = ({
     {
       type: 'required_status_checks',
       parameters: {
-        // biome-ignore lint/style/useNamingConvention: GitHub's rule field is snake_case.
         required_status_checks: required.map((context) => ({ context })),
       },
     },

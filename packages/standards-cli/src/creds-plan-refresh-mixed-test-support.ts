@@ -20,16 +20,12 @@ import { DEV_ENV_GITIGNORE } from './dev-env-test-support';
 const EXECUTABLE_MODE = 0o755;
 const BAD_ACCESS_ENV = 'BAD_ACCESS_KEY_ID';
 const GOOD_ACCESS_ENV = 'GOOD_ACCESS_KEY_ID';
-// biome-ignore lint/style/noProcessEnv: the test restores the broker override after each fixture.
 const originalBroker = process.env.STANDARDS_BROKER_FILE;
-// biome-ignore lint/style/noProcessEnv: the test restores PATH after each fixture.
 const originalPath = process.env.PATH;
 let root = '';
 
 export type RefreshMixedKind =
-  | 'bearer-s3'
-  | 'preexisting-unsafe-s3'
-  | 'sibling-s3';
+  'bearer-s3' | 'preexisting-unsafe-s3' | 'sibling-s3';
 
 const hasS3Sibling = (kind: RefreshMixedKind): boolean => kind !== 'bearer-s3';
 
@@ -146,26 +142,21 @@ export const refreshMixedFixture = (kind: RefreshMixedKind) => {
     broker,
     `cloudflare:\n  - account_id: ${MIXED_TEST_ACCOUNT}\n    token: bootstrap\n`,
   );
-  // biome-ignore lint/style/noProcessEnv: the broker path is isolated to this test fixture.
   process.env.STANDARDS_BROKER_FILE = broker;
   const bin = join(root, 'bin');
   mkdirSync(bin);
   writeFileSync(join(bin, 'sops'), sopsScript(kind));
   chmodSync(join(bin, 'sops'), EXECUTABLE_MODE);
-  // biome-ignore lint/style/noProcessEnv: the fake sops binary is isolated to this test fixture.
   process.env.PATH = `${bin}:${originalPath ?? ''}`;
   return { consumer, destination };
 };
 
 export const cleanupRefreshMixedFixture = (): void => {
   resetRefreshMixedCloudflare();
-  // biome-ignore lint/style/noProcessEnv: the test restores PATH after each fixture.
   process.env.PATH = originalPath;
   if (originalBroker === undefined) {
-    // biome-ignore lint/style/noProcessEnv: the test restores the broker override after each fixture.
     delete process.env.STANDARDS_BROKER_FILE;
   } else {
-    // biome-ignore lint/style/noProcessEnv: the test restores the broker override after each fixture.
     process.env.STANDARDS_BROKER_FILE = originalBroker;
   }
   if (root.length > 0) {

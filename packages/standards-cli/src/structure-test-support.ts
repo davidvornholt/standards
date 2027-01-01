@@ -22,15 +22,18 @@ export const CANONICAL_SCRIPTS = {
   'check-types': 'tsc --noEmit',
   test: 'bun test',
 };
-// Biome runs once from the repository root, so these live only in the root
+// Linting and formatting run once from the repository root, so these live only in the root
 // manifest and never in a workspace.
 export const ROOT_LINT_SCRIPTS = {
-  lint: 'biome check --error-on-warnings .',
-  'lint:fix': 'biome check --write --error-on-warnings .',
+  lint: 'bun lint',
+  'lint:fix': 'bun lint --fix && bun fmt',
+  fmt: 'bun fmt',
+  'fmt:check': 'bun fmt --check',
 };
 // Turbo runs the root lint scripts only through these root tasks.
 export const ROOT_LINT_TASKS = {
   '//#lint': { outputs: [] },
+  '//#fmt:check': { outputs: [] },
   '//#lint:fix': { cache: false, outputs: [] },
 };
 export const CANONICAL_TURBO_TASKS = {
@@ -91,7 +94,7 @@ export const consumerRootManifest = (
   scripts: {
     standards: 'bash .agents/skills/standards-sync/scripts/standards.sh',
     check:
-      'bun run standards check && turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'bun run standards check && turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
     'check:fix':
       'bun run standards check && turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
     ...ROOT_LINT_SCRIPTS,

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
-import { file, type Server, serve, spawn, version } from 'bun';
+import { file, serve, type Server, spawn, version } from 'bun';
 import {
   createHandler,
   type ResultStore,
@@ -33,12 +33,10 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
 
-const cleanups: Array<() => void> = [];
+const cleanups: Array<() => unknown> = [];
 
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) {
-    cleanup();
-  }
+afterEach(async () => {
+  await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
   cleanupTmpDirs();
 });
 

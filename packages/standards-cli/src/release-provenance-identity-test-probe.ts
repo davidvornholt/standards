@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { verifyBundleForIdentity } from './release-provenance.ts';
 import {
   isJsonRecord,
   jsonArrayAt,
   jsonRecordAt,
 } from './release-provenance-claims.ts';
+import { verifyBundleForIdentity } from './release-provenance.ts';
 
 const [fixturePath, issuer, identity, tufCachePath, tufMirrorURL] =
   process.argv.slice(2);

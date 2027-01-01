@@ -15,13 +15,13 @@ describe('collectStructureProblems browser suites', () => {
     const scripts = {
       ...(rootManifest().scripts as Record<string, string>),
       check:
-        'bun run standards check && turbo run lint check-types test build --output-logs=errors-only',
+        'bun run standards check && turbo run lint fmt:check check-types test build --output-logs=errors-only',
     };
     const consumer = buildConsumer(rootManifest({ scripts }));
     write(consumer, 'apps/web/browser/sign-in.browser.ts', 'export {};\n');
     const problems = await collect(consumer);
     expect(problems).toContain(
-      'package.json: root script "check" must run turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'package.json: root script "check" must run turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
     );
     expect(problems).not.toContain(
       'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:browser --output-logs=errors-only',

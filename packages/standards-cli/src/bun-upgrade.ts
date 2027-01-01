@@ -282,15 +282,15 @@ export const runBunUpgrade = async ({
       ARCHIVES_FILE,
       `${JSON.stringify({ [current]: pinned, [next]: upgraded }, null, 2)}\n`,
     ],
-    ...(await Promise.all([
-      ...SETTINGS_CHECKER_FILES.map((checker) =>
+    ...(await Promise.all(
+      SETTINGS_CHECKER_FILES.map((checker) =>
         editedFile(
           dir,
           checker.file,
           settingsCheckerEdit(checker, { current, next }, pinned, upgraded),
         ),
       ),
-    ])),
+    )),
   ]);
   const pins = await planBunPins({
     dir,

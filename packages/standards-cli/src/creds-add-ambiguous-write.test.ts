@@ -84,7 +84,6 @@ const initialize = (sopsBody: string): string => {
         success: true,
         errors: [],
         result: [],
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
         result_info: { page: 1, per_page: 50, count: 0, total_count: 0 },
       }),
     );

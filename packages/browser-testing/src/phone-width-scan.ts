@@ -1,14 +1,9 @@
-import type * as playwright from '@playwright/test';
+import type { Page, ViewportSize } from '@playwright/test';
 
-export type ResizablePage = Pick<
-  playwright.Page,
-  'viewportSize' | 'setViewportSize'
->;
+export type ResizablePage = Pick<Page, 'viewportSize' | 'setViewportSize'>;
 
 export type PhoneWidthScanSteps<Violation> = {
-  readonly scan: (
-    viewport: playwright.ViewportSize,
-  ) => Promise<ReadonlyArray<Violation>>;
+  readonly scan: (viewport: ViewportSize) => Promise<ReadonlyArray<Violation>>;
   // Remembers the focused element before the page narrows and returns the step
   // that gives focus back to it, because narrowing can hide it and the browser
   // then moves focus to the body.
@@ -26,7 +21,7 @@ export type PhoneWidthScanSteps<Violation> = {
 // browser refuses to resize a fullscreen window.
 export const scanAtPhoneWidthToo = async <Violation>(
   page: ResizablePage,
-  phone: playwright.ViewportSize,
+  phone: ViewportSize,
   { scan, keepFocus, settle, inFullscreen }: PhoneWidthScanSteps<Violation>,
 ): Promise<ReadonlyArray<Violation>> => {
   const viewport = page.viewportSize();

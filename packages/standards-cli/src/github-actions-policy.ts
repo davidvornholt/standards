@@ -7,8 +7,8 @@
 
 import { matchesGlob } from 'node:path';
 import {
-  type ApiResponse,
   apiError,
+  type ApiResponse,
   HTTP_CREATED,
   HTTP_FORBIDDEN,
   HTTP_OK,
@@ -32,13 +32,11 @@ export const AUTO_MERGE_POLICY = {
   name: 'Standards auto-merge events',
   enforcement: 'active',
   conditions: {
-    // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
     workflow_path: { include: [AUTO_MERGE_WORKFLOW_PATH], exclude: [] },
   },
   rules: [
     {
       type: 'restrict_action_events',
-      // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
       parameters: { allowed_events: [...REQUIRED_EVENTS] },
     },
   ],
@@ -245,7 +243,6 @@ const repairedPolicy = (own: Policy): Policy => {
       {
         type: 'restrict_action_events',
         parameters: {
-          // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
           allowed_events: [
             ...new Set([...(allowedEvents(own) ?? []), ...REQUIRED_EVENTS]),
           ],

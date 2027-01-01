@@ -7,9 +7,9 @@ import {
   CANONICAL_SCRIPTS,
   CANONICAL_TURBO_TASKS,
   cleanupStructureTmps,
+  consumerRootManifest as rootManifest,
   ROOT_LINT_SCRIPTS,
   ROOT_LINT_TASKS,
-  consumerRootManifest as rootManifest,
   turboJson,
   writeInto as write,
 } from './structure-test-support';
@@ -22,16 +22,18 @@ const aliasProblem = (name: string): string =>
   `package.json: root script "${name}" must invoke Turbo directly with "turbo"`;
 const LINT_TASK_PROBLEMS = {
   defineLint:
-    'turbo.json: define the root task "//#lint" as { "outputs": [] }; Turbo runs the root "lint" script only through that task, so without it turbo run lint never runs Biome',
+    'turbo.json: define the root task "//#lint" as { "outputs": [] }; Turbo runs the root "lint" script only through that task, so without it turbo run lint does nothing',
+  defineFmtCheck:
+    'turbo.json: define the root task "//#fmt:check" as { "outputs": [] }; Turbo runs the root "fmt:check" script only through that task, so without it turbo run fmt:check does nothing',
   defineLintFix:
-    'turbo.json: define the root task "//#lint:fix" as { "cache": false, "outputs": [] }; Turbo runs the root "lint:fix" script only through that task, so without it turbo run lint:fix never runs Biome',
+    'turbo.json: define the root task "//#lint:fix" as { "cache": false, "outputs": [] }; Turbo runs the root "lint:fix" script only through that task, so without it turbo run lint:fix does nothing',
   lintInputs:
-    'turbo.json: remove "inputs" from the root task "//#lint"; the default inputs cover every file Biome checks, and a narrower set replays a cached pass after a linted file changes',
+    'turbo.json: remove "inputs" from the root task "//#lint"; the default inputs cover every file it checks, and a narrower set replays a cached pass after a checked file changes',
   lintFixCache:
-    'turbo.json: set "cache": false on the root task "//#lint:fix"; a cache hit replays the previous output instead of running Biome\'s fixes',
+    'turbo.json: set "cache": false on the root task "//#lint:fix"; a cache hit replays the previous output instead of fixing anything',
 } as const;
 const removeLintTaskProblem = (key: string): string =>
-  `turbo.json: remove task "${key}"; linting runs once at the repository root through the root tasks "//#lint" and "//#lint:fix"`;
+  `turbo.json: remove task "${key}"; linting and formatting run once at the repository root through its "//#" tasks`;
 const aliasSyntaxProblem = (name: string): string =>
   `package.json: root script "${name}" contains shell syntax the structure gate does not parse (quotes, |, ;, #, backticks, $(, CR/LF line breaks, or malformed ampersand separators); write one command with plain arguments, using --filter=./apps/* for a glob`;
 
@@ -52,7 +54,7 @@ describe('collectStructureProblems basics and scripts', () => {
 
   it('rejects fail-open root gate scripts', async () => {
     const expected = [
-      'package.json: root script "check" must run turbo run lint check-types test build test:browser --output-logs=errors-only',
+      'package.json: root script "check" must run turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only',
       'package.json: root script "check:fix" must run turbo run lint:fix check-types test build test:browser --output-logs=errors-only',
     ];
     const scripts = rootManifest().scripts as Record<string, string>;
@@ -72,35 +74,43 @@ describe('collectStructureProblems basics and scripts', () => {
       ),
     );
     expect(await collect(buildConsumer(rootManifest({ scripts })))).toEqual([
-      'package.json: root script "lint" must run exactly biome check --error-on-warnings .',
-      'package.json: root script "lint:fix" must run exactly biome check --write --error-on-warnings .',
+      'package.json: root script "lint" must run exactly bun lint, which --ignore-pattern=<path> options may follow',
+      'package.json: root script "lint:fix" must run exactly bun lint --fix && bun fmt',
+      'package.json: root script "fmt" must run exactly bun fmt, which --ignore-pattern=<path> options may follow',
+      'package.json: root script "fmt:check" must run exactly bun fmt --check',
     ]);
   });
 
   it.each([
     ['lint', 'turbo run lint'],
-    ['lint', 'biome check .'],
-    ['lint', 'biome check --error-on-warnings apps'],
-    ['lint', 'biome check --error-on-warnings . --help'],
-    ['lint', 'biome check --error-on-warnings . || true'],
-    ['lint', 'cd apps/web && biome check --error-on-warnings .'],
-    ['lint', 'exit 0 && biome check --error-on-warnings .'],
-    ['lint:fix', 'biome check --error-on-warnings .'],
-    ['lint:fix', 'biome check --write .'],
-    ['lint:fix', 'cd apps/web && biome check --write --error-on-warnings .'],
-    ['lint:fix', 'exit 0 && biome check --write --error-on-warnings .'],
+    ['lint', 'bun lint apps'],
+    ['lint', 'bun lint --help'],
+    ['lint', 'bun lint || true'],
+    ['lint', 'cd apps/web && bun lint'],
+    ['lint', 'bun lint --ignore-pattern=apps/web/drizzle/ apps'],
+    ['lint', "bun lint --ignore-pattern='**/a.ts'"],
+    ['lint:fix', 'bun lint --fix'],
+    ['lint:fix', 'bun lint --fix --ignore-pattern=a.ts && bun fmt'],
+    ['lint:fix', 'exit 0 && bun lint --fix && bun fmt'],
+    ['fmt:check', 'bun fmt'],
   ])('rejects a wrong root %s script: %s', async (name, script) => {
     const scripts = {
       ...(rootManifest().scripts as Record<string, string>),
       [name]: script,
     };
-    const expected =
-      name === 'lint'
-        ? 'biome check --error-on-warnings .'
-        : 'biome check --write --error-on-warnings .';
     expect(await collect(buildConsumer(rootManifest({ scripts })))).toEqual([
-      `package.json: root script "${name}" must run exactly ${expected}`,
+      expect.stringContaining(`root script "${name}" must run exactly bun`),
     ]);
+  });
+
+  it('lets a repository skip files of its own', async () => {
+    const skip = '--ignore-pattern=apps/web/drizzle/ --ignore-pattern=a.gen.ts';
+    const scripts = {
+      ...(rootManifest().scripts as Record<string, string>),
+      lint: `bun lint ${skip}`,
+      fmt: `bun fmt ${skip}`,
+    };
+    expect(await collect(buildConsumer(rootManifest({ scripts })))).toEqual([]);
   });
 
   /* Per-shape coverage lives in structure-script.test.ts with the diagnostic
@@ -182,8 +192,10 @@ describe('collectStructureProblems workspace declarations', () => {
       }),
     );
     expect(await collect(consumer)).toEqual([
-      'packages/ui: remove script "lint"; linting runs once at the repository root through the root "lint" and "lint:fix" scripts',
-      'packages/ui: remove script "lint:fix"; linting runs once at the repository root through the root "lint" and "lint:fix" scripts',
+      'packages/ui: remove script "lint"; the root script "lint" covers every workspace',
+      'packages/ui: remove script "lint:fix"; the root script "lint:fix" covers every workspace',
+      'packages/ui: remove script "fmt"; the root script "fmt" covers every workspace',
+      'packages/ui: remove script "fmt:check"; the root script "fmt:check" covers every workspace',
     ]);
   });
 
@@ -216,6 +228,7 @@ describe('collectStructureProblems root lint tasks', () => {
       },
       [
         LINT_TASK_PROBLEMS.defineLint,
+        LINT_TASK_PROBLEMS.defineFmtCheck,
         LINT_TASK_PROBLEMS.defineLintFix,
         removeLintTaskProblem('lint'),
         removeLintTaskProblem('lint:fix'),
@@ -241,7 +254,11 @@ describe('collectStructureProblems root lint tasks', () => {
     [
       'root tasks that are not task objects',
       { '//#lint': null, '//#lint:fix': true },
-      [LINT_TASK_PROBLEMS.defineLint, LINT_TASK_PROBLEMS.defineLintFix],
+      [
+        LINT_TASK_PROBLEMS.defineLint,
+        LINT_TASK_PROBLEMS.defineFmtCheck,
+        LINT_TASK_PROBLEMS.defineLintFix,
+      ],
     ],
     [
       'narrowed //#lint inputs',
@@ -283,17 +300,15 @@ describe('collectStructureProblems turbo.json input', () => {
   it.each([
     ['without tasks', '{ "$schema": "https://turbo.build/schema.json" }'],
     ['with tasks that are not an object', '{ "tasks": [] }'],
-  ])(
-    'requires both root lint tasks in a turbo.json %s',
-    async (_label, raw) => {
-      const consumer = buildConsumer();
-      write(consumer, 'turbo.json', raw);
-      expect(await collect(consumer)).toEqual([
-        LINT_TASK_PROBLEMS.defineLint,
-        LINT_TASK_PROBLEMS.defineLintFix,
-      ]);
-    },
-  );
+  ])('requires the root tasks in a turbo.json %s', async (_label, raw) => {
+    const consumer = buildConsumer();
+    write(consumer, 'turbo.json', raw);
+    expect(await collect(consumer)).toEqual([
+      LINT_TASK_PROBLEMS.defineLint,
+      LINT_TASK_PROBLEMS.defineFmtCheck,
+      LINT_TASK_PROBLEMS.defineLintFix,
+    ]);
+  });
 
   it.each([
     ['missing', null],
@@ -319,8 +334,9 @@ describe('collectStructureProblems turbo.json input', () => {
       [
         '{',
         '  "tasks": {',
-        '    // Biome lints the whole repository once from the root.',
+        '    // This lints the whole repository once from the root.',
         '    "//#lint": { "cache": false, "outputs": [], "passThroughEnv": ["CI"] },',
+        '    "//#fmt:check": { "outputs": [] },',
         '    "//#lint:fix": { "cache": false, "outputs": [], },',
         '    /* Unrelated lint-like task names stay allowed. */',
         '    "lint:md": { "outputs": [] },',

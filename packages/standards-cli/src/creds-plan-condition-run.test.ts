@@ -114,9 +114,7 @@ describe('Cloudflare request IP renewal', () => {
               id: 'old',
               name: 'standards/davidvornholt/example/ci/ci.token',
               status: 'active',
-              // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
               expires_on: new Date(expires).toISOString(),
-              // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
               issued_on: new Date(
                 expires - TOKEN_TTL_DAYS * DAY_MS,
               ).toISOString(),
@@ -126,27 +124,21 @@ describe('Cloudflare request IP renewal', () => {
                   resources: {
                     [`com.cloudflare.api.account.${ACCOUNT}`]: '*',
                   },
-                  // biome-ignore lint/style/useNamingConvention: Cloudflare's policy field is snake_case.
                   permission_groups: [{ id: 'pg' }],
                 },
               ],
               condition: {
-                // biome-ignore lint/style/useNamingConvention: Cloudflare's condition wire field is snake_case.
                 request_ip: {
                   in: ['192.0.2.0/24'],
-                  // biome-ignore lint/style/useNamingConvention: Cloudflare's condition wire field is snake_case.
                   not_in: ['192.0.2.10/32'],
                 },
               },
             },
           ],
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
           result_info: {
             page: 1,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
             per_page: 50,
             count: 2,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
             total_count: 2,
           },
         }),
@@ -156,10 +148,8 @@ describe('Cloudflare request IP renewal', () => {
     expect(creationBody).toEqual(
       expect.objectContaining({
         condition: {
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's condition wire field is snake_case.
           request_ip: {
             in: ['192.0.2.0/24'],
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's condition wire field is snake_case.
             not_in: ['192.0.2.10/32'],
           },
         },

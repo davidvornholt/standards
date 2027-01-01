@@ -78,15 +78,12 @@ const fakeHttp = (releases: ReadonlyArray<FakeRelease>): UpgradeHttp => {
       name,
       id,
       digest: `sha256:${sha256(bytes)}`,
-      // biome-ignore lint/style/useNamingConvention: GitHub API field
       browser_download_url: `${base}${name}`,
     });
     return {
-      // biome-ignore lint/style/useNamingConvention: GitHub API field
       tag_name: `bun-v${release.version}`,
       draft: false,
       prerelease: release.prerelease ?? false,
-      // biome-ignore lint/style/useNamingConvention: GitHub API field
       published_at: new Date(
         NOW.getTime() - release.publishedDaysAgo * DAY_MS,
       ).toISOString(),

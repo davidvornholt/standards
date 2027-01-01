@@ -3,8 +3,8 @@ import process from 'node:process';
 import { cleanupTmpDirs } from './cli-test-support';
 import {
   branchExists,
-  CI,
   check,
+  CI,
   createLand,
   type Land,
   land,

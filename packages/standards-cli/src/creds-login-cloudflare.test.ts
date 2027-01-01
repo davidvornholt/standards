@@ -26,13 +26,10 @@ const tokenListResponse = (
     success: true,
     errors: [],
     result: tokens.map((entry) => ({ status: 'active', ...entry })),
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     result_info: {
       page: 1,
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
       per_page: 50,
       count: tokens.length,
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
       total_count: tokens.length,
     },
   });

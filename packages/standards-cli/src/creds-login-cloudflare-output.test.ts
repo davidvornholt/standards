@@ -39,9 +39,7 @@ describe('Cloudflare login command output', () => {
       encoding: 'utf8',
       env: {
         ...process.env,
-        // biome-ignore lint/style/useNamingConvention: Process environment keys are uppercase.
         PATH: '',
-        // biome-ignore lint/style/useNamingConvention: Process environment keys are uppercase.
         STANDARDS_BROKER_FILE: brokerPath,
       },
       input: `${TOKEN}\n`,

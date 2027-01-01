@@ -104,7 +104,7 @@ const poll = async (
       );
       return { status: 'pending' };
     }
-    return result.status === 'pending' ? poll(context, status) : result;
+    return result.status === 'pending' ? await poll(context, status) : result;
   } catch (error) {
     context.warn(`Cannot read the state of the merge: ${errorMessage(error)}`);
     return { status: 'pending' };

@@ -5,8 +5,8 @@ import process from 'node:process';
 import {
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
 } from './cli-test-support';
 import { ACTUAL_UPSTREAM } from './repository-test-support';

@@ -7,8 +7,8 @@
 import { RENEW_WITHIN_DAYS } from './creds-cloudflare-expiry';
 import type { DueToken } from './creds-watch-due';
 import {
-  type ApiResponse,
   apiError,
+  type ApiResponse,
   HTTP_CREATED,
   HTTP_OK,
   request,
@@ -209,7 +209,6 @@ const close = async (
     token,
     'PATCH',
     `/repos/${home}/issues/${issue.number}`,
-    // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
     { state: 'closed', state_reason: 'completed' },
   );
   return {

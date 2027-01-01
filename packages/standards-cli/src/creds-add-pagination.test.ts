@@ -21,13 +21,10 @@ const response = (
     success: true,
     errors: [],
     result,
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     result_info: {
       page,
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
       per_page: 50,
       count: result.length,
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
       total_count: total,
     },
   });

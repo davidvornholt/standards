@@ -2,8 +2,8 @@
 
 import process from 'node:process';
 import {
-  type GithubReleaseState,
   githubReconciliationPlan,
+  type GithubReleaseState,
   npmReleasePlan,
   type ProvenanceVerificationResult,
   releaseDeclarationPlan,

@@ -64,9 +64,9 @@ const readExistingGeneration = async (
     kind: 'incomplete' as const,
     modifiedAt,
   };
-  if (
-    !(entryName.startsWith(HOLDER_PREFIX) && entryName.endsWith(HOLDER_SUFFIX))
-  ) {
+  if (!(
+    entryName.startsWith(HOLDER_PREFIX) && entryName.endsWith(HOLDER_SUFFIX)
+  )) {
     return incomplete;
   }
   let raw: string;

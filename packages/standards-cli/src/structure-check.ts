@@ -23,9 +23,11 @@ import { collectTurboProblems } from './structure-turbo';
 import { inspectWorkspace, type Workspace } from './structure-workspace';
 
 const ROOT_FIXED_SCRIPTS = new Set([
-  ...'standards,check,check:fix,lint,lint:fix'.split(','),
+  ...'standards,check,check:fix,lint,lint:fix,fmt,fmt:check'.split(','),
   BROWSER_SUITE_SCRIPT,
 ]);
+// Without glob characters, because the shell would expand them.
+const IGNORED_PATH = / --ignore-pattern=[\w./-]+(?= |$)/gu;
 const GLOB_SUFFIX = '/*';
 const WORKSPACES_REQUIREMENT =
   'package.json: "workspaces" must be a non-empty array of literal paths or one-level "<dir>/*" patterns';
@@ -55,7 +57,7 @@ const workspacePatternsOf = (
   }
   const patterns: Array<string> = [];
   const problems: Array<string> = [];
-  workspaces.forEach((pattern, index) => {
+  for (const [index, pattern] of workspaces.entries()) {
     if (typeof pattern !== 'string') {
       problems.push(`package.json: workspaces[${index}] must be a string`);
     } else if (isSafeWorkspacePath(pattern)) {
@@ -65,7 +67,7 @@ const workspacePatternsOf = (
         `package.json: unsafe workspaces pattern "${pattern}"; use a relative path without "." or ".." segments`,
       );
     }
-  });
+  }
   return { patterns, problems };
 };
 const resolvePattern = async (
@@ -178,11 +180,15 @@ const inspectRootScripts = (
   const scripts = isRecord(root.scripts) ? root.scripts : {};
   const expectations = rootScriptExpectations(profile, hasBrowserSuite);
   const gateProblems = expectations.flatMap((expectation) => {
-    const { name, commands, exact } = expectation;
+    const { name, commands, exact, skipsFiles } = expectation;
     const { [name]: script } = scripts;
-    const requirement = commands.join(' && ');
+    const requirement = `${commands.join(' && ')}${skipsFiles === true ? ', which --ignore-pattern=<path> options may follow' : ''}`;
     return typeof script === 'string' &&
-      hasSafeCommands(script, commands, exact)
+      hasSafeCommands(
+        skipsFiles === true ? script.replaceAll(IGNORED_PATH, '') : script,
+        commands,
+        exact,
+      )
       ? []
       : [
           `package.json: root script "${name}" must run ${exact ? 'exactly ' : ''}${requirement}`,

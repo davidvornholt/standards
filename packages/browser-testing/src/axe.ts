@@ -1,6 +1,6 @@
 import process from 'node:process';
 import AxeBuilder from '@axe-core/playwright';
-import type * as playwright from '@playwright/test';
+import type { Page, ViewportSize } from '@playwright/test';
 import { animationsSettled } from './animation-settle';
 import { failOnPageErrors } from './page-errors';
 import { scanAtPhoneWidthToo } from './phone-width-scan';
@@ -46,7 +46,7 @@ const reactStreamingPlaceholders = ['P:', 'B:']
 const structuralSettleMilliseconds = 100;
 const structuralSettleDeadlineMilliseconds = 10_000;
 
-const waitForStreamedDom = async (page: playwright.Page): Promise<void> => {
+const waitForStreamedDom = async (page: Page): Promise<void> => {
   await page.waitForFunction(
     (selector) => document.querySelector(selector) === null,
     reactStreamingPlaceholders,
@@ -97,7 +97,7 @@ const waitForStreamedDom = async (page: playwright.Page): Promise<void> => {
 
 const animationSettleDeadlineMilliseconds = 10_000;
 
-const waitForAnimations = async (page: playwright.Page): Promise<void> => {
+const waitForAnimations = async (page: Page): Promise<void> => {
   try {
     await page.waitForFunction(animationsSettled, undefined, {
       timeout: animationSettleDeadlineMilliseconds,
@@ -110,8 +110,8 @@ const waitForAnimations = async (page: playwright.Page): Promise<void> => {
 };
 
 const scanCurrentViewport = async (
-  page: playwright.Page,
-  viewport: playwright.ViewportSize,
+  page: Page,
+  viewport: ViewportSize,
 ): Promise<ReadonlyArray<AccessibilityViolation>> => {
   await waitForStreamedDom(page);
   await waitForAnimations(page);
@@ -153,9 +153,7 @@ const scanCurrentViewport = async (
 // again. The focused element is found through open shadow roots, and a
 // responsive component that rendered a fresh copy of it gets focus on the copy
 // with the same `id`.
-const keepFocus = async (
-  page: playwright.Page,
-): Promise<() => Promise<void>> => {
+const keepFocus = async (page: Page): Promise<() => Promise<void>> => {
   const focused = await page.evaluateHandle(() => {
     let element = document.activeElement;
     while (element?.shadowRoot?.activeElement) {
@@ -193,7 +191,7 @@ const keepFocus = async (
 // scanning, because such a page can stall the scan's waits, and again after,
 // for errors thrown while the scan resized the page.
 export const scanWcag22AaViolations = async (
-  page: playwright.Page,
+  page: Page,
 ): Promise<ReadonlyArray<AccessibilityViolation>> => {
   await failOnPageErrors(page);
   const violations = await scanAtPhoneWidthToo(page, mobileDevice.viewport, {

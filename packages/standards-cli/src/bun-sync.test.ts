@@ -10,8 +10,8 @@ import { raiseSyncedBunPins } from './bun-command';
 import {
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   writeSyncManifest,
 } from './cli-test-support';

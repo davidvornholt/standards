@@ -2,9 +2,9 @@ import { listAccountTokens } from './creds-cloudflare';
 import type { ResolvedContext } from './creds-dest';
 import { parseTokenName } from './creds-naming';
 import {
-  type DestinationFormat,
   destinationFootprint,
   destinationFootprintsIntersect,
+  type DestinationFormat,
   inferredDestinationFootprint,
 } from './creds-r2';
 

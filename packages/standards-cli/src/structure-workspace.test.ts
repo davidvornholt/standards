@@ -115,11 +115,13 @@ describe('inspectWorkspace manifest rules', () => {
 
 describe('inspectWorkspace root-only lint scripts', () => {
   const rootOnlyProblem = (name: string): string =>
-    `apps/web: remove script "${name}"; linting runs once at the repository root through the root "lint" and "lint:fix" scripts`;
+    `apps/web: remove script "${name}"; the root script "${name}" covers every workspace`;
 
   it.each([
-    ['lint', 'biome check --error-on-warnings .'],
-    ['lint:fix', 'biome check --write --error-on-warnings .'],
+    ['lint', 'bun lint'],
+    ['lint:fix', 'bun lint --fix'],
+    ['fmt', 'bun fmt'],
+    ['fmt:check', 'bun fmt --check'],
     ['lint', 'eslint .'],
     ['lint:fix', ''],
   ])('rejects a workspace %s script: %s', async (name, script) => {
@@ -133,7 +135,7 @@ describe('inspectWorkspace root-only lint scripts', () => {
   it('reports both lint scripts, even when one is not a string', async () => {
     const ws = makeWorkspace({
       ...baseManifest(),
-      scripts: { ...CANONICAL_SCRIPTS, lint: null, 'lint:fix': 'biome' },
+      scripts: { ...CANONICAL_SCRIPTS, lint: null, 'lint:fix': 'bun lint' },
     });
     expect((await inspect(ws)).problems).toEqual([
       rootOnlyProblem('lint'),

@@ -4,8 +4,8 @@ import { cleanupTmpDirs } from './cli-test-support';
 import {
   BASE_TIP,
   branchExists,
-  CI,
   check,
+  CI,
   createLand,
   fileLookups,
   type Land,
@@ -235,7 +235,6 @@ describe('standards land with workflows whose filters exclude the pull request',
     ['a changed file', [{ filename: 'src/app.ts' }]],
     [
       'the old path of a renamed file',
-      // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
       [{ filename: 'docs/app.ts', previous_filename: 'src/app.ts' }],
     ],
   ])('waits for checks when %s matches the path filters', (_case, files) => {

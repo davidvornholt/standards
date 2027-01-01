@@ -62,7 +62,7 @@ type Workflow = {
 
 const workflow = (): Workflow =>
   parse(readFileSync(WORKFLOW, 'utf8')) as Workflow;
-const expression = (body: string): string => `${'$'}{{ ${body} }}`;
+const expression = (body: string): string => `\${{ ${body} }}`;
 const needsOf = (jobs: Workflow['jobs'], id: string): ReadonlyArray<string> => {
   const needs = jobs[id]?.needs ?? [];
   return typeof needs === 'string' ? [needs] : needs;

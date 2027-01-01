@@ -9,10 +9,10 @@ import {
   parsedWorkflow,
 } from './standards-sync-broker-workflow-contract';
 import {
-  SYNC_BRANCH as BRANCH,
   fakeGitHub,
   RECONCILE_STEP,
   runSyncStep,
+  SYNC_BRANCH as BRANCH,
 } from './standards-sync-workflow-test-support';
 
 const MODE = 0o755;

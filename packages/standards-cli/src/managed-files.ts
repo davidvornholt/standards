@@ -20,7 +20,7 @@ const IGNORED_DIRECTORIES = new Set([
   '.next',
 ]);
 
-const directiveToken = Buffer.from(['biome', 'ignore'].join('-'));
+const lintDirective = /\/[/*]\s*eslint-disable/u;
 
 const toPosix = (path: string): string => path.split(sep).join('/');
 
@@ -152,7 +152,7 @@ export const writeManagedEntry = async (
 };
 
 // `managedPart` narrows a file to the part sync owns, as for AGENTS.md.
-export const findManagedFilesContainingBiomeDirectiveToken = async (
+export const findManagedFilesWithLintDirective = async (
   files: ReadonlyMap<string, ManagedEntry>,
   managedPart: (path: string, entry: ManagedEntry) => Promise<Buffer> = (
     _path,
@@ -162,7 +162,7 @@ export const findManagedFilesContainingBiomeDirectiveToken = async (
   const matches = await Promise.all(
     [...files].map(async ([path, entry]) =>
       entry.kind === 'file' &&
-      (await managedPart(path, entry)).includes(directiveToken)
+      lintDirective.test((await managedPart(path, entry)).toString('utf8'))
         ? path
         : null,
     ),

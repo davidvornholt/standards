@@ -12,11 +12,11 @@ import {
   HEAD,
   NO_RULESETS_ON_PLAN,
   PR_URL,
-  type Run,
   readAutoMergeSetting,
   readDisables,
   readRequiredChecks,
   rulesRefused,
+  type Run,
   stepRunner,
 } from './standards-auto-merge-test-support';
 

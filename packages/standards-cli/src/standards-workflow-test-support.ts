@@ -13,12 +13,7 @@ export const WORKFLOW = join(
 );
 
 export type Json =
-  | boolean
-  | number
-  | string
-  | null
-  | Array<Json>
-  | { [key: string]: Json };
+  boolean | number | string | null | Array<Json> | { [key: string]: Json };
 
 const EXECUTABLE_MODE = 0o755;
 const SNAKE_BOUNDARY = /[A-Z]/gu;

@@ -14,7 +14,6 @@ const envelope = (result: unknown, info?: unknown): Response =>
     success: true,
     errors: [],
     result,
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     ...(info === undefined ? {} : { result_info: info }),
   });
 
@@ -24,9 +23,7 @@ const token = (key: string, id: string): unknown => {
     id,
     name: `standards/davidvornholt/example/ci/${key}`,
     status: 'active',
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     expires_on: new Date(expires).toISOString(),
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     issued_on: new Date(expires - TOKEN_TTL_DAYS * DAY_MS).toISOString(),
     policies: [
       {
@@ -34,7 +31,6 @@ const token = (key: string, id: string): unknown => {
         resources: {
           [`com.cloudflare.api.account.${MIXED_TEST_ACCOUNT}`]: '*',
         },
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
         permission_groups: [{ id: 'pg' }],
       },
     ],
@@ -81,10 +77,8 @@ export const stubRefreshMixedCloudflare = (kind: RefreshMixedKind): void => {
     return Promise.resolve(
       envelope(listed, {
         page: 1,
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
         per_page: 50,
         count: listed.length,
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
         total_count: listed.length,
       }),
     );

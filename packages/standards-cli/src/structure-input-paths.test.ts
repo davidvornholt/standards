@@ -8,8 +8,8 @@ import {
   cleanupStructureTmps,
   consumerRootManifest,
   newStructureTmp,
-  writeInto as write,
   writeCiSecretsPair,
+  writeInto as write,
 } from './structure-test-support';
 
 afterEach(cleanupStructureTmps);

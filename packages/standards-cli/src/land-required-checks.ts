@@ -12,7 +12,6 @@ const RULES_PER_PAGE = 100;
 type Rule = {
   readonly type?: string;
   readonly parameters?: {
-    // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
     readonly required_status_checks?: ReadonlyArray<{
       readonly context?: string;
     }>;
@@ -21,9 +20,7 @@ type Rule = {
 
 type Branch = {
   readonly protection?: {
-    // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
     readonly required_status_checks?: {
-      // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
       readonly enforcement_level?: string;
       readonly contexts?: ReadonlyArray<string>;
       readonly checks?: ReadonlyArray<{ readonly context?: string }>;
