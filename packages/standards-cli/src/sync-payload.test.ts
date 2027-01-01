@@ -53,7 +53,45 @@ describe('sync manifest', () => {
     ]);
   });
 
+  it('reads the add-ons that offer paths of the Bun payload to core', () => {
+    const manifest = parseManifest(
+      manifestWith(
+        {
+          core: payload([], []),
+          bun: {
+            ...payload(['justfile', 'bunfig.toml'], []),
+            addons: { lint: { paths: ['bunfig.toml'] } },
+          },
+        },
+        { extra: { paths: ['a'] } },
+      ),
+    );
+    expect([...manifest.addons]).toEqual([
+      ['extra', { paths: ['a'] }],
+      ['lint', { paths: ['bunfig.toml'] }],
+    ]);
+  });
+
   it.each([
+    [
+      'a Bun payload add-on with a path the payload lacks',
+      manifestWith({
+        core: payload(['a'], []),
+        bun: { ...payload([], []), addons: { extra: { paths: ['a'] } } },
+      }),
+      'add-on "extra" of the Bun payload must list only paths of that payload: a',
+    ],
+    [
+      'an add-on name used twice',
+      manifestWith(
+        {
+          core: payload([], []),
+          bun: { ...payload(['a'], []), addons: { extra: { paths: ['a'] } } },
+        },
+        { extra: { paths: ['b'] } },
+      ),
+      'add-on names must be unique',
+    ],
     [
       'a missing payload',
       manifestWith({ core: payload([], []) }),

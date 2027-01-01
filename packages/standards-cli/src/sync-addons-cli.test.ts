@@ -147,3 +147,94 @@ describe('add-ons', () => {
     expect(existsSync(join(consumer, 'sync-standards.lock'))).toBe(false);
   });
 });
+
+describe('an add-on of the Bun payload', () => {
+  const SHARED =
+    '[[fmt.overrides]]\nfiles = ["*.css"]\n\n# Project-specific settings\n';
+  const OWN = '[[fmt.overrides]]\nfiles = ["a.ts"]\n';
+  const lintFiles = ['bunfig.toml', 'lint-rules/shared.js'];
+  const withBunAddon = (): string => {
+    const up = buildUpstream();
+    const manifest = JSON.parse(read(up, 'sync-standards.json')) as {
+      payloads: Record<string, Record<string, unknown>>;
+    };
+    manifest.payloads.bun = {
+      ...manifest.payloads.bun,
+      paths: [...lintFiles, 'bun-managed'],
+      addons: { lint: { paths: lintFiles } },
+    };
+    write(up, 'sync-standards.json', JSON.stringify(manifest));
+    write(up, 'bunfig.toml', SHARED);
+    write(up, 'lint-rules/shared.js', 'export default {};\n');
+    write(up, 'bun-managed/b.txt', 'bun\n');
+    write(up, 'template/README.md', 'seed\n');
+    return up;
+  };
+  const corePolicy = '{ "payload": "core", "addons": ["lint"] }\n';
+  const check = (consumer: string): RunResult =>
+    run(consumer, ['check', '--dir', consumer]);
+
+  it('gives core only its files and checks the part below the marker', () => {
+    const consumer = newConsumer(corePolicy);
+    write(consumer, 'bunfig.toml', `# Project-specific settings\n${OWN}`);
+
+    expect(init(withBunAddon(), consumer).status).toBe(0);
+
+    expect(lockedPaths(consumer)).toEqual(
+      [
+        'AGENTS.md',
+        'core-managed/a.txt',
+        'sync-standards.json',
+        ...lintFiles,
+      ].sort((left, right) => left.localeCompare(right)),
+    );
+    expect(read(consumer, 'bunfig.toml')).toBe(`${SHARED}${OWN}`);
+    expect(check(consumer).status).toBe(0);
+
+    write(consumer, 'bunfig.toml', `${SHARED}excludeFiles = ["a.css"]\n`);
+    const changed = check(consumer);
+    expect(changed.status).toBe(1);
+    expect(changed.stderr).toContain(
+      'changes the shared setting fmt.overrides',
+    );
+  });
+
+  it('leaves core without it when it is not selected', () => {
+    const up = withBunAddon();
+    const consumer = newConsumer(corePolicy);
+    expect(init(up, consumer).status).toBe(0);
+
+    write(consumer, 'sync-standards.local.json', CORE_POLICY);
+    expect(check(consumer).stderr).toContain(
+      'run `standards sync` to remove the unselected add-on lint',
+    );
+    expect(
+      run(consumer, ['sync', '--from', up, '--dir', consumer]).status,
+    ).toBe(0);
+    expect(lockedPaths(consumer)).toEqual([
+      'AGENTS.md',
+      'core-managed/a.txt',
+      'sync-standards.json',
+    ]);
+  });
+
+  it.each([['{}'], ['{ "addons": ["lint"] }']])(
+    'changes nothing for the Bun payload with the policy %s',
+    (policy) => {
+      const consumer = newConsumer(policy);
+
+      expect(init(withBunAddon(), consumer).status).toBe(0);
+
+      expect(lockedPaths(consumer)).toEqual(
+        [
+          'AGENTS.md',
+          'bun-managed/b.txt',
+          'core-managed/a.txt',
+          'sync-standards.json',
+          ...lintFiles,
+        ].sort((left, right) => left.localeCompare(right)),
+      );
+      expect(check(consumer).stderr).not.toContain('add-on');
+    },
+  );
+});

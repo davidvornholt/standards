@@ -31,6 +31,8 @@ bunx @davidvornholt/standards init
 
 Commit `sync-standards.lock`, `sync-standards.local.json`, and the seeded `.github/settings.local.json` and `secrets/ci.example.yaml`. From then on, run the CLI as `bash .agents/skills/standards-sync/scripts/standards.sh`, which runs the commit `sync-standards.lock` records, as the Standards workflow does. Require the repository's own CI checks in `.github/settings.local.json` rulesets, then, with admin-authenticated `gh`, run `bash .agents/skills/standards-sync/scripts/standards.sh github --apply`. The canonical settings protect the default branch, so every change lands through a pull request that passes `check`.
 
+When the repository holds TypeScript that isn't a Bun workspace, add `"addons": ["bun-lint"]` to `sync-standards.local.json` to get the shared settings of `bun lint` and `bun fmt`. They also load the repository's own rules, so copy [`template/lint-rules/repository.js`](../template/lint-rules/repository.js) to `lint-rules/repository.js`.
+
 For the weekly sync pull request, the repository needs a CI age key and an encrypted `secrets/ci.yaml`. The core payload ships no `justfile` or secrets recipes, so create them with `age`, `sops`, and `gh` signed in with admin access to the repository, which `gh secret set` needs:
 
 ```sh

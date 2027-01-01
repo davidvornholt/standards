@@ -45,7 +45,12 @@
         ".github/actions/app-release",
         "packages/typescript-config",
         "packages/browser-testing"
-      ]
+      ],
+      "addons": {
+        "bun-lint": {
+          "paths": ["bunfig.toml", "lint-rules/standards.js"]
+        }
+      }
     }
   },
   "addons": {
