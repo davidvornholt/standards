@@ -24,7 +24,7 @@ Don't build backwards compatibility by default. Code in these repositories has n
 
 Use sentence case for reader-facing text, including Markdown headings.
 
-In the user's own repositories, write READMEs and repository descriptions in the first person. Instructions for agents say "the user".
+In the user's own repositories, write READMEs for curious people, because agents do the setup and the programming. Write them and repository descriptions in the first person. Instructions for agents say "the user".
 
 Don't hard-wrap Markdown prose.
 
