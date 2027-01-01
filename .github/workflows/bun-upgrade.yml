@@ -55,6 +55,8 @@ jobs:
           version() { jq -er '.packageManager | strings | ltrimstr("bun@")' package.json; }
           from=$(version)
           bun --no-env-file packages/standards-cli/src/cli.ts bun upgrade --write
+          # The upgrade raises the `@types/bun` ranges too.
+          bun install --lockfile-only --ignore-scripts
           to=$(version)
           {
             echo "from=$from"
@@ -159,7 +161,7 @@ jobs:
           # shellcheck disable=SC2016 # Markdown backticks in printf formats are literal on purpose.
           {
             printf '**Before.** This repository runs Bun `%s`. [Bun `%s`](https://github.com/oven-sh/bun/releases/tag/bun-v%s) has been out for the three-day cooldown Dependabot gives every other dependency.\n\n' "$FROM" "$TO" "$TO"
-            printf '**Now.** This repository runs Bun `%s`: `packageManager`, `nix/bun-archives.json`, the settings checker'"'"'s inline archive pins and their fixture, and every other Bun pin. Once this merges, each consumer'"'"'s next sync raises its Bun pins to `%s` too.\n\n' "$TO" "$TO"
+            printf '**Now.** This repository runs Bun `%s`: `packageManager`, `nix/bun-archives.json`, the settings checker'"'"'s inline archive pins and their fixture, `@types/bun`, and every other Bun pin. Once this merges, each consumer'"'"'s next sync raises its Bun pins to `%s` too.\n\n' "$TO" "$TO"
             printf '## Verification\n\n### Completed checks\n\n- The [`Bun upgrade` run](%s) checked that the GitHub asset digest, `SHASUMS256.txt`, and the downloaded archive agree for each pinned archive. The required checks on this pull request are the first to run the gate on Bun `%s`.\n\nOpened by the Bun upgrade workflow.\n' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "$TO"
           } > "$RUNNER_TEMP/bun-upgrade-pr-body.md"
           url=$(gh pr create --head "$BRANCH" --title "fix(runtime): upgrade Bun to $TO" --body-file "$RUNNER_TEMP/bun-upgrade-pr-body.md")

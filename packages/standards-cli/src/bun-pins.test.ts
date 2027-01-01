@@ -52,7 +52,8 @@ const ROOT_MANIFEST = `${JSON.stringify(
   {
     packageManager: 'bun@1.4.3',
     engines: { bun: '>=1.4.3' },
-    devDependencies: { bun: '1.0.0' },
+    catalog: { '@types/bun': '1.4.2' },
+    devDependencies: { '@types/bun': '^1.4.3', bun: '1.0.0' },
   },
   null,
   2,
@@ -85,7 +86,7 @@ describe('raiseBunPins across pin kinds', () => {
       { path: 'Dockerfile', from: ['1.4.3'] },
       { path: 'apps/api/Dockerfile.prod', from: ['1.4.3'] },
       { path: 'apps/web/package.json', from: ['1.3.9'] },
-      { path: 'package.json', from: ['1.4.3'] },
+      { path: 'package.json', from: ['1.4.2', '1.4.3'] },
     ]);
     // Every Docker Hub tag it moves to is checked, pinned by digest or not.
     expect(
@@ -100,7 +101,8 @@ describe('raiseBunPins across pin kinds', () => {
     expect(JSON.parse(read(dir, 'package.json'))).toEqual({
       packageManager: 'bun@1.4.5',
       engines: { bun: '>=1.4.5' },
-      devDependencies: { bun: '1.0.0' },
+      catalog: { '@types/bun': '1.4.5' },
+      devDependencies: { '@types/bun': '^1.4.5', bun: '1.0.0' },
     });
     expect(read(dir, 'apps/web/package.json')).toBe(
       '{ "packageManager": "bun@1.4.5" }\n',
