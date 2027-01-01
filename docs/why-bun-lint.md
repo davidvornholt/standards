@@ -11,4 +11,4 @@ Oxlint was the other candidate. `bun lint` runs the same rules under the same na
 ## Limits to know about
 
 - The shared `tsconfig.json` leaves `noUncheckedIndexedAccess` off, so `list[0]` counts as defined. Don't turn on a rule that removes "unnecessary" checks, because its fix would remove checks that matter.
-- `--fix` can change more than the style. Run `check-types` and the tests after it, as `bun run check:fix` does.
+- `--fix` can change more than the style. Run `check-types` and the tests after it, because `bun run check:fix` runs them at the same time as the fixes.

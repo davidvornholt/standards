@@ -283,7 +283,7 @@ perf = "error"
 # Test inputs and expected values are literal by nature, each step depends on the
 # state the previous one left, and tests set the environment they need.
 [[lint.overrides]]
-files = ["**/*.test.{ts,tsx}", "**/*.integration.ts", "**/browser/**"]
+files = ["**/*.test.{ts,tsx}", "**/*.integration.ts", "{apps,packages}/*/browser/**"]
 [lint.overrides.rules]
 "bun/no-restricted-text" = "off"
 "complexity" = "off"
@@ -299,7 +299,7 @@ files = ["**/*.test.{ts,tsx}", "**/*.integration.ts", "**/browser/**"]
 
 # Browser tests seed a database of their own.
 [[lint.overrides]]
-files = ["**/browser/**"]
+files = ["{apps,packages}/*/browser/**"]
 [lint.overrides.rules]
 "standards/no-unfiltered-write" = "off"
 

@@ -280,11 +280,7 @@ const noProcessTimeZone = {
       CallExpression: (node) => {
         checkFormat(node);
         const { callee } = node;
-        if (
-          isMember(callee) &&
-          LOCAL_DATE_METHOD.test(callee.property.name) &&
-          node.arguments.length < 2
-        ) {
+        if (isMember(callee) && LOCAL_DATE_METHOD.test(callee.property.name)) {
           context.report({ node, messageId: 'method' });
         }
         if (
@@ -475,7 +471,9 @@ const noUncancellableRequest = {
         }
         if (
           node.callee.name === 'fetch' &&
-          first?.type !== 'NewExpression' &&
+          !(
+            first?.type === 'NewExpression' && first.callee.name === 'Request'
+          ) &&
           (options === undefined || options.type === 'ObjectExpression') &&
           !hasProperty(options, 'signal') &&
           ancestor(node, isTryPromise) !== null

@@ -13,6 +13,7 @@ describe('dates in the time zone of the process', () => {
       'export const a = date.getHours();',
       'export const a = date.getMinutes();',
       'date.setDate(4);',
+      'date.setHours(0, 0, 0, 0);',
       'export const a = new Date(2026, 0, 1);',
       'export const a = new Date().toISOString().slice(0, 10);',
       "export const a = new Date().toISOString().split('T')[0];",

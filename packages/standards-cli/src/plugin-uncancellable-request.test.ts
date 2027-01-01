@@ -11,6 +11,7 @@ describe('requests that cancelling cannot stop', () => {
       'export const a = Effect.tryPromise(() => fetch(url));',
       'export const a = Effect.tryPromise({ try: () => fetch(url), catch: String });',
       'export const a = Effect.tryPromise(async (signal) => { await fetch(b, { signal }); return fetch(c); });',
+      'export const a = Effect.tryPromise(() => fetch(new URL(path, base)));',
       'export const a = generateText({ model: provider({ abortSignal }) });',
       'export const a = Effect.tryPromise((signal) => fetch(url, { body: encode(signal) }));',
       'export const a = generateText({ ...options, model });',
