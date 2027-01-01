@@ -97,7 +97,7 @@ describe('GitHub broker App store migration', () => {
     expect(readFileSync(path, 'utf8')).toBe(legacyYaml);
   });
 
-  it('rejects duplicate owners case-insensitively', () => {
+  it('rejects duplicate owners case-insensitively', async () => {
     const path = storePath();
     writeFileSync(
       path,
@@ -117,7 +117,7 @@ describe('GitHub broker App store migration', () => {
 `,
     );
 
-    expect(readBrokerStore(path)).rejects.toThrow(
+    await expect(readBrokerStore(path)).rejects.toThrow(
       'duplicate GitHub owner example',
     );
   });

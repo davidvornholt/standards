@@ -104,7 +104,7 @@ describe('broker store', () => {
     const path = storePath();
     await replaceStore(path, EMPTY_BROKER_STORE);
     writeFileSync(path, 'github:\n  app_id: "not-a-number"\n');
-    expect(readBrokerStore(path)).rejects.toThrow(
+    await expect(readBrokerStore(path)).rejects.toThrow(
       'standards creds login github',
     );
   });
@@ -113,7 +113,7 @@ describe('broker store', () => {
     const path = storePath();
     await replaceStore(path, EMPTY_BROKER_STORE);
     writeFileSync(path, 'cloudflare:\n  - account_id: abc\n');
-    expect(readBrokerStore(path)).rejects.toThrow(
+    await expect(readBrokerStore(path)).rejects.toThrow(
       'standards creds login cloudflare',
     );
   });
