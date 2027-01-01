@@ -92,7 +92,6 @@ done
       [['APP', 'SLUG'].join('_')]: expression(
         'steps.merge-token.outputs.app-slug',
       ),
-      // biome-ignore lint/style/useNamingConvention: workflow environment names are upper case.
       REPOSITORY: expression('github.repository'),
       [['BASE', 'REF'].join('_')]: expression('github.ref_name'),
       [['PR', 'NUMBER'].join('_')]: expression(

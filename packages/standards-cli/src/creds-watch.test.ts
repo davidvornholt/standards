@@ -29,7 +29,6 @@ const dueSoon = (account: string): ReadonlyArray<unknown> => [
     id: `id-${account}`,
     name: `standards/owner/app-${account.slice(0, 1)}/ci/ci.token`,
     status: 'active',
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
     expires_on: new Date(Date.now() + 10 * DAY_MS).toISOString(),
     policies: [],
   },
@@ -76,13 +75,10 @@ const fakeApis = (
         success: true,
         errors: [],
         result,
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
         result_info: {
           page: 1,
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
           per_page: 50,
           count: result.length,
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
           total_count: result.length,
         },
       }),

@@ -36,11 +36,8 @@ type WorkflowRun = {
   readonly event?: string;
   readonly status?: string;
   readonly conclusion?: string | null;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly workflow_id?: number;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly updated_at?: string;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly head_branch?: string;
 };
 
@@ -101,9 +98,9 @@ export const runStates = (
     const conclusion = workflowRun.conclusion ?? '';
     if (workflowRun.status !== 'completed') {
       pending.add(name);
-    } else if (
-      !(GREEN.has(conclusion.toUpperCase()) || reported.has(workflowRun.id))
-    ) {
+    } else if (!(
+      GREEN.has(conclusion.toUpperCase()) || reported.has(workflowRun.id)
+    )) {
       if (timestamp(workflowRun.updated_at) > settledBefore) {
         pending.add(name);
       } else if (!isReplaced(workflowRun, runs)) {

@@ -7,9 +7,9 @@
 // credential's authority; they must be managed separately in Cloudflare.
 
 import {
+  cfRequest,
   type CfResult,
   type CloudflareToken,
-  cfRequest,
   type PermissionGroup,
   type TokenPolicy,
 } from './creds-cloudflare-api';
@@ -66,7 +66,7 @@ export const listAccountTokens = async (
   const tokenIds = new Set<string>();
   let expectedTotal: number | null = null;
   for (let page = 1; ; page += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: pages are sequential by definition; the next request depends on the previous page count.
+    // eslint-disable-next-line no-await-in-loop -- pages are sequential by definition; the next request depends on the previous page count.
     const response = await cfRequest(
       token,
       'GET',
@@ -177,13 +177,11 @@ export const createAccountToken = async (
     return response;
   }
   const { result } = response.value;
-  if (
-    !(
-      isRecord(result) &&
-      typeof result.id === 'string' &&
-      typeof result.value === 'string'
-    )
-  ) {
+  if (!(
+    isRecord(result) &&
+    typeof result.id === 'string' &&
+    typeof result.value === 'string'
+  )) {
     return { ok: false, problem: 'token creation returned no id and value' };
   }
   return { ok: true, value: { id: result.id, value: result.value } };

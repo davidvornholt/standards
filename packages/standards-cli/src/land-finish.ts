@@ -33,7 +33,8 @@ const readBack = async (
   attempt = 1,
 ): Promise<PullRequest> => {
   try {
-    return viewPr(context, String(prNumber), repo);
+    const pr = viewPr(context, String(prNumber), repo);
+    return pr;
   } catch (error) {
     if (attempt >= READ_BACK_ATTEMPTS) {
       const doubt = accepted

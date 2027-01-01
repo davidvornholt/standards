@@ -19,8 +19,8 @@ import {
   OTHER_MACHINE_BROKER_ID,
   OTHER_OWNER_ID,
   OTHER_REPO_ID,
-  RENAMED_BOOTSTRAP_ID,
   refusals,
+  RENAMED_BOOTSTRAP_ID,
   stubAccount,
 } from './creds-revoke-test-support';
 

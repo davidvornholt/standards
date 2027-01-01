@@ -104,7 +104,6 @@ const readersOf = (jobName: string, producerId: string): Array<string> =>
 describe('Standards auto-merge workflow contract', () => {
   it('runs on pull request events and main pushes with a read-only default token', () => {
     expect(workflow.on).toEqual({
-      // biome-ignore lint/style/useNamingConvention: GitHub names this event in snake_case.
       pull_request_target: {
         types: ['opened', 'reopened', 'synchronize', 'auto_merge_enabled'],
       },

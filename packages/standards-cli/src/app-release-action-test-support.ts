@@ -194,8 +194,6 @@ const createFixture = (options: AppReleaseOptions): Fixture => {
   return fixture;
 };
 
-const OIDC_REQUEST_VARIABLE = /^ACTIONS_ID_TOKEN_REQUEST_/u;
-
 const childEnvironment = (
   baseEnvironment: Readonly<Record<string, string | undefined>>,
   basePath: string,
@@ -238,7 +236,10 @@ const childEnvironment = (
     Object.entries(environment).filter(
       (entry): entry is [string, string] =>
         entry[1] !== undefined &&
-        !(options.withoutOidc === true && OIDC_REQUEST_VARIABLE.test(entry[0])),
+        !(
+          options.withoutOidc === true &&
+          entry[0].startsWith('ACTIONS_ID_TOKEN_REQUEST_')
+        ),
     ),
   );
 };

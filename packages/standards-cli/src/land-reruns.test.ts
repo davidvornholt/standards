@@ -3,9 +3,9 @@ import process from 'node:process';
 import { cleanupTmpDirs } from './cli-test-support';
 import type { FakeRun } from './land-fake-gh-test-support';
 import {
-  CI,
   calls,
   check,
+  CI,
   createLand,
   type Land,
   land,
@@ -34,11 +34,8 @@ const standards = (fields: Partial<FakeRun> = {}): FakeRun => ({
   event: 'pull_request',
   status: 'queued',
   conclusion: null,
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   workflow_id: 7,
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   head_branch: 'feature/topic',
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   updated_at: '2020-01-01T00:00:00Z',
   ...fields,
 });
@@ -50,7 +47,6 @@ const completed = (
 
 // A run that completed a moment ago.
 const justCompleted = (conclusion: string): FakeRun =>
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   completed(conclusion, { updated_at: new Date().toISOString() });
 
 const runLookups = (): number =>
@@ -133,7 +129,6 @@ describe('standards land while a workflow run on the head is unfinished', () => 
     fixture.github.workflowRuns = [
       [
         standards({ event: 'workflow_run' }),
-        // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
         standards({ event: 'push', head_branch: 'other' }),
       ],
     ];
@@ -185,7 +180,6 @@ describe('standards land after a run that failed without a check', () => {
     Object.assign(fixture.pr, { statusCheckRollup: [sync] });
     fixture.github.workflowRuns = [
       [
-        // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
         completed('success', { id: 3, workflow_id: 8 }),
         completed('success', { id: 2, event: 'push' }),
         completed('cancelled'),

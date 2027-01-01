@@ -8,11 +8,11 @@ import {
 } from './creds-add-test-support';
 import { renewPlannedToken } from './creds-plan-renew';
 import { revokeStoredDuplicate } from './creds-revoke-duplicate';
-// biome-ignore lint/performance/noNamespaceImport: intercept only SOPS I/O while exercising both real operations and their shared lock.
+// eslint-disable-next-line import/no-namespace -- intercept only SOPS I/O while exercising both real operations and their shared lock.
 import * as sops from './creds-sops';
-// biome-ignore lint/performance/noNamespaceImport: intercept verification without replacing credential lifecycle behavior.
+// eslint-disable-next-line import/no-namespace -- intercept verification without replacing credential lifecycle behavior.
 import * as values from './creds-sops-value';
-// biome-ignore lint/performance/noNamespaceImport: provide an in-memory encrypted destination for the concurrency regression.
+// eslint-disable-next-line import/no-namespace -- provide an in-memory encrypted destination for the concurrency regression.
 import * as exec from './sops-exec';
 
 const ID_LENGTH = 32;

@@ -6,8 +6,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   yamlRunScript,
 } from './cli-test-support';

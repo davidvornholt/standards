@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { cleanupTmpDirs, mkTmp, write } from './cli-test-support';
 import {
-  SYNC_BRANCH as BRANCH,
   fakeGitHub,
   RECONCILE_STEP,
   runSyncStep,
+  SYNC_BRANCH as BRANCH,
 } from './standards-sync-workflow-test-support';
 
 const git = (cwd: string, ...args: Array<string>): string =>

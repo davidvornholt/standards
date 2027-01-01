@@ -1,6 +1,6 @@
 ---
 name: standards-sync
-description: Use when changing a file the standards sync manages (listed in `sync-standards.json`, such as `AGENTS.md`, `biome.base.jsonc`, `justfile`, canonical skills, or the standards workflows), changing sync behavior, propagating standards, or running the standards CLI.
+description: Use when changing a file the standards sync manages (listed in `sync-standards.json`, such as `AGENTS.md`, `bunfig.toml`, `justfile`, canonical skills, or the standards workflows), changing sync behavior, propagating standards, or running the standards CLI.
 ---
 
 # Standards sync
@@ -27,7 +27,8 @@ Sync also edits two kinds of project-owned files. It raises Bun pins that are be
 
 | Canonical path | Consumer extension |
 | --- | --- |
-| `biome.base.jsonc` | `biome.jsonc` |
+| `bunfig.toml` | Below its `# Project-specific settings` line |
+| `lint-rules/standards.js` | `lint-rules/repository.js` |
 | `AGENTS.md` | Below its `## Project-specific rules` heading |
 | `justfile` and `secrets.just` | `local.just` |
 | `.github/settings.json` | `.github/settings.local.json`, which can only add stricter settings, rulesets, and labels |

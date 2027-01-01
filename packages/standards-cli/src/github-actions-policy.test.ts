@@ -24,7 +24,7 @@ const originalFetch = globalThis.fetch;
 const originalGhToken = process.env.GH_TOKEN;
 const originalGithubToken = process.env.GITHUB_TOKEN;
 const originalGithubActions = process.env.GITHUB_ACTIONS;
-const commandConsole = Reflect.get(globalThis, 'console') as Console;
+const commandConsole: Console = Reflect.get(globalThis, 'console');
 const temporaryPaths: Array<string> = [];
 let output = captureConsole(commandConsole);
 

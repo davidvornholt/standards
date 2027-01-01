@@ -53,10 +53,10 @@ describe('explicit ruleset declarations', () => {
   ])('rejects an invalid explicit %s field (%j)', (key, value, message) => {
     const loaded = loadGithubSettings(
       empty,
-      declaration({ ...branch, [String(key)]: value }),
+      declaration({ ...branch, [key]: value }),
     );
     expect(loaded.merged).toBeNull();
-    expect(loaded.problems.join('\n')).toContain(String(message));
+    expect(loaded.problems.join('\n')).toContain(message);
   });
 
   it.each(['branch', 'tag'])(

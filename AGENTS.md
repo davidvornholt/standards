@@ -60,7 +60,7 @@ The root gate checks this repository with the `source` profile in `packages/stan
 
 Declare a hold for every repository as an `ignore` entry in the shared blocks of `.github/dependabot.yml`, with a comment giving the reason and when to lift it. Never hold a version by closing Dependabot pull requests or with `@dependabot ignore` comments.
 
-On a Biome upgrade, adopt new rules at `error` and opt out deliberately.
+On a Bun upgrade, keep new lint rules on and opt out deliberately.
 
 Let the `Bun upgrade` workflow raise Bun. For a manual run, use `bun standards bun upgrade --write` so the archive hashes and settings checker stay in sync.
 

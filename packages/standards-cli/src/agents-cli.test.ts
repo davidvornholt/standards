@@ -9,8 +9,8 @@ import {
   AGENTS_PARTS,
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   writeSyncManifest,
 } from './cli-test-support';

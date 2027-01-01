@@ -75,17 +75,15 @@ const parseChanges = (raw: string): ReadonlyArray<SopsValueChange> => {
       cause: error,
     });
   }
-  if (
-    !(
-      Array.isArray(parsed) &&
-      parsed.every(
-        (change) =>
-          isRecord(change) &&
-          typeof change.path === 'string' &&
-          typeof change.value === 'string',
-      )
+  if (!(
+    Array.isArray(parsed) &&
+    parsed.every(
+      (change) =>
+        isRecord(change) &&
+        typeof change.path === 'string' &&
+        typeof change.value === 'string',
     )
-  ) {
+  )) {
     throw new Error(`${SET_CHANGES_ENV} must contain SOPS value changes`);
   }
   return parsed;

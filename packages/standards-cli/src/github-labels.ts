@@ -108,7 +108,7 @@ export const applyLabels = async (
   );
   const actions: Array<string> = [];
   for (const label of declared) {
-    // biome-ignore lint/performance/noAwaitInLoops: GitHub advises against concurrent write requests (secondary rate limits); mutations run sequentially on purpose.
+    // eslint-disable-next-line no-await-in-loop -- GitHub advises against concurrent write requests (secondary rate limits); mutations run sequentially on purpose.
     const action = await convergeLabel(
       token,
       repo,

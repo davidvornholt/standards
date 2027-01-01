@@ -33,10 +33,10 @@ const isTestCommand = (tokens: ReadonlyArray<string>): boolean => {
 };
 const hasTestCommand = (script: string | null): boolean =>
   parseSafeCommands(script)?.some(isTestCommand) ?? false;
-// Biome lints the whole repository once from the root "lint" scripts, and
-// Turbo runs only that root task. A workspace copy would be a stale second
+// `bun lint` and `bun fmt` check the whole repository once from the root
+// scripts, and Turbo runs only those root tasks. A workspace copy would be a stale second
 // entry point, so declaring one fails instead of being silently ignored.
-const ROOT_ONLY_SCRIPTS = ['lint', 'lint:fix'] as const;
+const ROOT_ONLY_SCRIPTS = ['lint', 'lint:fix', 'fmt', 'fmt:check'] as const;
 const BROWSER_SUITE_DEPENDENCIES = [
   '@axe-core/playwright',
   '@playwright/test',
@@ -116,7 +116,7 @@ const inspectScripts = (
     Object.hasOwn(scripts, name),
   ).map(
     (name) =>
-      `${ws.rel}: remove script "${name}"; linting runs once at the repository root through the root "lint" and "lint:fix" scripts`,
+      `${ws.rel}: remove script "${name}"; the root script "${name}" covers every workspace`,
   );
   return [...required, ...rootOnly];
 };

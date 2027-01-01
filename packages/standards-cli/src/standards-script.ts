@@ -84,9 +84,9 @@ const readManifest = async (
   consumer: string,
   path: string,
 ): Promise<Record<string, unknown> | null> => {
-  if (
-    !(existsSync(path) && isContainedPath(consumer, 'package.json', 'file'))
-  ) {
+  if (!(
+    existsSync(path) && isContainedPath(consumer, 'package.json', 'file')
+  )) {
     return null;
   }
   try {
@@ -119,8 +119,8 @@ export const moveToLockedCli = async ({
     ...(isRecord(scripts) ? moveScripts(scripts) : []),
   ];
   if (changes.length > 0 && !dryRun) {
-    // Bun and npm write package.json in this shape, and Biome formats it the
-    // same way.
+    // Bun and npm write package.json in this shape, and `bun fmt` formats it
+    // the same way.
     await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
   }
   return changes;

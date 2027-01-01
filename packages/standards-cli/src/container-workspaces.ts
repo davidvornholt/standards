@@ -177,7 +177,7 @@ const planCopy = (
   dir: string,
   edits: Edits,
 ): void => {
-  const before = neighbors.filter((neighbor) => neighbor.dir < dir).at(-1);
+  const before = neighbors.findLast((neighbor) => neighbor.dir < dir);
   const template = before ?? neighbors[0];
   if (template === undefined) {
     return;

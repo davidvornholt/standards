@@ -6,8 +6,8 @@ import { isRecord } from './github-settings-parse';
 import {
   countMarkerLines,
   missingMarker,
-  type SplitFile,
   splitAt,
+  type SplitFile,
 } from './split-file';
 import { parseYaml } from './yaml-parse';
 

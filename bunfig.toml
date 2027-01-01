@@ -1,0 +1,394 @@
+# Lint rules and formatting for `bun lint` and `bun fmt`. Everything down to the
+# line "# Project-specific settings" is synced from davidvornholt/standards:
+# change it there. This repository's own overrides go below that line, and its
+# own rules in lint-rules/repository.js.
+
+[lint]
+typeAware = true
+maxWarnings = 0
+plugins = ["./lint-rules/standards.js", "./lint-rules/repository.js"]
+# Generated files and files that another tool reads in its own dialect. Files
+# that only one repository skips go into its "lint" and "fmt" scripts as
+# `--ignore-pattern`, because nothing can extend this list.
+ignorePatterns = [
+  ".claude/worktrees/",
+  ".claude/workflows/",
+  "**/routeTree.gen.ts",
+  "**/next-env.d.ts",
+]
+
+[lint.categories]
+correctness = "error"
+suspicious = "error"
+perf = "error"
+
+[lint.rules]
+# The shared rules of this file's plugin. no-open-server-function,
+# no-process-time-zone, and no-unlogged-recovery fit only some repositories,
+# which turn them on below.
+"standards/no-error-in-place-of-data" = "error"
+"standards/no-pool-without-error-handler" = "error"
+"standards/no-request-url-origin" = "error"
+"standards/no-sibling-feature-imports" = "error"
+"standards/no-unasserted-accessibility-scan" = "error"
+"standards/no-uncancellable-request" = "error"
+"standards/no-unfiltered-write" = "error"
+"standards/no-unread-query-error" = "error"
+"bun/no-restricted-text" = ["error", { patterns = [{ pattern = '(?<=^|[\s:"\x27`!])(?:bg|text|border(?:-[xytrblse])?|ring|ring-offset|inset-ring|outline|fill|stroke|from|via|to|divide|accent|caret|decoration|shadow|inset-shadow|drop-shadow|placeholder)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|mauve|olive|mist|taupe)-(?:50|[1-9]00|950)\b', message = "Tailwind's default palette bypasses the app's theme. Use a semantic color token, and add one to the theme if none fits.", in = ["strings", "templates"] }] }]
+
+# Mistakes that the categories above don't cover.
+"array-callback-return" = "error"
+"default-case-last" = "error"
+"eqeqeq" = "error"
+"no-alert" = "error"
+"no-constructor-return" = "error"
+"no-empty" = "error"
+"no-eval" = "error"
+"no-implied-eval" = "error"
+"no-label-var" = "error"
+"no-loop-func" = "error"
+"no-new-func" = "error"
+"no-new-wrappers" = "error"
+"no-prototype-builtins" = "error"
+"no-script-url" = "error"
+"no-self-compare" = "error"
+"no-template-curly-in-string" = "error"
+"no-unreachable-loop" = "error"
+"radix" = "error"
+"bun/jsx-no-forbidden-nesting" = "error"
+"bun/no-cwd-dependent-path" = "error"
+"bun/no-redundant-catch-type" = "error"
+"bun/no-unhandled-emitter-errors" = "error"
+"bun/prefer-timeout-signal" = "error"
+"bun/react-no-local-render-helpers" = "error"
+"import/no-cycle" = "error"
+"import/no-extraneous-dependencies" = ["error", { devDependencies = true }]
+"import/no-mutable-exports" = "error"
+"oxc/bad-bitwise-operator" = "error"
+"promise/no-nesting" = "error"
+"react/button-has-type" = "error"
+"react/checked-requires-onchange-or-readonly" = "error"
+"react/jsx-no-target-blank" = ["error", { allowReferrer = true }]
+"react/no-danger" = "error"
+"react/no-unknown-property" = "error"
+"jsx-a11y/control-has-associated-label" = ["error", { depth = 5 }]
+"jsx-a11y/label-has-associated-control" = ["error", { depth = 5 }]
+"react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
+"react/only-export-components" = ["error", { allowConstantExport = true, allowExportNames = ["metadata", "generateMetadata", "viewport", "generateViewport", "generateStaticParams", "generateImageMetadata", "generateSitemaps", "size", "contentType", "alt", "runtime", "dynamic", "revalidate"] }]
+"@typescript-eslint/ban-ts-comment" = "error"
+"@typescript-eslint/no-deprecated" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+# `mock.module` returns a promise only for an async factory.
+"@typescript-eslint/no-floating-promises" = ["error", { allowForKnownSafeCalls = [{ from = "package", package = "bun-types", name = "module" }] }]
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/prefer-promise-reject-errors" = ["error", { allowThrowingUnknown = true }]
+"@typescript-eslint/restrict-plus-operands" = "error"
+"@typescript-eslint/return-await" = ["error", "error-handling-correctness-only"]
+"@typescript-eslint/switch-exhaustiveness-check" = ["error", { considerDefaultExhaustiveForUnions = true }]
+"@typescript-eslint/use-unknown-in-catch-callback-variable" = "error"
+"unicorn/no-document-cookie" = "error"
+
+# Tests
+"bun:test/consistent-test-it" = ["error", { fn = "it", withinDescribe = "it" }]
+"bun:test/expect-expect" = "error"
+"bun:test/max-nested-describe" = "error"
+"bun:test/no-alias-methods" = "error"
+"bun:test/no-commented-out-tests" = "error"
+"bun:test/no-duplicate-hooks" = "error"
+"bun:test/no-identical-title" = "error"
+"bun:test/no-standalone-expect" = "error"
+"bun:test/no-test-prefixes" = "error"
+"bun:test/no-test-return-statement" = "error"
+"bun:test/prefer-hooks-on-top" = "error"
+"bun:test/valid-title" = "error"
+
+# Size. The limits are high enough not to split code that covers one thing, such
+# as a JSX body or an Effect.gen pipeline. A file that is better left whole says
+# why in a comment at its top that disables max-lines.
+"complexity" = ["error", { max = 30, variant = "modified" }]
+"max-lines" = ["error", 800]
+"max-lines-per-function" = ["error", { max = 300, skipBlankLines = true, skipComments = true }]
+"max-params" = ["error", 4]
+
+# One way to write each thing.
+"curly" = "error"
+"func-style" = ["error", "expression"]
+"no-bitwise" = "error"
+"no-console" = "error"
+# Not import/no-duplicates, because its fix can merge a value into an
+# `import type`.
+"no-duplicate-imports" = ["error", { allowSeparateTypeImports = true }]
+"no-else-return" = "error"
+"no-implicit-coercion" = "error"
+"no-lonely-if" = "error"
+"no-magic-numbers" = ["error", { ignore = [-2, -1, 0, 1, 2, 10, 24, 60, 100, 1000, "0n"], ignoreArrayIndexes = true, ignoreClassFieldInitialValues = true, ignoreDefaultValues = true, ignoreEnums = true, ignoreNumericLiteralTypes = true, ignoreReadonlyClassProperties = true, ignoreTypeIndexes = true }]
+"no-multi-assign" = "error"
+"no-nested-ternary" = "error"
+"no-param-reassign" = "error"
+"no-plusplus" = "error"
+"no-restricted-properties" = ["error", { object = "process", property = "env", message = "Read the environment in the configuration module." }]
+"no-return-assign" = "error"
+"no-sequences" = "error"
+"no-undef-init" = "error"
+"no-useless-computed-key" = "error"
+"no-useless-return" = "error"
+"no-var" = "error"
+"object-shorthand" = "error"
+"operator-assignment" = "error"
+"prefer-arrow-callback" = "error"
+"prefer-const" = "error"
+"prefer-exponentiation-operator" = "error"
+"prefer-named-capture-group" = "error"
+"prefer-object-has-own" = "error"
+"prefer-object-spread" = "error"
+"prefer-regex-literals" = "error"
+"prefer-template" = "error"
+"require-unicode-regexp" = "error"
+"symbol-description" = "error"
+"yoda" = "error"
+"import/first" = "error"
+"import/no-default-export" = "error"
+"import/no-namespace" = "error"
+"oxc/branches-sharing-code" = "error"
+"oxc/no-barrel-file" = "error"
+"oxc/no-const-enum" = "error"
+"react/jsx-boolean-value" = ["error", "always"]
+"react/jsx-fragments" = "error"
+"react/jsx-no-useless-fragment" = ["error", { allowExpressions = true }]
+"react/jsx-pascal-case" = "error"
+"react/self-closing-comp" = "error"
+"@typescript-eslint/adjacent-overload-signatures" = "error"
+"@typescript-eslint/array-type" = ["error", { default = "generic", readonly = "generic" }]
+"@typescript-eslint/class-literal-property-style" = "error"
+"@typescript-eslint/consistent-type-assertions" = "error"
+"@typescript-eslint/consistent-type-definitions" = ["error", "type"]
+"@typescript-eslint/consistent-type-exports" = "error"
+"@typescript-eslint/consistent-type-imports" = ["error", { disallowTypeAnnotations = false }]
+"@typescript-eslint/explicit-member-accessibility" = ["error", { accessibility = "no-public" }]
+# Names of properties and methods come from wire formats, databases, and
+# libraries, so they are free.
+"@typescript-eslint/naming-convention" = [
+  "error",
+  { selector = "default", format = ["camelCase", "PascalCase"], leadingUnderscore = "allow", trailingUnderscore = "allow" },
+  { selector = "import", format = ["camelCase", "PascalCase", "UPPER_CASE"], leadingUnderscore = "allow" },
+  { selector = ["variable", "parameter"], modifiers = ["destructured"], format = [] },
+  { selector = "parameter", modifiers = ["unused"], format = [] },
+  { selector = "variable", format = ["camelCase", "PascalCase", "UPPER_CASE"], leadingUnderscore = "allow", trailingUnderscore = "allow" },
+  { selector = "typeLike", format = ["PascalCase"], leadingUnderscore = "allow" },
+  { selector = ["memberLike", "property", "method"], format = [] },
+]
+"@typescript-eslint/no-empty-object-type" = "error"
+"@typescript-eslint/no-inferrable-types" = "error"
+"@typescript-eslint/no-namespace" = "error"
+# unicorn/catch-error-name wants `error`, also beside a state of that name.
+"@typescript-eslint/no-shadow" = ["error", { allow = ["error"] }]
+"@typescript-eslint/parameter-properties" = "error"
+"@typescript-eslint/prefer-find" = "error"
+"@typescript-eslint/prefer-for-of" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"@typescript-eslint/prefer-includes" = "error"
+"@typescript-eslint/prefer-readonly" = "error"
+"@typescript-eslint/prefer-string-starts-ends-with" = "error"
+"unicorn/catch-error-name" = "error"
+"unicorn/error-message" = "error"
+"unicorn/explicit-length-check" = "error"
+"unicorn/filename-case" = ["error", { case = "kebabCase" }]
+"unicorn/no-abusive-eslint-disable" = "error"
+"unicorn/no-lonely-if" = "error"
+"unicorn/no-typeof-undefined" = "error"
+"unicorn/no-unreadable-iife" = "error"
+"unicorn/no-useless-promise-resolve-reject" = "error"
+"unicorn/no-useless-switch-case" = "error"
+"unicorn/no-zero-fractions" = "error"
+"unicorn/prefer-array-flat" = "error"
+"unicorn/prefer-array-index-of" = "error"
+"unicorn/prefer-array-some" = "error"
+"unicorn/prefer-at" = "error"
+"unicorn/prefer-date-now" = "error"
+"unicorn/prefer-math-min-max" = "error"
+"unicorn/prefer-negative-index" = "error"
+"unicorn/prefer-node-protocol" = "error"
+"unicorn/prefer-number-properties" = "error"
+"unicorn/prefer-optional-catch-binding" = "error"
+"unicorn/prefer-regexp-test" = "error"
+"unicorn/prefer-string-replace-all" = "error"
+"unicorn/prefer-string-slice" = "error"
+
+# Rules of the three categories that are off, each with the reason.
+
+# tsc reports these.
+"import/default" = "off"
+"import/namespace" = "off"
+"@typescript-eslint/consistent-return" = "off"
+# They report every `any` that JSON.parse and expect.any return.
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+# A runtime check or a test fixture has often established what is asserted.
+"@typescript-eslint/no-unsafe-type-assertion" = "off"
+# Effect tags its errors and unions with `_tag`.
+"no-underscore-dangle" = "off"
+# Their fixes trust types that say more than is known, such as that `list[0]` is
+# defined or that a database returns a number, so they change what code does.
+"@typescript-eslint/no-unnecessary-boolean-literal-compare" = "off"
+"@typescript-eslint/no-unnecessary-type-conversion" = "off"
+# TanStack Router redirects by throwing an object.
+"@typescript-eslint/only-throw-error" = "off"
+# They cost readability for a speedup that nothing here needs.
+"oxc/no-map-spread" = "off"
+"react-perf/*" = "off"
+"react/jsx-no-constructed-context-values" = "off"
+"unicorn/prefer-set-has" = "off"
+# Except for the two below, they check what the React Compiler needs, which the
+# apps don't use.
+"react-hooks/*" = "off"
+"react-hooks/exhaustive-deps" = "error"
+"react-hooks/rules-of-hooks" = "error"
+# The JSX runtime imports React itself.
+"react/react-in-jsx-scope" = "off"
+# It wants a tag for role="status" and role="img", which have no good one.
+"jsx-a11y/prefer-tag-over-role" = "off"
+# An async function without an await turns a throw into a rejection, which the
+# caller of a handler or a fake expects.
+"@typescript-eslint/require-await" = "off"
+# Style sheets and instrumentation are imported for their effect.
+"import/no-unassigned-import" = "off"
+# They report correct code more often than a mistake.
+"import/no-named-as-default" = "off"
+"import/no-named-as-default-member" = "off"
+"jsx-a11y/anchor-has-content" = "off"
+"jsx-a11y/heading-has-content" = "off"
+"jsx-a11y/interactive-supports-focus" = "off"
+"jsx-a11y/no-autofocus" = "off"
+"promise/always-return" = "off"
+"promise/no-callback-in-promise" = "off"
+"promise/no-promise-in-callback" = "off"
+"promise/valid-params" = "off"
+"@next/next/no-html-link-for-pages" = "off"
+"@typescript-eslint/no-base-to-string" = "off"
+"@typescript-eslint/no-misused-spread" = "off"
+"@typescript-eslint/no-redundant-type-constituents" = "off"
+"@typescript-eslint/no-unnecessary-type-parameters" = "off"
+"unicorn/consistent-function-scoping" = "off"
+"unicorn/no-array-fill-with-reference-type" = "off"
+"unicorn/no-array-reverse" = "off"
+"unicorn/no-array-sort" = "off"
+"unicorn/no-new-array" = "off"
+"unicorn/no-useless-spread" = "off"
+"unicorn/prefer-add-event-listener" = "off"
+
+# Test inputs and expected values are literal by nature, each step depends on the
+# state the previous one left, and tests set the environment they need.
+[[lint.overrides]]
+files = ["**/*.test.{ts,tsx}", "**/*.integration.ts", "{apps,packages}/*/browser/**"]
+[lint.overrides.rules]
+"bun/no-restricted-text" = "off"
+"complexity" = "off"
+"max-lines-per-function" = "off"
+"no-await-in-loop" = "off"
+"no-magic-numbers" = "off"
+"no-restricted-properties" = "off"
+"no-script-url" = "off"
+"@typescript-eslint/prefer-promise-reject-errors" = "off"
+"@typescript-eslint/require-array-sort-compare" = "off"
+"@typescript-eslint/restrict-template-expressions" = "off"
+"@typescript-eslint/unbound-method" = "off"
+
+# Browser tests seed a database of their own.
+[[lint.overrides]]
+files = ["{apps,packages}/*/browser/**"]
+[lint.overrides.rules]
+"standards/no-unfiltered-write" = "off"
+
+# @playwright/test exports `test` but no `it`.
+[[lint.overrides]]
+files = ["**/browser/*.browser.ts"]
+[lint.overrides.rules]
+"bun:test/consistent-test-it" = ["error", { fn = "test", withinDescribe = "test" }]
+
+# Console output is the user interface of a script, and it reads its environment
+# itself.
+[[lint.overrides]]
+files = ["scripts/**", "{apps,packages}/*/scripts/**"]
+[lint.overrides.rules]
+"no-console" = "off"
+"no-restricted-properties" = "off"
+
+# Frameworks and tools load these through a default export, and a config file is
+# where they read the environment.
+[[lint.overrides]]
+files = ["**/*.config.{js,mjs,ts,mts}"]
+[lint.overrides.rules]
+"import/no-default-export" = "off"
+"no-restricted-properties" = "off"
+
+[[lint.overrides]]
+files = [
+  "**/src/app/**/{page,layout,loading,error,global-error,global-not-found,not-found,forbidden,unauthorized,default,template}.tsx",
+  "**/src/app/**/{opengraph-image,twitter-image,icon,apple-icon}.tsx",
+  "**/src/app/**/{manifest,robots,sitemap}.ts",
+  "**/src/server.ts",
+  "**/lint-rules/*.js",
+  "packages/browser-testing/src/server-output-reporter.ts",
+]
+[lint.overrides.rules]
+"import/no-default-export" = "off"
+
+# These read the environment to hand it to the browser tests and their server.
+[[lint.overrides]]
+files = ["packages/browser-testing/src/{playwright-config,fresh-database}.ts"]
+[lint.overrides.rules]
+"no-restricted-properties" = "off"
+
+# TanStack Router takes the address from the file name, such as `$param.tsx`,
+# and only the route is exported beside its component.
+[[lint.overrides]]
+files = ["**/src/routes/**"]
+[lint.overrides.rules]
+"react/only-export-components" = "off"
+"unicorn/filename-case" = "off"
+
+[fmt]
+singleQuote = true
+sortImports = { newlinesBetween = false, partitionByNewline = true }
+sortTailwindcss = { functions = ["cn", "cva"] }
+# Code in a template literal stays as its author wrote it.
+embeddedLanguageFormatting = "off"
+# Only code, styles, and JSON are formatted. The encrypted files in secrets/
+# belong to SOPS, and the rest is generated.
+ignorePatterns = [
+  "*.md",
+  "*.mdx",
+  "*.yml",
+  "*.yaml",
+  "*.toml",
+  "*.html",
+  "*.svg",
+  "*.vue",
+  "*.svelte",
+  "*.graphql",
+  ".claude/worktrees/",
+  ".claude/workflows/",
+  "**/drizzle/**/meta/",
+  "**/drizzle/**/snapshot.json",
+  "**/next-env.d.ts",
+  "**/routeTree.gen.ts",
+  "**/secrets/",
+]
+
+[[fmt.overrides]]
+files = ["*.css"]
+options = { singleQuote = false }
+
+# Project-specific settings
+
+# The command line is the interface of this package, which reads its environment
+# wherever it needs it.
+[[lint.overrides]]
+files = ["packages/standards-cli/**"]
+[lint.overrides.rules]
+"no-console" = "off"
+"no-restricted-properties" = "off"

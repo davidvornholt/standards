@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-// biome-ignore-all lint/style/noExcessiveLinesPerFile: ships as one executable that runs before dependencies are installed.
+/* eslint-disable max-lines -- ships as one executable that runs before dependencies are installed. */
 
 // Standards CLI. Mirrors upstream-owned files from the
 // davidvornholt/standards template into a consumer repo and detects local
@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import process from 'node:process';
 import { raiseSyncedBunPins, runBunCommand } from './bun-command';
+import { bunfigProblems } from './bunfig';
 import { syncContainerWorkspaceCopies } from './container-workspaces';
 import { runCredsCommand } from './creds-commands';
 import { dependabotProblems } from './dependabot';
@@ -25,7 +26,7 @@ import { loadGithubSettings } from './github-settings';
 import { isRecord } from './github-settings-parse';
 import { runLandCommand } from './land-command';
 import {
-  findManagedFilesContainingBiomeDirectiveToken,
+  findManagedFilesWithLintDirective,
   inspectManagedPath,
   listManagedFiles,
   type ManagedEntry,
@@ -67,10 +68,10 @@ import {
 import {
   inspectSyncPolicy,
   readSyncPolicy,
-  type SyncPayload,
   selectedAddons,
   selectedPayload,
   selectedSyncRef,
+  type SyncPayload,
 } from './sync-policy';
 import { checkoutTrustedRef, UntrustedRefError } from './trusted-source';
 
@@ -869,7 +870,7 @@ const runCheck = async (consumer: string): Promise<boolean> => {
     ...results.filter((p): p is string => p !== null),
     ...symlinkTargetProblems(lockedFiles, true),
   ];
-  const directiveFiles = await findManagedFilesContainingBiomeDirectiveToken(
+  const directiveFiles = await findManagedFilesWithLintDirective(
     lockedFiles,
     managedPart,
   );
@@ -884,11 +885,11 @@ const runCheck = async (consumer: string): Promise<boolean> => {
   }
   if (directiveFiles.length > 0) {
     console.error(
-      `standards: ${directiveFiles.length} canonical file(s) contain the forbidden inline Biome directive token:`,
+      `standards: ${directiveFiles.length} canonical file(s) turn a lint rule off in a comment:`,
     );
     console.error(directiveFiles.map((path) => `  - ${path}`).join('\n'));
     console.error(
-      'Canonical synced files must remain compatible with consumer lint configurations.',
+      'A consumer that has the rule off fails on such a comment, so turn it off in bunfig.toml instead.',
     );
   }
   if (payloadProblem !== null) {
@@ -951,32 +952,15 @@ const inspectPackageJson = (packageRaw: string): ReadonlyArray<string> => {
   return standardsScriptProblems(packageJson);
 };
 
-// Parse rather than search the text, so a comment or another field that names
-// the base cannot stand in for inheriting it.
-const extendsBiomeBase = (raw: string): boolean => {
-  try {
-    const parsed: unknown = globalThis.Bun.JSONC.parse(raw);
-    return (
-      isRecord(parsed) &&
-      Array.isArray(parsed.extends) &&
-      parsed.extends.includes('./biome.base.jsonc')
-    );
-  } catch {
-    return false;
-  }
-};
-
-// The seams only a Bun workspace has: Biome, the Dependabot config, and the
-// package manifest that runs the gate.
+// The seams only a Bun workspace has: the lint and format settings, the
+// Dependabot config, and the package manifest that runs the gate.
 const bunSeamProblems = async (
   consumer: string,
 ): Promise<ReadonlyArray<string>> => {
-  const problems: Array<string> = [];
-  const biome = await readTextIfPresent(join(consumer, 'biome.jsonc'));
-  if (biome === null || !extendsBiomeBase(biome)) {
-    problems.push('biome.jsonc must extend "./biome.base.jsonc"');
-  }
-  problems.push(...(await dependabotProblems(consumer)));
+  const problems = [
+    ...(await bunfigProblems(consumer)),
+    ...(await dependabotProblems(consumer)),
+  ];
   const packageRaw = await readTextIfPresent(join(consumer, 'package.json'));
   if (packageRaw === null) {
     problems.push('package.json must exist');
@@ -1375,12 +1359,7 @@ const runSyncCommand = async (
 // Commands whose success is reported through the exit code.
 const runGateCommand = (
   command:
-    | 'check'
-    | 'dev-env'
-    | 'doctor'
-    | 'github'
-    | 'source-text'
-    | 'structure',
+    'check' | 'dev-env' | 'doctor' | 'github' | 'source-text' | 'structure',
   consumer: string,
   apply: boolean,
   profile: StructureProfile,
@@ -1425,7 +1404,7 @@ const main = async (): Promise<void> => {
   const rawArgs = process.argv.slice(2);
   const familyName = rawArgs[0] ?? '';
   const family = Object.hasOwn(commandFamilies, familyName)
-    ? commandFamilies[familyName as keyof typeof commandFamilies]
+    ? commandFamilies[familyName]
     : undefined;
   if (family !== undefined) {
     if (!(await family(rawArgs.slice(1)))) {

@@ -22,7 +22,7 @@ const attempt = async <T>(run: () => Promise<T>): Promise<T> => {
   let failure: unknown;
   for (let index = 0; index < ATTEMPTS; index += 1) {
     try {
-      // biome-ignore lint/performance/noAwaitInLoops: retries are inherently sequential
+      // eslint-disable-next-line no-await-in-loop -- retries are inherently sequential
       return await run();
     } catch (error) {
       failure = error;

@@ -11,7 +11,6 @@ import {
   git,
   type LandContext,
   LandError,
-  type PullRequest,
   type Repository,
   resolvedPath,
   runVisibly,
@@ -35,7 +34,7 @@ const cleanUpMergedElsewhere = (
 ): void => {
   context.print(`PR #${prNumber} was merged while land waited.`);
   try {
-    const merged = viewPr<PullRequest>(context, String(prNumber), repo);
+    const merged = viewPr(context, String(prNumber), repo);
     warnedCleanUp(context, merged, repo, root);
   } catch (error) {
     context.warn(
@@ -67,7 +66,7 @@ export const land = async (
     '--json',
     'url,nameWithOwner,defaultBranchRef,deleteBranchOnMerge',
   );
-  const pr = viewPr<PullRequest>(context, selector ?? current ?? '', repo);
+  const pr = viewPr(context, selector ?? current ?? '', repo);
   if (!pr.url.startsWith(`${repo.url.replace(TRAILING_SLASHES, '')}/pull/`)) {
     throw new LandError('The PR belongs to another repository.');
   }

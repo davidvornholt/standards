@@ -1,6 +1,6 @@
-import type * as playwright from '@playwright/test';
+import type { Page } from '@playwright/test';
 
-export type ErrorRecordingPage = Pick<playwright.Page, 'pageErrors' | 'url'>;
+export type ErrorRecordingPage = Pick<Page, 'pageErrors' | 'url'>;
 
 // A few frames of the stack show where the error was thrown, which is enough
 // to find it; a bundled production stack goes on for dozens of frames. Some

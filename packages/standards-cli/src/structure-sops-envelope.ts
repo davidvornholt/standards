@@ -86,7 +86,6 @@ const hasCompleteSources = (
 ): boolean => {
   const present = SOPS_SOURCES.filter((source) => value[source] !== undefined);
   return (
-    present.length > 0 &&
     present.some((source) => hasCompleteSource(value[source], source)) &&
     present.every(
       (source) =>

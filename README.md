@@ -31,7 +31,7 @@ The skill keeps the pull request in draft while it works, pushes its fixes to th
 A repository can take one of two sets of files:
 
 - `core`, for a repository in any language: an `AGENTS.md` with rules for agents, the skills `ci-pipelines`, `declarative-infra`, `issues`, `prs`, `review-fix`, `secrets-and-config`, and `standards-sync` in `.agents/skills` (linked from `.claude/skills`), a weekly GitHub Actions workflow that opens a pull request when the standards change, a CI workflow that runs `check`, declared GitHub repository settings, and a workflow that auto-merges the weekly pull request.
-- `bun`, the default, for a TypeScript monorepo that uses Bun: everything in `core`, plus more skills, a strict Biome and TypeScript configuration, a CI workflow that runs the whole quality gate in place of `check` alone, a Dependabot configuration, and a `justfile`.
+- `bun`, the default, for a TypeScript monorepo that uses Bun: everything in `core`, plus more skills, a strict lint, format, and TypeScript configuration, a CI workflow that runs the whole quality gate in place of `check` alone, a Dependabot configuration, and a `justfile`.
 
 The CLI, [`@davidvornholt/standards`](packages/standards-cli), copies the files into a repository and records what it copied in `sync-standards.lock`, so `check` reports any synced file that was edited by hand. A repository adds its own agent rules below the `## Project-specific rules` heading at the end of `AGENTS.md`, which sync never changes.
 
@@ -49,7 +49,7 @@ If the repository already has an `AGENTS.md`, `init` stops and asks you to move 
 
 - For testing unpublished canonical changes, CodeBuild runners, and the Nix package, see [Operations](docs/operations.md).
 - To decide where a change belongs, use the [standards-sync skill](.agents/skills/standards-sync/SKILL.md).
-- For why the standards lint and format with Biome, and when to replace it, see [Why Biome](docs/why-biome.md).
+- For why the standards lint and format with Bun instead of Biome, see [Why `bun lint` and `bun fmt`](docs/why-bun-lint.md).
 
 ## Release the CLI
 

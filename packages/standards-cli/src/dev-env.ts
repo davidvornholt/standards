@@ -5,11 +5,11 @@ import {
   renderDevEnvPreservingUnsafeReferences,
 } from './dev-env-brokered-preserve';
 import { resolveBrokeredReferences } from './dev-env-brokered-resolve';
-import { composeDevEnv } from './dev-env-compose';
+import { type ComposedDevEnvTarget, composeDevEnv } from './dev-env-compose';
 import {
+  devEnvDestinationProblems,
   type DevEnvRemoval,
   type DevEnvWrite,
-  devEnvDestinationProblems,
 } from './dev-env-destination';
 import { devEnvGitIgnoreProblem } from './dev-env-destination-gitignore';
 import { parseDevEnvDocument } from './dev-env-document';
@@ -44,7 +44,7 @@ export type DevEnvPlan = {
 
 const workspaceConfigurationProblems = (
   consumer: string,
-  targets: ReadonlyArray<import('./dev-env-compose').ComposedDevEnvTarget>,
+  targets: ReadonlyArray<ComposedDevEnvTarget>,
 ): ReadonlyArray<string> =>
   targets.flatMap((target) => {
     const workspace = `${target.group}/${target.workspace}`;

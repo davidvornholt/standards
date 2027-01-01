@@ -1,8 +1,8 @@
 import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   yamlRunScript,
 } from './cli-test-support';

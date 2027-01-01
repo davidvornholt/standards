@@ -69,7 +69,7 @@ export const withBrokerLock = async <T>(
   const deadline = Date.now() + timeoutMs;
   let held: HeldBrokerLock | null = null;
   while (held === null) {
-    // biome-ignore lint/performance/noAwaitInLoops: lock acquisition retries are inherently sequential.
+    // eslint-disable-next-line no-await-in-loop -- lock acquisition retries are inherently sequential.
     held = await attemptAcquire(lockPath, staleMs, retryMs, deadline);
   }
   try {

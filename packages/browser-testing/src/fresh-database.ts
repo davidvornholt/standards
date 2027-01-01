@@ -23,8 +23,7 @@ export type FreshDatabaseServerOptions = {
    * database's URL and may replace DATABASE_URL, such as with a restricted role.
    */
   readonly environment?:
-    | ServerEnvironment
-    | ((databaseUrl: string) => ServerEnvironment);
+    ServerEnvironment | ((databaseUrl: string) => ServerEnvironment);
 };
 
 export type DatabaseAdmin = {

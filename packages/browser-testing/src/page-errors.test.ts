@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type * as playwright from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { scanWcag22AaViolations } from './axe';
 import { type ErrorRecordingPage, failOnPageErrors } from './page-errors';
 
@@ -95,7 +95,7 @@ describe('scanWcag22AaViolations', () => {
     const page = pageThatThrew(new Error('uncaught smoke failure'));
 
     // Only the error check runs, so the stand-in needs no other page method.
-    const scan = scanWcag22AaViolations(page as unknown as playwright.Page);
+    const scan = scanWcag22AaViolations(page as unknown as Page);
 
     await expect(scan).rejects.toThrow(
       'threw an uncaught error:\n  - Error: uncaught smoke failure',

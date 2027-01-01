@@ -9,8 +9,8 @@ import {
 import {
   decodeVerifiedStatement,
   isJsonRecord,
-  type JsonRecord,
   jsonArrayAt,
+  type JsonRecord,
   jsonRecordAt,
   jsonStringAt,
   type ProvenanceExpectation,

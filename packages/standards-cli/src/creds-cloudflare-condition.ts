@@ -48,7 +48,6 @@ export const decodeTokenCondition = (raw: unknown): DecodedTokenCondition => {
 export const encodeTokenCondition = (
   condition: TokenCondition,
 ): Readonly<Record<string, unknown>> => ({
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's condition wire field is snake_case.
   request_ip: {
     ...(condition.requestIp.in === undefined
       ? {}
@@ -56,7 +55,6 @@ export const encodeTokenCondition = (
     ...(condition.requestIp.notIn === undefined
       ? {}
       : {
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's condition wire field is snake_case.
           not_in: condition.requestIp.notIn,
         }),
   },

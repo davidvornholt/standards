@@ -75,15 +75,12 @@ export const expiringToken = (target: string): Record<string, unknown> => {
     id: 'old',
     name: `standards/davidvornholt/example/${target}/ci.token`,
     status: 'active',
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
     expires_on: new Date(expires).toISOString(),
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
     issued_on: new Date(expires - TOKEN_TTL_DAYS * DAY_MS).toISOString(),
     policies: [
       {
         effect: 'allow',
         resources: { [`com.cloudflare.api.account.${ACCOUNT}`]: '*' },
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's policy field is snake_case.
         permission_groups: [{ id: 'pg' }],
       },
     ],
@@ -95,16 +92,13 @@ const envelope = (result: unknown, info?: unknown): Response =>
     success: true,
     errors: [],
     result,
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     ...(info === undefined ? {} : { result_info: info }),
   });
 
 const pageInfo = (count: number): unknown => ({
   page: 1,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
   per_page: 50,
   count,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
   total_count: count,
 });
 

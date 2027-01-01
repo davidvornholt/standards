@@ -8,13 +8,14 @@
   ],
   "scripts": {
     "standards": "bun packages/standards-cli/src/cli.ts",
-    "check": "bun packages/standards-cli/src/cli.ts structure --profile source && bun packages/standards-cli/src/cli.ts source-text && bun packages/standards-cli/src/cli.ts agents --check && bun packages/standards-cli/src/cli.ts github --check && turbo run lint check-types test test:repository --output-logs=errors-only",
+    "check": "bun packages/standards-cli/src/cli.ts structure --profile source && bun packages/standards-cli/src/cli.ts source-text && bun packages/standards-cli/src/cli.ts agents --check && bun packages/standards-cli/src/cli.ts github --check && turbo run lint fmt:check check-types test test:repository --output-logs=errors-only",
     "check:fix": "bun packages/standards-cli/src/cli.ts structure --profile source && bun packages/standards-cli/src/cli.ts source-text && bun packages/standards-cli/src/cli.ts agents --write && bun packages/standards-cli/src/cli.ts github --check && turbo run lint:fix check-types test test:repository --output-logs=errors-only",
-    "lint": "biome check --error-on-warnings .",
-    "lint:fix": "biome check --write --error-on-warnings ."
+    "lint": "bun lint",
+    "lint:fix": "bun lint --fix && bun fmt",
+    "fmt": "bun fmt",
+    "fmt:check": "bun fmt --check"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
     "turbo": "^2.11.17",
     "typescript": "7.0.2"
   },

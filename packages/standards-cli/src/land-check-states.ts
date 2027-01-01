@@ -10,12 +10,7 @@ import {
 import { GREEN, runIdOf } from './land-context';
 
 type CheckRunState =
-  | 'passed'
-  | 'pending'
-  | 'stale'
-  | 'unresolved'
-  | 'failed'
-  | 'superseded';
+  'passed' | 'pending' | 'stale' | 'unresolved' | 'failed' | 'superseded';
 
 type Rules = {
   readonly workflows: ReadonlyMap<number, string>;

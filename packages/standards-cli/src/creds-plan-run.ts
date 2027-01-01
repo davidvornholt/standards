@@ -2,8 +2,8 @@ import { listSecretsTargets } from './creds-dest';
 import { identifyCloudflareBootstrapAuthority } from './creds-login-cloudflare';
 import { computeCredsPlan } from './creds-plan';
 import {
-  type RenewPlannedTokenResult,
   renewPlannedToken,
+  type RenewPlannedTokenResult,
 } from './creds-plan-renew';
 import { reportCredsPlan } from './creds-plan-report';
 import { revokePlannedToken } from './creds-plan-revoke';

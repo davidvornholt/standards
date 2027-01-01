@@ -2,16 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isRecord } from './github-settings-parse';
 
-// The root gate runs `turbo run lint` and `turbo run lint:fix`, and Turbo runs
-// a root package.json script only through a task registered as `//#<name>`.
-// A plain `lint` task targets workspace scripts, which workspaces never
-// declare, so Turbo runs nothing and the gate passes without linting. A cache
-// hit also skips Biome: narrowed `//#lint` inputs let CI replay main's cached
-// pass after a linted file changes, and a cached `//#lint:fix` replays instead
-// of fixing.
-const ROOT_LINT_TASK = '//#lint';
-const ROOT_LINT_FIX_TASK = '//#lint:fix';
-const LINT_TASK_NAMES: ReadonlyArray<string> = ['lint', 'lint:fix'];
+// The root gate runs these scripts through Turbo, which runs a root
+// package.json script only through a task registered as `//#<name>`. A plain
+// `lint` task targets workspace scripts, which workspaces never declare, so
+// Turbo runs nothing and the gate passes without linting. A cache hit also
+// skips the work: narrowed inputs let CI replay main's cached pass after a
+// checked file changes, and a cached `lint:fix` replays instead of fixing.
+const ROOT_CHECKS: ReadonlyArray<string> = ['lint', 'fmt:check'];
+const ROOT_FIX = 'lint:fix';
+const ROOT_SCRIPTS: ReadonlyArray<string> = [...ROOT_CHECKS, ROOT_FIX, 'fmt'];
 const ROOT_PACKAGE = '//';
 
 const readTurboConfig = async (
@@ -31,39 +30,41 @@ const readTurboConfig = async (
   }
 };
 
-// Matches `lint`, `lint:fix`, and `<package>#lint(:fix)` overrides, but not
-// the root `//#` tasks.
+// Matches the root's scripts as a plain task or a `<package>#` override, but
+// not the root `//#` tasks.
 const isWorkspaceLintTask = (key: string): boolean => {
   const separator = key.lastIndexOf('#');
   const owner = separator === -1 ? null : key.slice(0, separator);
   return (
-    owner !== ROOT_PACKAGE && LINT_TASK_NAMES.includes(key.slice(separator + 1))
+    owner !== ROOT_PACKAGE && ROOT_SCRIPTS.includes(key.slice(separator + 1))
   );
 };
+
+const missingRootTask = (name: string, definition: string): string =>
+  `turbo.json: define the root task "${ROOT_PACKAGE}#${name}" as ${definition}; Turbo runs the root "${name}" script only through that task, so without it turbo run ${name} does nothing`;
 
 const rootLintProblems = (
   tasks: Record<string, unknown>,
 ): ReadonlyArray<string> => {
-  const { [ROOT_LINT_TASK]: lint, [ROOT_LINT_FIX_TASK]: lintFix } = tasks;
+  const fix = tasks[`${ROOT_PACKAGE}#${ROOT_FIX}`];
   return [
-    ...(isRecord(lint)
+    ...ROOT_CHECKS.flatMap((name) => {
+      const task = tasks[`${ROOT_PACKAGE}#${name}`];
+      if (!isRecord(task)) {
+        return [missingRootTask(name, '{ "outputs": [] }')];
+      }
+      return Object.hasOwn(task, 'inputs')
+        ? [
+            `turbo.json: remove "inputs" from the root task "${ROOT_PACKAGE}#${name}"; the default inputs cover every file it checks, and a narrower set replays a cached pass after a checked file changes`,
+          ]
+        : [];
+    }),
+    ...(isRecord(fix)
       ? []
-      : [
-          `turbo.json: define the root task "${ROOT_LINT_TASK}" as { "outputs": [] }; Turbo runs the root "lint" script only through that task, so without it turbo run lint never runs Biome`,
-        ]),
-    ...(isRecord(lint) && Object.hasOwn(lint, 'inputs')
+      : [missingRootTask(ROOT_FIX, '{ "cache": false, "outputs": [] }')]),
+    ...(isRecord(fix) && fix.cache !== false
       ? [
-          `turbo.json: remove "inputs" from the root task "${ROOT_LINT_TASK}"; the default inputs cover every file Biome checks, and a narrower set replays a cached pass after a linted file changes`,
-        ]
-      : []),
-    ...(isRecord(lintFix)
-      ? []
-      : [
-          `turbo.json: define the root task "${ROOT_LINT_FIX_TASK}" as { "cache": false, "outputs": [] }; Turbo runs the root "lint:fix" script only through that task, so without it turbo run lint:fix never runs Biome`,
-        ]),
-    ...(isRecord(lintFix) && lintFix.cache !== false
-      ? [
-          `turbo.json: set "cache": false on the root task "${ROOT_LINT_FIX_TASK}"; a cache hit replays the previous output instead of running Biome's fixes`,
+          `turbo.json: set "cache": false on the root task "${ROOT_PACKAGE}#${ROOT_FIX}"; a cache hit replays the previous output instead of fixing anything`,
         ]
       : []),
   ];
@@ -238,7 +239,7 @@ export const collectTurboProblems = async (
       .filter(isWorkspaceLintTask)
       .map(
         (key) =>
-          `turbo.json: remove task "${key}"; linting runs once at the repository root through the root tasks "${ROOT_LINT_TASK}" and "${ROOT_LINT_FIX_TASK}"`,
+          `turbo.json: remove task "${key}"; linting and formatting run once at the repository root through its "${ROOT_PACKAGE}#" tasks`,
       ),
     ...(needsTransit ? transitProblems(tasks) : []),
     ...rootGateTasks

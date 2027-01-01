@@ -24,6 +24,7 @@
     "src/bun-pins.ts",
     "src/bun-upgrade.ts",
     "src/bun-version.ts",
+    "src/bunfig.ts",
     "src/cli.ts",
     "src/contained-path.ts",
     "src/container-file.ts",

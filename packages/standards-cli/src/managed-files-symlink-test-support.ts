@@ -7,8 +7,8 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   writeSyncManifest,
 } from './cli-test-support';

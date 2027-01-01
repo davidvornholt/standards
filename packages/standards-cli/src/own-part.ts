@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { BUNFIG_SPLIT } from './bunfig';
 import { DEPENDABOT_SPLIT } from './dependabot';
 import { inspectManagedPath, type ManagedEntry } from './managed-files';
 import { interposedAncestor } from './managed-path-ownership';
@@ -7,8 +8,8 @@ import {
   joinParts,
   missingMarker,
   type Split,
-  type SplitFile,
   splitAt,
+  type SplitFile,
 } from './split-file';
 
 export const AGENTS_FILE = 'AGENTS.md';
@@ -25,6 +26,7 @@ const SPLIT_FILES: ReadonlyMap<string, SplitFile> = new Map(
       marker: AGENTS_LOCAL_HEADING,
       own: "this repository's own rules",
     },
+    BUNFIG_SPLIT,
     DEPENDABOT_SPLIT,
   ].map((file) => [file.rel, file]),
 );

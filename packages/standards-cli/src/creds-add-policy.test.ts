@@ -73,7 +73,6 @@ describe('resolveTokenPolicy', () => {
           {
             effect: 'allow',
             resources: { [resourceKey]: '*' },
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
             permission_groups: [{ id: 'pg' }],
           },
         ],

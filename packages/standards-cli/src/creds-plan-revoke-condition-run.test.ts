@@ -92,17 +92,13 @@ describe('Cloudflare orphan revocation', () => {
               id: 'old',
               name: 'standards/davidvornholt/example/ci/ci.token',
               status: 'active',
-              // biome-ignore lint/style/useNamingConvention: this deliberately unknown Cloudflare wire field must fail condition decoding.
               condition: { future_shape: true },
             },
           ],
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
           result_info: {
             page: 1,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
             per_page: 50,
             count: 2,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
             total_count: 2,
           },
         }),
@@ -150,13 +146,10 @@ describe('Cloudflare orphan revocation', () => {
           success: true,
           errors: [],
           result: tokens,
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
           result_info: {
             page: 1,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
             per_page: 50,
             count: tokens.length,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
             total_count: tokens.length,
           },
         }),

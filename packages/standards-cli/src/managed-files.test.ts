@@ -9,7 +9,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  findManagedFilesContainingBiomeDirectiveToken,
+  findManagedFilesWithLintDirective,
   listManagedFiles,
   writeManagedEntry,
 } from './managed-files';
@@ -17,7 +17,6 @@ import { loadManifest } from './sync-payload';
 
 const repositoryRoot = join(import.meta.dir, '../../..');
 const manifestPath = join(repositoryRoot, 'sync-standards.json');
-const directiveToken = ['biome', 'ignore'].join('-');
 
 const readCanonicalPaths = async (): Promise<ReadonlyArray<string>> => {
   const { payloads, addons } = await loadManifest(manifestPath);
@@ -29,16 +28,14 @@ const readCanonicalPaths = async (): Promise<ReadonlyArray<string>> => {
 };
 
 describe('managed file contract', () => {
-  it('ships no raw Biome directive token in canonical synced files', async () => {
+  it('ships no comment that turns a lint rule off in canonical synced files', async () => {
     const files = await listManagedFiles(
       repositoryRoot,
       await readCanonicalPaths(),
     );
 
     expect(files.size).toBeGreaterThan(0);
-    expect(await findManagedFilesContainingBiomeDirectiveToken(files)).toEqual(
-      [],
-    );
+    expect(await findManagedFilesWithLintDirective(files)).toEqual([]);
   });
 
   it('uses sync ownership even when a seed ignore file hides a directory', async () => {
@@ -60,13 +57,21 @@ describe('managed file contract', () => {
     }
   });
 
-  it('finds the raw token without parsing language or comment syntax', async () => {
+  it('finds a comment that turns a lint rule off, but not a mention of one', async () => {
     const fixtureRoot = mkdtempSync(join(tmpdir(), 'managed-files-'));
     try {
       mkdirSync(join(fixtureRoot, 'canonical'), { recursive: true });
       writeFileSync(
-        join(fixtureRoot, 'canonical/documentation.txt'),
-        `ordinary documentation containing ${directiveToken}`,
+        join(fixtureRoot, 'canonical/line.ts'),
+        '// eslint-disable-next-line no-console -- a reason\nconsole.log(1);\n',
+      );
+      writeFileSync(
+        join(fixtureRoot, 'canonical/file.ts'),
+        '/* eslint-disable no-console -- a reason */\n',
+      );
+      writeFileSync(
+        join(fixtureRoot, 'canonical/documentation.md'),
+        'An eslint-disable comment needs a reason.\n',
       );
       writeFileSync(
         join(fixtureRoot, 'canonical/clean.ts'),
@@ -75,9 +80,10 @@ describe('managed file contract', () => {
 
       const files = await listManagedFiles(fixtureRoot, ['canonical']);
 
-      expect(
-        await findManagedFilesContainingBiomeDirectiveToken(files),
-      ).toEqual(['canonical/documentation.txt']);
+      expect(await findManagedFilesWithLintDirective(files)).toEqual([
+        'canonical/file.ts',
+        'canonical/line.ts',
+      ]);
     } finally {
       rmSync(fixtureRoot, { recursive: true, force: true });
     }

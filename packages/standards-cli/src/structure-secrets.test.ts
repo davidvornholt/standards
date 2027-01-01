@@ -9,8 +9,8 @@ import {
   CI_SOPS_METADATA_YAML,
   cleanupStructureTmps,
   newStructureTmp,
-  writeInto as write,
   writeCiSecretsPair,
+  writeInto as write,
 } from './structure-test-support';
 
 afterEach(cleanupStructureTmps);

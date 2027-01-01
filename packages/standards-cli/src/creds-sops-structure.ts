@@ -18,9 +18,7 @@ const RESERVED_KEY_SEGMENTS = new Set([
 export type SopsShapeFailure = {
   readonly ok: false;
   readonly kind:
-    | 'malformed-yaml'
-    | 'missing-sops-metadata'
-    | 'unsupported-shape';
+    'malformed-yaml' | 'missing-sops-metadata' | 'unsupported-shape';
   readonly problem: string;
 };
 export type SopsStructureResult =

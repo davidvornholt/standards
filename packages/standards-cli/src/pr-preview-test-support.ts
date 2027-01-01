@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import {
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   yamlRunScript,
 } from './cli-test-support';

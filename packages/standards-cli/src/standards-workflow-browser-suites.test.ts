@@ -9,8 +9,8 @@ import { parse } from 'yaml';
 import {
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   yamlRunScript,
 } from './cli-test-support';
@@ -18,7 +18,7 @@ import { ACTUAL_UPSTREAM } from './repository-test-support';
 
 const WORKFLOW = join(ACTUAL_UPSTREAM, '.github/workflows/standards.yml');
 const CHECK_SCRIPT =
-  'echo checked && turbo run lint check-types test build test:browser --output-logs=errors-only && turbo run test:integration';
+  'echo checked && turbo run lint fmt:check check-types test build test:browser --output-logs=errors-only && turbo run test:integration';
 const EXECUTABLE_MODE = 0o755;
 
 afterEach(cleanupTmpDirs);
@@ -138,7 +138,7 @@ describe('quality check beside browser suite jobs', () => {
     expect(status).toBe(0);
     expect(calls.trim().split('\n')).toEqual([
       'run test:browser --dry=json',
-      'run lint check-types test build @example/app#test:browser --output-logs=errors-only',
+      'run lint fmt:check check-types test build @example/app#test:browser --output-logs=errors-only',
       'run test:integration',
     ]);
   });
@@ -150,7 +150,7 @@ describe('quality check beside browser suite jobs', () => {
       '@example/app',
     ]);
     expect(calls).toContain(
-      'run lint check-types test build --output-logs=errors-only\n',
+      'run lint fmt:check check-types test build --output-logs=errors-only\n',
     );
   });
 

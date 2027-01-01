@@ -8,10 +8,8 @@ const requestedPages: Array<number> = [];
 
 const info = (page: number, count: number, total: number): unknown => ({
   page,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
   per_page: 50,
   count,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
   total_count: total,
 });
 
@@ -23,7 +21,6 @@ const response = (
     success: true,
     errors: [],
     result,
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     result_info: resultInfo,
   });
 

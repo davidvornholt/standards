@@ -70,6 +70,7 @@ Rename `&personal` to identify the person and machine, as [Secrets bootstrap](..
 | --- | --- |
 | `AGENTS.md`, `CLAUDE.md` | Below a `## Project-specific rules` heading at the end of `AGENTS.md`, then delete `CLAUDE.md` |
 | `justfile`, `secrets.just` | `local.just` |
+| `bunfig.toml` | Below a `# Project-specific settings` line at the end of `bunfig.toml`, without tables that the synced part defines |
 | `.github/dependabot.yml` | Below a `# Project-specific updates` line, indented two spaces, at the end of `.github/dependabot.yml`, without the root `bun` and `github-actions` blocks |
 | `.claude/skills/<name>` | `.agents/skills/<name>` |
 
@@ -77,9 +78,9 @@ Rename `&personal` to identify the person and machine, as [Secrets bootstrap](..
 bunx @davidvornholt/standards init
 ```
 
-Commit `sync-standards.lock`; it is the drift baseline. `init` keeps an existing `package.json`, so copy the `standards`, `check`, and `check:fix` scripts from [`template/package.json`](../template/package.json) into it. Then run `bun standards check` and fix what it reports. The files in [`template/`](../template) also show the rest of the expected project-owned wiring, such as the `turbo.json` lint tasks, and the `transit` task that makes a package's tests rerun when a workspace package it uses changes.
+Commit `sync-standards.lock`; it is the drift baseline. `init` keeps an existing `package.json`, so copy the scripts from [`template/package.json`](../template/package.json) into it. Then run `bun standards check` and fix what it reports. The files in [`template/`](../template) also show the rest of the expected project-owned wiring, such as the `turbo.json` lint tasks, and the `transit` task that makes a package's tests rerun when a workspace package it uses changes.
 
-Biome's `noUndeclaredEnvVars` rule requires every environment variable that code reads to be declared in `turbo.json`. Declare it in the `env` of each task whose output depends on it, so Turbo does not reuse a result cached with a different value. Declare the rest, such as settings that only a running server reads, in `passThroughEnv` on `//#lint`, which adds them to no cache key.
+Declare an environment variable in the `env` of each `turbo.json` task whose output depends on it, so Turbo does not reuse a result cached with a different value.
 
 ## Connect CI and GitHub
 

@@ -9,10 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { isContainedPath } from './contained-path';
 import { mirrorExamplePlaceholders } from './creds-example';
 import {
-  type SopsValueChange as EditorValueChange,
   inspectSopsScalarStructure,
   SET_CHANGES_ENV,
   type SopsScalarStructureResult,
+  type SopsValueChange as EditorValueChange,
 } from './creds-sops-editor';
 import {
   inspectSopsStructure,
@@ -30,12 +30,10 @@ type ReadError = {
 };
 type ReadFailure = SopsShapeFailure | ReadError;
 export type EncryptedKeysReadResult =
-  | { readonly ok: true; readonly keys: ReadonlyArray<string> }
-  | ReadFailure;
+  { readonly ok: true; readonly keys: ReadonlyArray<string> } | ReadFailure;
 export type SopsScalarDestinationResult = SopsScalarStructureResult | ReadError;
 export type SopsWriteResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly problem: string };
+  { readonly ok: true } | { readonly ok: false; readonly problem: string };
 
 export const listEncryptedKeys = (text: string): EncryptedKeysReadResult => {
   const result = inspectSopsStructure(text, true);
@@ -107,7 +105,6 @@ export const setSopsValues = (
     return { ok: false, problem: `unsafe encrypted secrets target ${rel}` };
   }
   const result = runSops(['edit', rel], consumer, {
-    // biome-ignore lint/style/useNamingConvention: sops defines this environment variable.
     SOPS_EDITOR: editorCommand(),
     [SET_CHANGES_ENV]: JSON.stringify(changes),
   });

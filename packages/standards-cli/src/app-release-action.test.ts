@@ -18,8 +18,8 @@ import {
   OIDC_TOKEN,
   REGISTRY_TOKEN,
   REQUEST_TOKEN,
-  SSH_PRIVATE_KEY,
   sharedRun,
+  SSH_PRIVATE_KEY,
 } from './app-release-action-test-support';
 
 const runAction = createAppReleaseRunner(process.env);

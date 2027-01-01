@@ -117,7 +117,7 @@ describe('broker store GitHub App validation', () => {
           {
             ...GITHUB_APP,
             ...replacement,
-          } as GithubBrokerApp,
+          },
         ],
       })),
     ).rejects.toThrow('invalid GitHub App');

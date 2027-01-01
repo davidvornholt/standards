@@ -93,9 +93,7 @@ const initialize = (sopsBody: string): string => {
             id: 'old',
             name: 'standards/davidvornholt/example/ci/ci.token',
             status: 'active',
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
             expires_on: new Date(expires).toISOString(),
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
             issued_on: new Date(
               expires - TOKEN_TTL_DAYS * DAY_MS,
             ).toISOString(),
@@ -105,13 +103,11 @@ const initialize = (sopsBody: string): string => {
                 resources: {
                   [`com.cloudflare.api.account.${ACCOUNT}`]: '*',
                 },
-                // biome-ignore lint/style/useNamingConvention: Cloudflare's policy field is snake_case.
                 permission_groups: [{ id: 'pg' }],
               },
             ],
           },
         ],
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
         result_info: { page: 1, per_page: 50, count: 2, total_count: 2 },
       }),
     );

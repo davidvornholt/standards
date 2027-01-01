@@ -28,7 +28,6 @@ const ON_BASE = /\/compare\/(?<commit>[0-9a-f]+)\.\.\.trunk$/u;
 
 type FakeFile = {
   filename: string;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   previous_filename?: string;
 };
 
@@ -100,11 +99,8 @@ export type FakeRun = {
   readonly event: string;
   readonly status: string;
   readonly conclusion: string | null;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly workflow_id: number;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly head_branch: string;
-  // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
   readonly updated_at: string;
 };
 
@@ -246,10 +242,8 @@ const branchRules = ({ github }: Call): FakeGhResult =>
     {
       type: 'required_status_checks',
       parameters: {
-        // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
         required_status_checks: github.rulesetChecks.map((context) => ({
           context,
-          // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
           integration_id: 1,
         })),
       },
@@ -263,12 +257,9 @@ const branch = ({ github }: Call): FakeGhResult => {
     protected: true,
     protection: {
       enabled: required.length > 0,
-      // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
       required_status_checks: {
-        // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
         enforcement_level: required.length > 0 ? 'everyone' : 'off',
         contexts: required,
-        // biome-ignore lint/style/useNamingConvention: GitHub's REST field.
         checks: required.map((context) => ({ context, app_id: null })),
       },
     },

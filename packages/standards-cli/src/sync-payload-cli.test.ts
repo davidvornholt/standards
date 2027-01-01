@@ -16,8 +16,8 @@ import {
   AGENTS_PARTS,
   cleanupTmpDirs,
   mkTmp,
-  type RunResult,
   runProcess,
+  type RunResult,
   write,
   writeSyncManifest,
 } from './cli-test-support';
@@ -29,6 +29,7 @@ const ENGINE = join(import.meta.dir, 'cli.ts');
 const CORE_POLICY = '{ "payload": "core" }\n';
 const DEPENDABOT = '.github/dependabot.yml';
 const MARKER = '  # Project-specific updates';
+const BUNFIG = '# Project-specific settings\n';
 const OWN_BLOCK = [
   '  - package-ecosystem: nix',
   '    directory: /infra',
@@ -78,7 +79,7 @@ const buildUpstream = (): string => {
       '',
     ].join('\n'),
   );
-  write(up, 'template/biome.jsonc', '{"extends":["./biome.base.jsonc"]}\n');
+  write(up, 'template/bunfig.toml', BUNFIG);
   return up;
 };
 
@@ -115,7 +116,7 @@ describe('core payload', () => {
     expect(agents.endsWith('\n## Project-specific rules\n')).toBe(true);
     for (const bunOnly of [
       'bun-managed/b.txt',
-      'biome.jsonc',
+      'bunfig.toml',
       '.github/dependabot.yml',
     ]) {
       expect(existsSync(join(consumer, bunOnly))).toBe(false);
@@ -307,19 +308,19 @@ describe("a repository's own rules in AGENTS.md", () => {
     expect(run(consumer, ['check', '--dir', consumer]).status).toBe(0);
   });
 
-  it('checks only the managed part of AGENTS.md for the Biome directive token', () => {
+  it('checks only the managed part of AGENTS.md for a comment that turns a lint rule off', () => {
     const consumer = newConsumer(CORE_POLICY);
     expect(init(buildUpstream(), consumer).status).toBe(0);
     const generated = read(consumer, 'AGENTS.md');
-    const token = ['biome', 'ignore'].join('-');
+    const comment = '/* eslint-disable no-console -- a reason */';
 
-    write(consumer, 'AGENTS.md', `${generated}\nMention ${token} here.\n`);
+    write(consumer, 'AGENTS.md', `${generated}\n${comment}\n`);
     expect(run(consumer, ['check', '--dir', consumer]).status).toBe(0);
 
-    write(consumer, 'AGENTS.md', `Mention ${token} here.\n${generated}`);
+    write(consumer, 'AGENTS.md', `${comment}\n${generated}`);
     const result = run(consumer, ['check', '--dir', consumer]);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('forbidden inline Biome directive token');
+    expect(result.stderr).toContain('turn a lint rule off in a comment');
   });
 
   it('reports an AGENTS.md that lost the newline after the heading', () => {
@@ -382,7 +383,7 @@ describe('Bun payload', () => {
     expect(read(consumer, 'AGENTS.md')).toContain(
       `${AGENTS_PARTS.core}\n${AGENTS_PARTS.bun}`,
     );
-    expect(read(consumer, 'biome.jsonc')).toContain('biome.base.jsonc');
+    expect(read(consumer, 'bunfig.toml')).toBe(BUNFIG);
     expect(existsSync(join(consumer, '.github/dependabot.yml'))).toBe(true);
   });
 });

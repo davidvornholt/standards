@@ -152,7 +152,7 @@ export const diffRulesets = (
     // ruleset in the group can be the declared one without picking a winner.
     if (only === undefined) {
       drifted.push(
-        `ruleset "${ruleset.name}" is declared but missing on GitHub`,
+        `ruleset "${String(ruleset.name)}" is declared but missing on GitHub`,
       );
     } else if (group.length === 1) {
       const diff = diffRuleset(ruleset, only);

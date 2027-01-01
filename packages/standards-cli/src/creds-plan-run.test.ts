@@ -127,13 +127,10 @@ describe('creds plan duplicate account safety', () => {
           success: true,
           errors: [],
           result: tokens,
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
           result_info: {
             page: 1,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
             per_page: 50,
             count: tokens.length,
-            // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
             total_count: tokens.length,
           },
         }),
@@ -195,7 +192,6 @@ describe('creds plan/apply mutation safety', () => {
     const [body] = updateBodies as ReadonlyArray<{
       readonly name: string;
       readonly policies: unknown;
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
       readonly expires_on: string;
     }>;
     expect(body?.name).toBe(
@@ -205,7 +201,6 @@ describe('creds plan/apply mutation safety', () => {
       {
         effect: 'allow',
         resources: { [`com.cloudflare.api.account.${ACCOUNT}`]: '*' },
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's policy field is snake_case.
         permission_groups: [{ id: 'pg' }],
       },
     ]);
@@ -225,7 +220,6 @@ describe('creds plan/apply mutation safety', () => {
       {
         ...expiringToken('ci'),
         status: 'expired',
-        // biome-ignore lint/style/useNamingConvention: Cloudflare's token field is snake_case.
         expires_on: new Date(Date.now() - 86_400_000).toISOString(),
       },
     ]);

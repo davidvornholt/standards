@@ -31,16 +31,13 @@ export const response = (result: unknown, info?: unknown): Response =>
     success: true,
     errors: [],
     result,
-    // biome-ignore lint/style/useNamingConvention: Cloudflare's response field is snake_case.
     ...(info === undefined ? {} : { result_info: info }),
   });
 
 export const pageInfo = (count: number, totalCount: number): unknown => ({
   page: 1,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
   per_page: 50,
   count,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's pagination field is snake_case.
   total_count: totalCount,
 });
 

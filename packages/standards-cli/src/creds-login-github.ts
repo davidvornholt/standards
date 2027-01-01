@@ -31,7 +31,6 @@ export const startManifestLoginListener = (
   const startPath = `/start/${randomBytes(MANIFEST_STATE_BYTES).toString('hex')}`;
   let startAvailable = true;
   const deferred = Promise.withResolvers<string>();
-  // biome-ignore lint/correctness/noUndeclaredVariables: Bun is the CLI's required runtime.
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
@@ -61,17 +60,16 @@ export const startManifestLoginListener = (
       return new Response('Not found.', { status: HTTP_NOT_FOUND });
     },
   });
-  let timeout: ReturnType<typeof setTimeout>;
-  const close = (): void => {
-    clearTimeout(timeout);
-    server.stop();
-  };
-  timeout = setTimeout(() => {
-    close();
+  const timeout = setTimeout(() => {
     deferred.reject(
       new Error('timed out waiting for the GitHub App creation redirect'),
     );
+    server.stop().catch(() => undefined);
   }, timeoutMs);
+  const close = (): void => {
+    clearTimeout(timeout);
+    server.stop().catch(() => undefined);
+  };
   return {
     startUrl: `http://127.0.0.1:${server.port}${startPath}`,
     code: deferred.promise,

@@ -62,8 +62,7 @@ export const runCredsAddGithub = async (
   }
   const { appId, clientId, privateKey, slug } = selected.value;
   let writeResult:
-    | { readonly ok: true }
-    | { readonly ok: false; readonly problem: string };
+    { readonly ok: true } | { readonly ok: false; readonly problem: string };
   try {
     writeResult = await withBrokerLock(storePath, async () => {
       const current = selectGithubAppForRepo(

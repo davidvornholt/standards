@@ -43,7 +43,7 @@ export const fetchLiveRulesets = async (
     .filter((ruleset) => ruleset.source_type === 'Repository');
   const detailed = await Promise.all(
     repoOwned.map((ruleset) =>
-      request(token, 'GET', `/repos/${repo}/rulesets/${ruleset.id}`),
+      request(token, 'GET', `/repos/${repo}/rulesets/${String(ruleset.id)}`),
     ),
   );
   const failed = detailed.find((response) => response.status !== HTTP_OK);

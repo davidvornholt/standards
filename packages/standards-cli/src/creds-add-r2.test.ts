@@ -68,13 +68,11 @@ describe('creds add cloudflare R2 S3 destinations', () => {
             [`com.cloudflare.edge.r2.bucket.${ACCOUNT_A}_default_my-bucket`]:
               '*',
           },
-          // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
           permission_groups: [{ id: 'r2-read' }],
         },
       ],
     });
     const createBody = bodies[0] as {
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's request field is snake_case.
       readonly expires_on: string;
     };
     expect(createBody.expires_on).toMatch(WHOLE_SECOND_RFC3339);

@@ -9,8 +9,8 @@ import type { PermissionGroup, TokenPolicy } from './creds-cloudflare-api';
 import { ZONE_SCOPE, zoneResource } from './creds-cloudflare-zone';
 import {
   R2_BUCKET_SCOPE,
-  type R2Jurisdiction,
   r2BucketResource,
+  type R2Jurisdiction,
 } from './creds-r2';
 import type { CloudflareBrokerAccount } from './creds-store';
 
@@ -22,7 +22,6 @@ const tokenPolicy = (
 ): TokenPolicy => ({
   effect: 'allow',
   resources,
-  // biome-ignore lint/style/useNamingConvention: Cloudflare's policy wire field is snake_case.
   permission_groups: groups.map(({ id }) => ({ id })),
 });
 

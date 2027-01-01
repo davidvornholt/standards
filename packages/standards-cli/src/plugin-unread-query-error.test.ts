@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { type Case, reportedBy } from './plugin-test-support';
 
-const PLUGIN = 'no-unread-query-error';
+const RULE = 'standards/no-unread-query-error';
 const FILE = 'apps/web/src/a.tsx';
 
 describe('query errors nobody reads', () => {
@@ -11,7 +11,7 @@ describe('query errors nobody reads', () => {
       'export const A = () => { const { data } = useQuery(o); return <p>{data}</p>; };',
       'export const A = () => { const query = useQuery(o); return <p>{query.data}</p>; };\nexport const B = () => { const query = useQuery(p); return query.isError ? <p /> : null; };',
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual(cases);
+    expect(reportedBy(RULE, FILE, cases)).toEqual(cases);
   });
 
   it('allows', () => {
@@ -27,6 +27,6 @@ describe('query errors nobody reads', () => {
       'export const A = () => { const query = useQuery(o); return show({ query }); };',
       'export const A = () => { const query = useQuery(o); return show({ a: query }); };',
     ];
-    expect(reportedBy(PLUGIN, FILE, cases)).toEqual([]);
+    expect(reportedBy(RULE, FILE, cases)).toEqual([]);
   });
 });

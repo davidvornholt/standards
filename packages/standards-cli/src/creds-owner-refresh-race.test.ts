@@ -2,11 +2,11 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import { join } from 'node:path';
 import process from 'node:process';
 import { cleanupTmpDirs, mkTmp } from './cli-test-support';
-// biome-ignore lint/performance/noNamespaceImport: provider lookup interception keeps the login test offline.
+// eslint-disable-next-line import/no-namespace -- provider lookup interception keeps the login test offline.
 import * as api from './creds-github-app-api';
 import { refreshOwnedGithubStore } from './creds-github-apps';
 import { runCredsLoginGithub } from './creds-login-github';
-// biome-ignore lint/performance/noNamespaceImport: read interception reproduces a replacement after the update lock is released.
+// eslint-disable-next-line import/no-namespace -- read interception reproduces a replacement after the update lock is released.
 import * as store from './creds-store';
 
 const originalBroker = process.env.STANDARDS_BROKER_FILE;

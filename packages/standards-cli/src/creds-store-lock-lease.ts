@@ -13,10 +13,9 @@ type LeaseWorkerData = {
 
 if (!isMainThread) {
   const { holderPath, intervalMs } = workerData as LeaseWorkerData;
-  const timer = setInterval(
-    () => utimes(holderPath, new Date(), new Date()).catch(() => undefined),
-    intervalMs,
-  );
+  const timer = setInterval(() => {
+    utimes(holderPath, new Date(), new Date()).catch(() => undefined);
+  }, intervalMs);
   parentPort?.on('close', () => clearInterval(timer));
 }
 

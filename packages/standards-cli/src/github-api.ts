@@ -84,7 +84,7 @@ export const request = async (
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
-  let parsed: unknown = null;
+  let parsed: unknown;
   try {
     parsed = text.length === 0 ? null : (JSON.parse(text) as unknown);
   } catch {

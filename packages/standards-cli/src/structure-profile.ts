@@ -11,8 +11,6 @@ export type StructureProfile = 'consumer' | 'source';
 export const BROWSER_SUITE_SCRIPT = 'test:browser';
 const consumerGate = (lint: string) =>
   `turbo run ${lint} check-types test build ${BROWSER_SUITE_SCRIPT} --output-logs=errors-only`;
-const ROOT_LINT = 'biome check --error-on-warnings .';
-const ROOT_LINT_FIX = 'biome check --write --error-on-warnings .';
 
 export const PUBLISHED_CLI_WORKSPACE = 'packages/standards-cli';
 const PUBLISHED_CLI_PACKAGE = '@davidvornholt/standards';
@@ -29,6 +27,8 @@ export type RootScriptExpectation = {
   readonly name: string;
   readonly commands: ReadonlyArray<string>;
   readonly exact: boolean;
+  // The command may end in `--ignore-pattern=<path>` options.
+  readonly skipsFiles?: boolean;
 };
 
 const SOURCE_ROOT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
@@ -40,7 +40,7 @@ const SOURCE_ROOT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
       `${SOURCE_CLI} source-text`,
       `${SOURCE_CLI} agents --check`,
       `${SOURCE_CLI} github --check`,
-      'turbo run lint check-types test test:repository --output-logs=errors-only',
+      'turbo run lint fmt:check check-types test test:repository --output-logs=errors-only',
     ],
     exact: true,
   },
@@ -57,16 +57,19 @@ const SOURCE_ROOT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
   },
 ];
 
-// Biome runs once over the whole repository from the root. With the project
-// domain on, every invocation loads the entire repository, so one root run
-// replaces a full project load per workspace and also covers root files.
+// `bun lint` and `bun fmt` run once over the whole repository from the root,
+// which also covers root files. Inside another script, each of them runs the
+// script of its own name with the arguments added, so only "lint" and "fmt" name
+// the files that this repository skips.
 const ROOT_LINT_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
-  { name: 'lint', commands: [ROOT_LINT], exact: true },
-  { name: 'lint:fix', commands: [ROOT_LINT_FIX], exact: true },
+  { name: 'lint', commands: ['bun lint'], exact: true, skipsFiles: true },
+  { name: 'lint:fix', commands: ['bun lint --fix', 'bun fmt'], exact: true },
+  { name: 'fmt', commands: ['bun fmt'], exact: true, skipsFiles: true },
+  { name: 'fmt:check', commands: ['bun fmt --check'], exact: true },
 ];
 
 const CONSUMER_GATE_EXPECTATIONS: ReadonlyArray<RootScriptExpectation> = [
-  { name: 'check', commands: [consumerGate('lint')], exact: false },
+  { name: 'check', commands: [consumerGate('lint fmt:check')], exact: false },
   { name: 'check:fix', commands: [consumerGate('lint:fix')], exact: false },
 ];
 

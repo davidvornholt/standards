@@ -13,7 +13,6 @@ const token = (condition: CloudflareToken['condition']): CloudflareToken => ({
     {
       effect: 'allow',
       resources: { 'com.cloudflare.api.account.a': '*' },
-      // biome-ignore lint/style/useNamingConvention: Cloudflare's policy field is snake_case.
       permission_groups: [{ id: 'pg' }],
     },
   ],

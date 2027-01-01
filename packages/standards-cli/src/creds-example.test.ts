@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
-// biome-ignore lint/performance/noNamespaceImport: spyOn makes the example write fail the same way for every user, root included.
+// eslint-disable-next-line import/no-namespace -- spyOn makes the example write fail the same way for every user, root included.
 import * as fs from 'node:fs';
 import {
   mkdirSync,
@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addExamplePlaceholders, exampleRelFor } from './creds-example';
 import { setSopsValues } from './creds-sops';
-// biome-ignore lint/performance/noNamespaceImport: spyOn replaces the SOPS process so the test needs no sops binary or key.
+// eslint-disable-next-line import/no-namespace -- spyOn replaces the SOPS process so the test needs no sops binary or key.
 import * as exec from './sops-exec';
 
 const dirs: Array<string> = [];

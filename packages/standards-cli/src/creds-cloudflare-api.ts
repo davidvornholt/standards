@@ -61,7 +61,7 @@ export const cfRequest = async (
     return requested;
   }
   const response = requested.value;
-  let parsed: unknown = null;
+  let parsed: unknown;
   try {
     parsed = (await response.json()) as unknown;
   } catch {
@@ -148,13 +148,11 @@ const resourcesOf = (raw: unknown): TokenPolicy['resources'] | null => {
 };
 
 const policyOf = (raw: unknown): TokenPolicy | null => {
-  if (
-    !(
-      isRecord(raw) &&
-      (raw.effect === 'allow' || raw.effect === 'deny') &&
-      Array.isArray(raw.permission_groups)
-    )
-  ) {
+  if (!(
+    isRecord(raw) &&
+    (raw.effect === 'allow' || raw.effect === 'deny') &&
+    Array.isArray(raw.permission_groups)
+  )) {
     return null;
   }
   const resources = resourcesOf(raw.resources);
@@ -177,9 +175,7 @@ const policiesOf = (raw: unknown): ReadonlyArray<TokenPolicy> | null => {
     return null;
   }
   const policies = raw.map(policyOf);
-  return policies.every((policy) => policy !== null)
-    ? (policies as ReadonlyArray<TokenPolicy>)
-    : null;
+  return policies.every((policy) => policy !== null) ? policies : null;
 };
 
 export const tokenOf = (raw: unknown): CloudflareToken | null =>

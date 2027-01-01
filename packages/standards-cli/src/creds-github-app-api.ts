@@ -1,6 +1,6 @@
 import { createSign } from 'node:crypto';
 import type { GithubBrokerApp } from './creds-store';
-import { type ApiResponse, apiError, HTTP_OK, request } from './github-api';
+import { apiError, type ApiResponse, HTTP_OK, request } from './github-api';
 import { isNonEmptyString, isRecord } from './github-settings-parse';
 
 const JWT_CLOCK_SKEW_SECONDS = 60;

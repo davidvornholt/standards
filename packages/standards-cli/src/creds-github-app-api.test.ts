@@ -14,12 +14,10 @@ const JWT_LIFETIME_SECONDS = 540;
 const { privateKey, publicKey } = generateKeyPairSync('rsa', {
   modulusLength: 2048,
 });
-const PRIVATE_KEY = privateKey
-  .export({
-    format: 'pem',
-    type: 'pkcs1',
-  })
-  .toString();
+const PRIVATE_KEY = privateKey.export({
+  format: 'pem',
+  type: 'pkcs1',
+});
 const APP = {
   owner: 'example',
   appId: 42,
@@ -65,7 +63,6 @@ describe('GitHub App repository installation verification', () => {
       return Promise.resolve(
         Response.json(
           {
-            // biome-ignore lint/style/useNamingConvention: GitHub's response field is snake_case.
             app_id: APP.appId,
             account: { login: 'Example' },
           },

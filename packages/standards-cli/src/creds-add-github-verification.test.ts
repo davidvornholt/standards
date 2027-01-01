@@ -20,9 +20,7 @@ const originalFetch = globalThis.fetch;
 const originalPath = process.env.PATH;
 const PRIVATE_KEY = generateKeyPairSync('rsa', {
   modulusLength: 2048,
-})
-  .privateKey.export({ format: 'pem', type: 'pkcs1' })
-  .toString();
+}).privateKey.export({ format: 'pem', type: 'pkcs1' });
 
 const setup = (onlyClientIdDiffers = false): string => {
   const root = mkdtempSync(join(tmpdir(), 'creds-add-github-verify-'));
@@ -87,7 +85,6 @@ exit 1
       String(input).endsWith('/app')
         ? Response.json({ id: 2, owner: { login: 'example' } })
         : Response.json({
-            // biome-ignore lint/style/useNamingConvention: GitHub's installation response uses snake_case.
             app_id: 2,
             account: { login: 'example' },
           }),

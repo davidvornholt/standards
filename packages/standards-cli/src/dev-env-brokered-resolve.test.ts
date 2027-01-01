@@ -5,9 +5,9 @@ import { resolveBrokeredReferences } from './dev-env-brokered-resolve';
 import {
   ALLOWED_PAIR,
   brokeredFixture,
+  brokeredTarget as target,
   pairReference,
   sopsCalls,
-  brokeredTarget as target,
 } from './dev-env-brokered-resolve-test-support';
 
 const MALFORMED_PAIR_PART = 42;
