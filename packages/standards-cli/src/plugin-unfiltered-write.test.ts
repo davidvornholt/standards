@@ -9,6 +9,7 @@ describe('writes to every row of a table', () => {
     const cases: ReadonlyArray<Case> = [
       'await db.delete(notes);',
       'await db.delete(notes).returning();',
+      'await db.delete(notes).where(undefined);',
       'await tx.update(notes).set({ done: true });',
       'await this.db.update(notes).set({ done: true }).returning();',
     ];

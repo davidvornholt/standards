@@ -312,7 +312,7 @@ files = ["**/browser/*.browser.ts"]
 # Console output is the user interface of a script, and it reads its environment
 # itself.
 [[lint.overrides]]
-files = ["**/scripts/**"]
+files = ["scripts/**", "{apps,packages}/*/scripts/**"]
 [lint.overrides.rules]
 "no-console" = "off"
 "no-restricted-properties" = "off"

@@ -596,7 +596,8 @@ const noUnreadQueryError = rule({
 const DATABASE = /^(?:db|database|tx|trx|transaction)$/iu;
 
 // The names of the methods called on `node`, such as `set` and `where` for
-// `node.set(…).where(…)`.
+// `node.set(…).where(…)`. Drizzle ignores `.where(undefined)`, so that one is
+// left out.
 const chainedCalls = (node) => {
   const names = [];
   let current = node;
@@ -605,8 +606,12 @@ const chainedCalls = (node) => {
     current.parent.object === current &&
     current.parent.parent.type === 'CallExpression'
   ) {
-    names.push(current.parent.property.name);
+    const { name } = current.parent.property;
     current = current.parent.parent;
+    const [argument] = current.arguments;
+    if (name !== 'where' || !isIdentifier(argument, 'undefined')) {
+      names.push(name);
+    }
   }
   return names;
 };
